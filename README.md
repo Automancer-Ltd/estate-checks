@@ -344,16 +344,36 @@ A merge updates source; consumers execute `v1`. Before changing it:
    workflow `permissions:` need `pull-requests`, `actions` and `checks: read`,
    or the tier reads HTTP 403 and falls back to `standard` (inbox-labeller#37).
 3. Record the old `v1` SHA with `git ls-remote --tags origin refs/tags/v1`.
-4. Create the next semver tag at that candidate, publish its GitHub release, and
-   move `v1` to it. Read both remote tags back and require the candidate SHA.
-   The estate git guard refuses the forced tag push; set
+4. Push the next semver tag (for example `v1.12.3`) at that candidate as an
+   ordinary tag push, then publish its GitHub release. Never force-push a semver
+   tag: the repository ruleset `protect-semver-release-tags` (ID 28360478)
+   blocks every update and deletion of `refs/tags/v1.*` with no bypass actor,
+   and immutable releases lock the published release and its tag. Read the
+   release back and require its `.immutable` field to be `true`:
+
+   ```sh
+   gh api repos/Automancer-Ltd/estate-checks/releases/tags/<tag> --jq .immutable
+   ```
+5. Move `v1` to the same candidate with a forced tag push. `v1` is deliberately
+   outside the ruleset, so it remains the only moving name. The estate git guard
+   refuses that forced push; set
    `GIT_GUARD_ALLOW=1 GIT_GUARD_REASON='<release, rollback SHA>'` on that push only.
-5. Invoke `v1` in the disposable consumer once more. A release is verified when
+   Read both remote tags back and require the candidate SHA.
+6. Invoke `v1` in the disposable consumer once more. A release is verified when
    the runner downloaded the new SHA and its checks behaved correctly.
 
-Rollback: move `v1` back to the recorded previous SHA and read it back. Immutable
-semver tags remain in place. `deploy.json` exposes the live `v1` revision for Guardian
-at `https://api.github.com/repos/Automancer-Ltd/estate-checks/commits/v1` (`.sha`).
+The two protections are independent. The ruleset refuses a moved or deleted
+`v1.x.y` tag for every app and person, so deleting a release cannot unlock its
+tag. Immutable releases also lock the release's assets to the published commit
+and generate a release attestation. `v1` matches neither the ruleset nor a
+release, so it stays the only name that moves. Both are repository-admin
+settings; an installed app with `contents: write` cannot change them.
+
+Rollback: move `v1` back to the recorded previous SHA and read it back. Semver
+tags cannot be moved or deleted, so a bad numbered release is superseded by a new
+semver tag and only `v1` moves for a rollback. `deploy.json` exposes the live `v1`
+revision for Guardian at
+`https://api.github.com/repos/Automancer-Ltd/estate-checks/commits/v1` (`.sha`).
 
 The checkout belongs to tracker project `estate-ops` as an additional repository.
 That project's primary repo stays `Automancer-Ltd/automancer-ops`.
