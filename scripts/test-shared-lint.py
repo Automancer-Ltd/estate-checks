@@ -128,6 +128,21 @@ class SharedLint(unittest.TestCase):
         self.assertIn("no-chained-type-assertions", warnings[0])
         self.assertIn("layout rules last", summary)
 
+    def test_preset_rules_catch_bugs_and_spare_known_patterns(self):
+        schema = 'import { Schema } from "effect"\nexport const PlainText = Schema.Struct({ text: Schema.String })\nexport type PlainText = typeof PlainText.Type\n'
+        root = self.repo({
+            "src/eq.ts": "export const same = (a: string, b: string) => a == b\n",
+            "src/focus.test.ts": "import { it } from 'vitest'\nit.only('runs alone', () => {})\n",
+            "src/schema.ts": schema,  # Effect's value-and-type pair: TypeScript checks real redeclarations
+            "src/env.test.ts": "/**\n * @vitest-environment jsdom\n */\nexport const a = 1\n",
+        })
+        proc, summary = self.run_check(root)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("eslint/eqeqeq", summary)
+        self.assertIn("jest/no-focused-tests", summary)  # a left-over .only silently skips the rest of the suite
+        self.assertNotIn("no-redeclare", summary)
+        self.assertNotIn("check-tag-names", summary)
+
     def test_every_configured_rule_loads(self):
         with open(os.path.join(LINT, "oxlint.json"), encoding="utf-8") as handle:
             configured = len(json.load(handle)["rules"])
