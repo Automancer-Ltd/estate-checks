@@ -166,6 +166,12 @@ var getAllObjectKeys = (obj) => {
   return keys3;
 };
 var byReferenceInstances = /* @__PURE__ */ new WeakSet();
+var isDomReference = (u) => {
+  for (let p = Object.getPrototypeOf(u); p !== null; p = Object.getPrototypeOf(p)) {
+    if (Object.hasOwn(p, "DOCUMENT_NODE") && Object.hasOwn(p, "nodeType") || Object.getOwnPropertyDescriptor(p, Symbol.toStringTag)?.value === "AbstractRange" || Object.hasOwn(p, "compareBoundaryPoints") && Object.hasOwn(p, "startOffset")) return true;
+  }
+  return false;
+};
 var objectKind = (u) => Array.isArray(u) ? 5 : ArrayBuffer.isView(u) ? u instanceof DataView ? 7 : 6 : Object.getPrototypeOf(u) === Object.prototype ? 0 : u instanceof Date ? 1 : u instanceof RegExp ? 2 : u instanceof Map ? 3 : u instanceof Set ? 4 : u instanceof ArrayBuffer ? 8 : typeof SharedArrayBuffer !== "undefined" && u instanceof SharedArrayBuffer ? 9 : 0;
 var toBytes = (u, kind) => {
   try {
@@ -244,7 +250,7 @@ var hash = (self) => {
           } else if (kind === 4) {
             h = hashUnordered(setSeed, self, hashSetElement);
           } else {
-            h = structure(self);
+            h = isDomReference(self) ? random(self) : structure(self);
           }
         } finally {
           visitedObjects.delete(self);
@@ -419,7 +425,7 @@ function compareStructure(self, that) {
   } else if (kind === 4) {
     return self.size === that.size && compareHashed(self, that, hash, compareBoth);
   }
-  return compareRecords(self, that);
+  return !isDomReference(self) && !isDomReference(that) && compareRecords(self, that);
 }
 function compareArrays(self, that) {
   if (self.length !== that.length) {
@@ -2275,12 +2281,30 @@ var postTask = (scheduler, f) => {
     cancelled = true;
   };
 };
+var channel;
+var makeChannel = () => {
+  const tasks = [];
+  const {
+    port1,
+    port2
+  } = new MessageChannel();
+  port1.onmessage = () => tasks.shift()();
+  return {
+    postTask(task) {
+      port2.postMessage(0);
+      tasks.push(task);
+    }
+  };
+};
 var setTimer = typeof globalThis.setImmediate === "function" ? (f) => {
   const timer = globalThis.setImmediate(f);
   return () => globalThis.clearImmediate(timer);
 } : (f) => {
   const scheduler = globalThis.scheduler;
   if (typeof scheduler?.postTask === "function") return postTask(scheduler, f);
+  if ("onmessage" in globalThis && typeof MessageChannel === "function") {
+    return postTask(channel ??= makeChannel(), f);
+  }
   const timer = setTimeout(f, 0);
   return () => clearTimeout(timer);
 };
@@ -4277,7 +4301,9 @@ var makeUnsafe4 = (input) => {
     setPartsDate(date, input);
     return fromDateUnsafe(date);
   } else if (typeof input === "string" && !hasZone(input) && !dateOnlyRegExp.test(input)) {
-    return fromDateUnsafe(/* @__PURE__ */ new Date(input + "Z"));
+    const date = /* @__PURE__ */ new Date(input + "Z");
+    const utc = isNaN(date.getTime()) ? /* @__PURE__ */ new Date(input + " UTC") : date;
+    return fromDateUnsafe(utc);
   }
   return fromDateUnsafe(new Date(input));
 };
@@ -4418,9 +4444,10 @@ var zoneMakeNamed = (zoneId) => {
   }
 };
 var offsetZoneRegExp = /^(?:GMT)?[+-]/;
+var standaloneOffsetRegExp = /^(?:GMT)?([+-])([01]\d|2[0-3]):?([0-5]\d)$/;
 var zoneFromString = (zone) => {
   if (offsetZoneRegExp.test(zone)) {
-    const offset = parseOffset(zone);
+    const offset = parseOffset(zone, standaloneOffsetRegExp);
     return offset === null ? none2() : some2(zoneMakeOffset(offset));
   }
   return zoneMakeNamed(zone);
@@ -4493,19 +4520,30 @@ var setPartsDate = (date, parts) => {
   }
 };
 var constDayMillis = 24 * 60 * 60 * 1e3;
+var clampBeforeGap = (adjustedMillis, lo, hi, zone) => {
+  while (lo + 1 < hi) {
+    const mid = lo + Math.floor((hi - lo) / 2);
+    if (toDate(makeZonedProto(mid, zone)).getTime() <= adjustedMillis) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return makeZonedProto(lo, zone);
+};
 var makeZonedFromAdjusted = (adjustedMillis, zone, disambiguation) => {
   if (zone._tag === "Offset") {
     return makeZonedProto(adjustedMillis - zone.offset, zone);
   }
-  const beforeOffset = calculateNamedOffset(adjustedMillis - constDayMillis, adjustedMillis, zone);
-  const afterOffset = calculateNamedOffset(adjustedMillis + constDayMillis, adjustedMillis, zone);
+  const beforeOffset = calculateNamedOffset(adjustedMillis - constDayMillis, zone);
+  const afterOffset = calculateNamedOffset(adjustedMillis + constDayMillis, zone);
   if (beforeOffset === afterOffset) {
     return makeZonedProto(adjustedMillis - beforeOffset, zone);
   }
   const isForwards = beforeOffset < afterOffset;
   const transitionMillis = beforeOffset - afterOffset;
   if (isForwards) {
-    const currentAfterOffset = calculateNamedOffset(adjustedMillis - afterOffset, adjustedMillis, zone);
+    const currentAfterOffset = calculateNamedOffset(adjustedMillis - afterOffset, zone);
     if (currentAfterOffset === afterOffset) {
       return makeZonedProto(adjustedMillis - afterOffset, zone);
     }
@@ -4519,6 +4557,8 @@ var makeZonedFromAdjusted = (adjustedMillis, zone, disambiguation) => {
         }
         case "earlier":
           return makeZonedProto(adjustedMillis - afterOffset, zone);
+        case "endOf":
+          return clampBeforeGap(adjustedMillis, adjustedMillis - afterOffset, adjustedMillis - beforeOffset, zone);
         case "compatible":
         case "later":
           return before;
@@ -4526,12 +4566,12 @@ var makeZonedFromAdjusted = (adjustedMillis, zone, disambiguation) => {
     }
     return before;
   }
-  const currentBeforeOffset = calculateNamedOffset(adjustedMillis - beforeOffset, adjustedMillis, zone);
+  const currentBeforeOffset = calculateNamedOffset(adjustedMillis - beforeOffset, zone);
   if (currentBeforeOffset === beforeOffset) {
     if (disambiguation === "earlier" || disambiguation === "compatible") {
       return makeZonedProto(adjustedMillis - beforeOffset, zone);
     }
-    const laterOffset = calculateNamedOffset(adjustedMillis - beforeOffset + transitionMillis, adjustedMillis + transitionMillis, zone);
+    const laterOffset = calculateNamedOffset(adjustedMillis - beforeOffset + transitionMillis, zone);
     if (laterOffset === beforeOffset) {
       return makeZonedProto(adjustedMillis - beforeOffset, zone);
     }
@@ -4542,23 +4582,23 @@ var makeZonedFromAdjusted = (adjustedMillis, zone, disambiguation) => {
   }
   return makeZonedProto(adjustedMillis - afterOffset, zone);
 };
-var offsetRegExp = /([+-])(\d{2}):?(\d{2})$/;
-var parseOffset = (offset) => {
-  const match7 = offsetRegExp.exec(offset);
+var offsetRegExp = /([+-])([01]\d|2[0-3]):?([0-5]\d)$/;
+var parseOffset = (offset, regExp = offsetRegExp) => {
+  const match7 = regExp.exec(offset);
   if (match7 === null) {
     return null;
   }
   const [, sign2, hours, minutes] = match7;
   return (sign2 === "+" ? 1 : -1) * (Number(hours) * 60 + Number(minutes)) * 60 * 1e3;
 };
-var calculateNamedOffset = (utcMillis, adjustedMillis, zone) => {
+var calculateNamedOffset = (utcMillis, zone) => {
   const offset = zone.format.formatToParts(utcMillis).find((_) => _.type === "timeZoneName")?.value ?? "";
   if (offset === "GMT") {
     return 0;
   }
   const result2 = parseOffset(offset);
   if (result2 === null) {
-    return zonedOffset(makeZonedProto(adjustedMillis, zone));
+    return zonedOffset(makeZonedProto(utcMillis, zone));
   }
   return result2;
 };
@@ -4694,26 +4734,32 @@ var make6 = (value3, scale) => {
   o.scale = scale;
   return o;
 };
+var setNormalized = (self, normalized) => (
+  // Read through `self` so proxies that reuse wrappers return the same object on every call.
+  Object.defineProperty(self, "normalized", {
+    value: normalized,
+    writable: true,
+    configurable: true
+  }).normalized
+);
 var makeNormalized = (value3, scale) => {
   const o = make6(value3, scale);
-  o.normalized = o;
-  return o;
+  return setNormalized(o, o);
 };
 var bigint02 = /* @__PURE__ */ BigInt(0);
 var bigint12 = /* @__PURE__ */ BigInt(1);
 var bigint102 = /* @__PURE__ */ BigInt(10);
 var zero2 = /* @__PURE__ */ makeNormalized(bigint02, 0);
 var normalize = (self) => {
-  if (self.normalized === void 0) {
-    if (self.value === bigint02) {
-      self.normalized = zero2;
-    } else {
-      const digits = `${self.value}`;
-      const zeros = trailingZeros(digits);
-      self.normalized = makeNormalized(BigInt(digits.slice(0, digits.length - zeros)), self.scale - zeros);
-    }
+  if (self.normalized !== void 0) {
+    return self.normalized;
   }
-  return self.normalized;
+  if (self.value === bigint02) {
+    return setNormalized(self, zero2);
+  }
+  const digits = `${self.value}`;
+  const zeros = trailingZeros(digits);
+  return setNormalized(self, makeNormalized(BigInt(digits.slice(0, digits.length - zeros)), self.scale - zeros));
 };
 var trailingZeros = (digits) => {
   let end = digits.length;
@@ -9748,6 +9794,79 @@ function getSchemaIssueOrThrow(cause, message) {
   return issue;
 }
 
+// node_modules/effect/dist/internal/schema/templateLiteral.js
+function numberStep() {
+  let exponentDigits;
+  let signedExponentDigits;
+  let exponent;
+  let fraction;
+  let unsigned;
+  let finish;
+  return (char, suffix) => {
+    let match7;
+    if (char >= "0" && char <= "9") {
+      exponentDigits = signedExponentDigits = exponentDigits || finish;
+      fraction = fraction || exponent || finish;
+      match7 = unsigned = unsigned || exponent || finish;
+      exponent = void 0;
+    } else {
+      const sign2 = char === "+" || char === "-";
+      const decimal = char === "." ? fraction : void 0;
+      match7 = sign2 ? unsigned : decimal;
+      unsigned = decimal;
+      exponent = char === "e" || char === "E" ? signedExponentDigits : void 0;
+      signedExponentDigits = sign2 ? exponentDigits : void 0;
+      exponentDigits = fraction = void 0;
+    }
+    finish = suffix;
+    return match7;
+  };
+}
+function makeSteps(ast) {
+  const steps = [];
+  for (let i = ast.encodedParts.length - 1; i >= 0; i--) {
+    steps.push((_, next, pos) => next && {
+      end: pos,
+      next
+    });
+    const literal = ast.literals[i];
+    if (literal !== void 0) {
+      const pending = new Array(literal.length);
+      steps.push((_, suffix, pos, input) => {
+        pending.push(suffix);
+        const match7 = pending.shift();
+        return input.startsWith(literal, pos) ? match7 : void 0;
+      });
+    } else if (ast.encodedParts[i]._tag === "Number") {
+      steps.push(numberStep());
+    } else {
+      let longest;
+      steps.push((_, suffix) => longest ??= suffix);
+    }
+  }
+  return steps;
+}
+function segment(steps, input) {
+  const end = input.length;
+  const out = [];
+  let start = 0;
+  let match7;
+  for (let pos = end; pos >= start; pos--) {
+    match7 = pos === end ? {
+      end
+    } : void 0;
+    const char = input.charAt(pos);
+    for (const step of steps) match7 = step(char, match7, pos, input);
+  }
+  if (!match7) return void 0;
+  while (match7.next) {
+    out.push(input.slice(start, match7.end));
+    start = match7.end;
+    match7 = match7.next;
+  }
+  return out;
+}
+
 // node_modules/effect/dist/SchemaGetter.js
 var makeGetter = (fields) => Object.assign(Object.create(Prototype), fields);
 function fail9(f) {
@@ -10496,50 +10615,34 @@ var Enum = class extends ASTNodeImpl {
     return this.enums.map(([_, value3]) => JSON.stringify(value3)).join(" | ");
   }
 };
-function formatTemplateLiteralPath(path2) {
-  return typeof path2 === "number" ? `parts[${path2}]` : path2;
-}
 function isTemplateLiteralPart(ast, path2, validated) {
   if (validated.has(ast)) return true;
   if (ast.encoding) {
-    throw new Error(`TemplateLiteral parts cannot have an encoding at ${formatTemplateLiteralPath(path2)}`);
+    throw new Error(`TemplateLiteral parts cannot have an encoding at ${path2}`);
   }
-  let valid;
   switch (ast._tag) {
     case "String":
     case "Number":
     case "BigInt":
-      valid = true;
       break;
     case "Literal":
     case "Enum":
-      valid = !ast.checks;
+      if (ast.checks) return false;
       break;
-    case "TemplateLiteral": {
-      const currentPath = formatTemplateLiteralPath(path2);
-      valid = !ast.checks && ast.parts.every((part, index2) => isTemplateLiteralPart(part, `${currentPath}.parts[${index2}]`, validated));
+    case "TemplateLiteral":
+      if (ast.checks || !ast.parts.every((part, index2) => isTemplateLiteralPart(part, `${path2}.parts[${index2}]`, validated))) return false;
       break;
-    }
-    case "Union": {
-      const currentPath = formatTemplateLiteralPath(path2);
-      valid = !ast.checks && ast.types.every((part, index2) => isTemplateLiteralPart(part, `${currentPath}.types[${index2}]`, validated));
+    case "Union":
+      if (ast.checks || !ast.types.every((part, index2) => isTemplateLiteralPart(part, `${path2}.types[${index2}]`, validated))) return false;
       break;
-    }
     default:
       return false;
   }
-  if (valid) validated.add(ast);
-  return valid;
+  validated.add(ast);
+  return true;
 }
 var TemplateLiteral = class extends ASTNodeImpl {
   _tag = "TemplateLiteral";
-  parts;
-  /** @internal */
-  encodedParts;
-  /** @internal */
-  literals;
-  /** @internal */
-  suffixLengths;
   constructor(parts, annotations, checks, encoding, context2) {
     super(annotations, checks, encoding, context2);
     const encodedParts = [];
@@ -10547,36 +10650,32 @@ var TemplateLiteral = class extends ASTNodeImpl {
     const validated = /* @__PURE__ */ new Set();
     for (let index2 = 0; index2 < parts.length; index2++) {
       const part = parts[index2];
-      if (!isTemplateLiteralPart(part, index2, validated)) {
+      if (!isTemplateLiteralPart(part, `parts[${index2}]`, validated)) {
         throw new Error(`Invalid TemplateLiteral part ${part._tag}`);
       }
       encodedParts.push(part);
       literals.push(part._tag === "Literal" ? globalThis.String(part.literal) : void 0);
     }
-    const suffixLengths = new Array(encodedParts.length + 1);
-    suffixLengths[encodedParts.length] = 0;
+    const suffixLengths = new Array(encodedParts.length + 1).fill(0);
     for (let i = encodedParts.length - 1; i >= 0; i--) {
       suffixLengths[i] = suffixLengths[i + 1] + (literals[i]?.length ?? 0);
     }
-    this.parts = parts;
+    this.parts = encodedParts;
     this.encodedParts = encodedParts;
     this.literals = literals;
     this.suffixLengths = suffixLengths;
   }
   /** @internal */
   getParser(compile2) {
-    const tuple2 = new Arrays(false, this.parts.map(partFromString), []);
-    const parser = compile2(decodeTo(string2, tuple2, templateLiteralTransformation(this)));
+    const link2 = new Link(string2, templateLiteralTransformation(this));
+    const parser = compile2(new Arrays(false, this.encodedParts.map(plainPartFromString), [], void 0, void 0, [link2]));
     return (input, options) => {
       if (input === missing) return missingExit;
       const result2 = parser(input, options);
       if (result2._tag === "Success") {
         return sameExit;
       }
-      return mapBothEager2(result2, {
-        onSuccess: () => input,
-        onFailure: (issue) => new Composite(this, [issue], input, options)
-      });
+      return mapEager2(mapErrorEager2(result2, (issue) => new Composite(this, [issue], input, options)), () => input);
     };
   }
   /** @internal */
@@ -10633,7 +10732,6 @@ var UniqueSymbol = class extends ASTNodeImpl {
 };
 var Literal = class extends ASTNodeImpl {
   _tag = "Literal";
-  literal;
   constructor(literal, annotations, checks, encoding, context2) {
     super(annotations, checks, encoding, context2);
     if (typeof literal === "number" && !globalThis.Number.isFinite(literal)) {
@@ -10643,7 +10741,8 @@ var Literal = class extends ASTNodeImpl {
   }
   /** @internal */
   getParser() {
-    return fromConst(this, this.literal);
+    const literal = this.literal;
+    return fromRefinement(this, (input) => input === literal);
   }
   /** @internal */
   matchPart(s, _options) {
@@ -10696,6 +10795,11 @@ var Number5 = class extends ASTNodeImpl {
   /** @internal */
   matchPart(s, options) {
     return this._match(isStringFiniteRegExp, s, options);
+  }
+  /** @internal */
+  getPrefixEnd(input, pos) {
+    templateNumberPrefix.lastIndex = pos;
+    return templateNumberPrefix.test(input) ? templateNumberPrefix.lastIndex : pos - 1;
   }
   _match(regexp, s, options) {
     if (!regexp.test(s)) return void 0;
@@ -12225,52 +12329,68 @@ function fromRefinement(ast, refinement) {
   refinements.set(parser, refinement);
   return parser;
 }
+var templateNumberPrefix = /* @__PURE__ */ new globalThis.RegExp(FINITE_PATTERN, "y");
 function segmentTemplateLiteralParts(ast, input, options) {
   const parts = ast.encodedParts;
   const literals = ast.literals;
   const inputLength = input.length;
-  for (let i = 0; i < literals.length; i++) {
-    const literal = literals[i];
+  for (const literal of literals) {
     if (literal && !input.includes(literal)) return void 0;
   }
   if (ast.suffixLengths[0] > inputLength) return void 0;
   const out = new Array(parts.length);
   let failures;
+  let untried;
+  let attemptsLeft = parts.length * 2;
+  function canMatch() {
+    if (--attemptsLeft < 0 && parts.some((part) => part.checks || part._tag !== "String" && part._tag !== "Number" && part._tag !== "Literal")) {
+      attemptsLeft = Infinity;
+    }
+    return attemptsLeft >= 0;
+  }
   function go(i, pos) {
     if (i === parts.length) return pos === inputLength;
     if (failures?.has(i * (inputLength + 1) + pos)) return false;
     const part = parts[i];
-    if (i === parts.length - 1) {
-      const s = input.slice(pos);
-      if (part.matchPart(s, options) !== void 0) {
-        out[i] = s;
-        return true;
-      }
-    } else if (part._tag === "Literal") {
+    const anyString = part._tag === "String" && !part.checks;
+    if (part._tag === "Literal") {
       const s = literals[i];
       if (input.startsWith(s, pos) && go(i + 1, pos + s.length)) {
         out[i] = s;
         return true;
       }
+    } else if (i === parts.length - 1) {
+      const s = input.slice(pos);
+      if (anyString || canMatch() && part.matchPart(s, options) !== void 0) {
+        out[i] = s;
+        return true;
+      }
     } else {
-      const maximumEnd = inputLength - ast.suffixLengths[i + 1];
+      let maximumEnd = inputLength - ast.suffixLengths[i + 1];
+      if (part._tag === "Number" && parts[i + 1]._tag === "String" && part.getPrefixEnd) {
+        if (!canMatch()) return false;
+        maximumEnd = Math.min(maximumEnd, part.getPrefixEnd(input, pos));
+      }
       const anchor = literals[i + 1];
-      let end = anchor === void 0 ? maximumEnd : input.lastIndexOf(anchor, maximumEnd);
-      while (end >= pos) {
-        const s = input.slice(pos, end);
-        if (part.matchPart(s, options) !== void 0 && go(i + 1, end)) {
-          out[i] = s;
+      let end = (anyString ? untried?.[i] : void 0) ?? (anchor === void 0 ? maximumEnd : input.lastIndexOf(anchor, maximumEnd));
+      while (end >= pos && attemptsLeft >= 0) {
+        if ((anyString || canMatch() && part.matchPart(input.slice(pos, end), options) !== void 0) && go(i + 1, end)) {
+          out[i] = input.slice(pos, end);
           return true;
         }
-        if (end === 0) break;
-        end = anchor === void 0 ? end - 1 : input.lastIndexOf(anchor, end - 1);
+        end = end === 0 || anchor === void 0 ? end - 1 : input.lastIndexOf(anchor, end - 1);
       }
+      if (anyString) (untried ??= [])[i] = end;
     }
     failures ??= /* @__PURE__ */ new Set();
     failures.add(i * (inputLength + 1) + pos);
     return false;
   }
-  return go(0, 0) ? out : void 0;
+  if (go(0, 0)) return out;
+  if (attemptsLeft < 0) {
+    return segment(makeSteps(ast), input);
+  }
+  return void 0;
 }
 var parameterFromPropertyKey = /* @__PURE__ */ applyToSelfOrLastLinkEncodingIdempotent((ast) => {
   switch (ast._tag) {
@@ -12292,6 +12412,10 @@ var parameterFromString = /* @__PURE__ */ applyToSelfOrLastLinkEncodingIdempoten
     case "Union":
       return ast.recur(parameterFromString);
   }
+});
+var plainPartFromString = /* @__PURE__ */ memoize((part) => {
+  if ("toCodecStringTree" in part) return part.toCodecStringTree();
+  return "recur" in part ? part.recur(plainPartFromString) : part;
 });
 var partFromString = /* @__PURE__ */ applyToSelfOrLastLinkEncodingIdempotent((ast) => {
   switch (ast._tag) {
@@ -16277,9 +16401,9 @@ var formatIp = (self) => {
       start = -1;
     }
   }
-  if (bestLength < 2) return segments.map((segment) => segment.toString(16)).join(":");
-  const head2 = segments.slice(0, bestStart).map((segment) => segment.toString(16)).join(":");
-  const tail = segments.slice(bestStart + bestLength).map((segment) => segment.toString(16)).join(":");
+  if (bestLength < 2) return segments.map((segment2) => segment2.toString(16)).join(":");
+  const head2 = segments.slice(0, bestStart).map((segment2) => segment2.toString(16)).join(":");
+  const tail = segments.slice(bestStart + bestLength).map((segment2) => segment2.toString(16)).join(":");
   return `${head2}::${tail}`;
 };
 var isUnspecified = (self) => {
@@ -17679,13 +17803,13 @@ function toIssueEffect(self) {
   return catchCause2(self, (cause) => failCauseSync2(() => map5(cause, (error) => error.issue)));
 }
 function withDecodingDefaultKey(defaultValue, options) {
+  const fallback = mapEager2(toIssueEffect(defaultValue), some2);
+  const decode5 = transformOptionalEffect((input) => isSome2(input) ? succeed5(input) : fallback);
   const encode7 = options?.encodingStrategy === "omit" ? omit() : passthrough();
-  return (self) => {
-    return optionalKey2(toEncoded2(self)).pipe(decodeTo2(self, {
-      decode: withDefault(toIssueEffect(defaultValue)),
-      encode: encode7
-    }));
-  };
+  return (self) => optionalKey2(toEncoded2(self)).pipe(decodeTo2(self, {
+    decode: decode5,
+    encode: encode7
+  }));
 }
 function withDecodingDefaultTypeKey(defaultValue, options) {
   return (self) => {
