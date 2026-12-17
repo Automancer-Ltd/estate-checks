@@ -14,6 +14,8 @@ regexes = [
   '''example(_|-)?(api|token|secret|key)''',
   '''your-[a-z0-9-]+''',
   '''<[a-z0-9_-]+>''',
+  # Effect's scheduler setting name, bundled into lint/dist by lint/build.mjs; not a secret.
+  '''^effect/Scheduler/MaxOpsBeforeYield$''',
 ]
 paths = [
   '''(^|/)\.git/''',
