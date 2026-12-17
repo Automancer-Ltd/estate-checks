@@ -143,6 +143,17 @@ class SharedLint(unittest.TestCase):
         self.assertNotIn("no-redeclare", summary)
         self.assertNotIn("check-tag-names", summary)
 
+    def test_banned_frameworks_are_flagged_and_lookalikes_are_not(self):
+        root = self.repo({
+            "src/page.ts": "import Link from 'next/link'\nimport { auth } from '@clerk/nextjs'\nexport { Link, auth }\n",
+            "src/db.ts": "import { createClient } from '@supabase/supabase-js'\nexport const c = createClient\n",
+            "src/ok.ts": "import NextAuth from 'next-auth'\nimport { Button } from '@nextui-org/react'\nimport cors from 'nextjs-cors'\nexport { NextAuth, Button, cors }\n",
+        })
+        proc, summary = self.run_check(root)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("eslint/no-restricted-imports", summary)
+        self.assertIn("| `eslint/no-restricted-imports` | 3 |", summary)  # next/link, @clerk/nextjs, @supabase/supabase-js; not the look-alikes
+
     def test_every_configured_rule_loads(self):
         with open(os.path.join(LINT, "oxlint.json"), encoding="utf-8") as handle:
             configured = len(json.load(handle)["rules"])

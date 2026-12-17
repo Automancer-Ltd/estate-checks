@@ -233,7 +233,7 @@ bounded and skipped ones.
 
 ## Shared lint rules (from the Rat Stack)
 
-The action runs Automancer's shared Oxlint rules (263: 45 from the Rat Stack, 218 of Oxlint's own) on every JavaScript and TypeScript file, **warn-only**
+The action runs Automancer's shared Oxlint rules (264: 45 from the Rat Stack, 218 of Oxlint's own, 1 of Automancer's own) on every JavaScript and TypeScript file, **warn-only**
 (Waseem, 17 Dec 2026). They come from [Joel's Rat Stack](https://github.com/joelhooks/rat-stack), the stack the
 estate aims at, so its design is checked by a machine instead of remembered from a skill.
 
@@ -264,6 +264,16 @@ because they depend on its own layout or helpers: its six layer-boundary rules, 
 `watch-effect-actors`, `learn-snippet-idiom`, `audited-content-regex`, `flag-removal-date`, `effect-ui-view-boundaries`,
 its blanket comment ban (the `codebase` skill rules one out) and `xstate-effect/no-inline-effect`. Built-in
 Oxlint rules from Ultracite and Cloudflare's presets are below.
+
+### Automancer's own rules
+
+Rules written from the estate's own lessons. The factory's weekly "Rules from lessons" routine (t39945) adds them: it reads
+the week's new instructions in skills and `AGENTS.md`, turns each one about code into a rule here with a failing and a
+passing example in `scripts/test-shared-lint.py`, and shortens the prose to a line naming the rule.
+
+| Rule | The lesson it enforces |
+|---|---|
+| `no-restricted-imports` | Never introduce Next.js, Clerk or Supabase (Waseem, 30 Nov 2026). Flags `next`, `next/*`, `clerk`, `@clerk/*`, `supabase` and `@supabase/*`; `next-auth` and other look-alikes pass |
 
 ### Built-in rules from Ultracite and Cloudflare (17 Dec 2026)
 
