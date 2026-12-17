@@ -516,16 +516,25 @@ RULE = "tag-pinned-action-in-secret-job"
 class TagPinnedActionInSecretJob(unittest.TestCase):
     """t26558: a moved tag runs new code beside a deploy key on the next run."""
 
-    def test_tag_pinned_action_in_secret_job_is_reported_on_its_uses_line(self):
+    def test_own_action_off_v1_in_secret_job_is_told_to_follow_v1(self):
         findings = [f for f in run(PR_BASE + SECRET_JOB) if f.rule == RULE]
         self.assertEqual(len(findings), 1)
         self.assertEqual(findings[0].line, 15)  # the disk-ready step
-        self.assertIn("disk-ready@<sha> # v1.9.3", findings[0].message)
-        self.assertIn("repos/Automancer-Ltd/estate-checks/commits/v1.9.3", findings[0].message)
+        self.assertIn("disk-ready@v1`", findings[0].message)
+        pinned = [f for f in run(PR_BASE + SECRET_JOB.replace("Automancer-Ltd/estate-checks/disk-ready@v1.9.3", PINNED)) if f.rule == RULE]
+        self.assertEqual(len(pinned), 1)  # a commit pin no longer gets each release
+        self.assertIn("disk-ready@v1`", pinned[0].message)
 
-    def test_commit_pinned_secret_job_passes(self):
-        text = PR_BASE + SECRET_JOB.replace("Automancer-Ltd/estate-checks/disk-ready@v1.9.3", PINNED)
+    def test_own_action_on_v1_in_secret_job_passes(self):
+        text = PR_BASE + SECRET_JOB.replace("disk-ready@v1.9.3", "disk-ready@v1")
         self.assertNotIn(RULE, rules(run(text)))
+
+    def test_third_party_tag_in_secret_job_is_still_reported(self):
+        step = "      - uses: someone/deploy-action@v2\n"
+        text = PR_BASE + SECRET_JOB.replace("disk-ready@v1.9.3", "disk-ready@v1") + step
+        findings = [f for f in run(text) if f.rule == RULE]
+        self.assertEqual(len(findings), 1)
+        self.assertIn("someone/deploy-action@v2", findings[0].message)
 
     def test_github_token_alone_is_not_a_deploy_secret(self):
         text = PR_BASE + SECRET_JOB.replace("secrets.CLOUDFLARE_API_TOKEN", "secrets.GITHUB_TOKEN")
@@ -569,18 +578,17 @@ class TagPinnedActionInSecretJob(unittest.TestCase):
 
     def test_docker_image_needs_a_digest(self):
         step = "      - uses: docker://alpine:3.20\n"
-        text = PR_BASE + SECRET_JOB.replace("Automancer-Ltd/estate-checks/disk-ready@v1.9.3", PINNED) + step
+        text = PR_BASE + SECRET_JOB.replace("disk-ready@v1.9.3", "disk-ready@v1") + step
         self.assertIn(RULE, rules(run(text)))
         digest = "      - uses: docker://alpine@sha256:" + "a" * 64 + "\n"
-        text = PR_BASE + SECRET_JOB.replace("Automancer-Ltd/estate-checks/disk-ready@v1.9.3", PINNED) + digest
+        text = PR_BASE + SECRET_JOB.replace("disk-ready@v1.9.3", "disk-ready@v1") + digest
         self.assertNotIn(RULE, rules(run(text)))
 
-    def test_missing_disk_ready_hint_suggests_the_commit_in_a_secret_job(self):
+    def test_missing_disk_ready_hint_suggests_v1_in_every_job(self):
         bare = SECRET_JOB.replace("      - uses: Automancer-Ltd/estate-checks/disk-ready@v1.9.3\n", "")
         hint = [f for f in run(PR_BASE + bare) if f.rule == "boat-missing-disk-ready"]
         self.assertEqual(len(hint), 1)
-        self.assertIn("disk-ready@<sha>", hint[0].message)
-        self.assertNotIn("disk-ready@v1`", hint[0].message)
+        self.assertIn("disk-ready@v1`", hint[0].message)  # secret-holding jobs follow v1 too
         plain = pr_workflow("a").replace("      - uses: Automancer-Ltd/estate-checks/disk-ready@v1\n", "")
         hint = [f for f in run(plain) if f.rule == "boat-missing-disk-ready"]
         self.assertIn("disk-ready@v1`", hint[0].message)
