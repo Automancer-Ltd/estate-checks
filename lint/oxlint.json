@@ -354,6 +354,35 @@
     "unicorn/require-module-specifiers": "warn",
     "unicorn/require-post-message-target-origin": "warn",
     "use-isnan": "warn",
-    "valid-typeof": "warn"
+    "valid-typeof": "warn",
+    "no-restricted-imports": [
+      "warn",
+      {
+        "paths": [
+          {
+            "name": "next",
+            "message": "Automancer never introduces Next.js, Clerk or Supabase (Waseem, 30 Nov 2026; codebase skill, estate/STARTER.md): use Effect UI or Vercel's UI SDK for the frontend, Better Auth for sign-in, and D1 or Postgres for data."
+          },
+          {
+            "name": "clerk",
+            "message": "Automancer never introduces Next.js, Clerk or Supabase (Waseem, 30 Nov 2026; codebase skill, estate/STARTER.md): use Effect UI or Vercel's UI SDK for the frontend, Better Auth for sign-in, and D1 or Postgres for data."
+          },
+          {
+            "name": "supabase",
+            "message": "Automancer never introduces Next.js, Clerk or Supabase (Waseem, 30 Nov 2026; codebase skill, estate/STARTER.md): use Effect UI or Vercel's UI SDK for the frontend, Better Auth for sign-in, and D1 or Postgres for data."
+          }
+        ],
+        "patterns": [
+          {
+            "group": [
+              "next/*",
+              "@clerk/*",
+              "@supabase/*"
+            ],
+            "message": "Automancer never introduces Next.js, Clerk or Supabase (Waseem, 30 Nov 2026; codebase skill, estate/STARTER.md): use Effect UI or Vercel's UI SDK for the frontend, Better Auth for sign-in, and D1 or Postgres for data."
+          }
+        ]
+      }
+    ]
   }
 }
