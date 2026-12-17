@@ -61,6 +61,15 @@ jobs:
       - name: Lint, typecheck and script tests
         run: scripts/check scripts/test-validation.py scripts/test-workflow-standards.py scripts/test-install-timeouts.py tier/test_classify.py
 
+      - name: Shared lint bundles are fresh and the rules run
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          # dist/ is generated from lint/vendor by lint/build.mjs; a stale bundle fails here.
+          (cd lint && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && npm run build --silent)
+          git diff --exit-code -- lint/dist
+          python3 scripts/test-shared-lint.py
+
       - name: Bounded Semgrep install test
         run: scripts/test-install-semgrep.sh
 

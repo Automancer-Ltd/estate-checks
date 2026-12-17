@@ -226,6 +226,47 @@ bounded and skipped ones.
 
 ---
 
+## Shared lint rules (from the Rat Stack)
+
+The action runs Automancer's shared Oxlint rules on every JavaScript and TypeScript file, **warn-only**
+(Waseem, 17 Dec 2026). They come from [Joel's Rat Stack](https://github.com/joelhooks/rat-stack), the stack the
+estate aims at, so its design is checked by a machine instead of remembered from a skill.
+
+- **On a pull request** it annotates only the lines the pull request adds, so an author sees what the change
+  introduced, not the file's history. GitHub shows ten annotations per step; layout findings
+  (`require-readable-spacing`) take the last slots so a substantive finding is never hidden. The job summary counts all of them.
+- **On any other event** it scans every tracked file and writes counts per rule to the job summary. Those counts are
+  the evidence for keeping, fixing or retiring a rule.
+- It needs Node 20.19+ on the runner. It installs the pinned `oxlint` from `lint/package-lock.json` (about one second).
+  Missing Node, an unresolved base commit or an oxlint failure is a "could not run" warning, never a failure.
+  A pull request needs `actions/checkout` with `fetch-depth: 0`, as the unbounded-call scan already does.
+- Each repository's own lint config is ignored here (`--disable-nested-config`), so this adds to a repository's lint
+  rather than replacing it.
+
+### What is in it
+
+| Plugin | Rules | What it stops |
+|---|---:|---|
+| `anti-slop` | 19 | Type escapes: chained or unexplained `as` casts, `unknown` contracts, `Reflect.*`, runtime `typeof` instead of decoding, module mocking, and dense code |
+| `anti-slop-effect` | 9 | Hand-rolled `_tag` handling, errors that drop their `cause`, operations with no span |
+| `rat-stack-patterns` | 10 | Module-level mutable state, sleeping retry loops, resources built outside `acquireRelease`, `Effect.try` with no `catch`, message-only tagged errors, `RemovalPolicy.retain` with no stage policy |
+| `landmines` | 5 | Fixed sleeps, retries and timeouts that hide flaky tests, test doubles, polls with no completion signal |
+| `effect-tests` | 1 | Hand-made Effect runtimes in tests instead of `@effect/vitest` |
+| `no-comments` | 1 | An `oxlint-disable` or `eslint-disable` with no reason after `--` |
+
+The rule names are in [`lint/oxlint.json`](lint/oxlint.json). The Rat Stack enables 14 more custom rules that are left out
+because they depend on its own layout or helpers: its six layer-boundary rules, and `contract-binding-matches-name`,
+`watch-effect-actors`, `learn-snippet-idiom`, `audited-content-regex`, `flag-removal-date`, `effect-ui-view-boundaries`,
+its blanket comment ban (the `codebase` skill rules one out) and `xstate-effect/no-inline-effect`. Built-in
+Oxlint rules from Ultracite and Cloudflare's presets are a separate decision.
+
+### Changing a rule
+
+The sources are copied under [`lint/vendor/rat-stack`](lint/vendor/rat-stack/UPSTREAM.md), which records the upstream
+commit and every local change. After changing a source, run `cd lint && npm ci && npm run build` and commit `lint/dist`;
+CI rebuilds it and fails on a stale bundle. Add a case to `scripts/test-shared-lint.py` that the change must flag and
+one it must not.
+
 ## Known Gaps & Precision Decisions
 
 Under Automancer CI standards, **precision beats recall**: a check that produces false positives will be ignored or disabled. The following patterns are intentionally out of scope:
@@ -291,6 +332,7 @@ own. CI trigger, runner and timeout rules live in the estate's `testing` skill (
 |---|---|---|
 | `baseline-commit` | Baseline commit SHA to diff against on pull requests. Auto-detected from `github.event.pull_request.base.sha` on PRs. | `""` |
 | `check-installs` | Set to `'false'` to skip the install-timeout gate (a step installing packages with no `timeout-minutes` on the step or its job fails the run; see [Install timeouts](#install-timeouts-workflow-steps-that-install-packages)). | `'true'` |
+| `check-lint` | Set to `'false'` to skip the shared lint warnings (Automancer's Oxlint rules from the Rat Stack; see [Shared lint rules](#shared-lint-rules-from-the-rat-stack)). | `'true'` |
 | `check-workflows` | Set to `'false'` to skip the workflow standards warnings (`testing` CI rules 1-4, warn-only). | `'true'` |
 | `exclude-paths` | Comma- or newline-separated paths or glob patterns to exclude from scanning (e.g. browser UI folders). | `""` |
 | `exclude-test-paths` | Comma- or newline-separated test paths or globs to exclude (set to empty to disable default test exclusions). | `'*.test.*, *_test.py, tests/**, __tests__/**'` |
