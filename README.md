@@ -228,7 +228,7 @@ bounded and skipped ones.
 
 ## Shared lint rules (from the Rat Stack)
 
-The action runs Automancer's shared Oxlint rules on every JavaScript and TypeScript file, **warn-only**
+The action runs Automancer's shared Oxlint rules (263: 45 from the Rat Stack, 218 of Oxlint's own) on every JavaScript and TypeScript file, **warn-only**
 (Waseem, 17 Dec 2026). They come from [Joel's Rat Stack](https://github.com/joelhooks/rat-stack), the stack the
 estate aims at, so its design is checked by a machine instead of remembered from a skill.
 
@@ -258,7 +258,27 @@ The rule names are in [`lint/oxlint.json`](lint/oxlint.json). The Rat Stack enab
 because they depend on its own layout or helpers: its six layer-boundary rules, and `contract-binding-matches-name`,
 `watch-effect-actors`, `learn-snippet-idiom`, `audited-content-regex`, `flag-removal-date`, `effect-ui-view-boundaries`,
 its blanket comment ban (the `codebase` skill rules one out) and `xstate-effect/no-inline-effect`. Built-in
-Oxlint rules from Ultracite and Cloudflare's presets are a separate decision.
+Oxlint rules from Ultracite and Cloudflare's presets are below.
+
+### Built-in rules from Ultracite and Cloudflare (17 Dec 2026)
+
+218 of Oxlint's own rules, taken from [Ultracite](https://github.com/haydenbleasel/ultracite) core 8.3.2 and
+[Cloudflare's preset](https://github.com/cloudflare/oxlint-config) 0.3.0. The two switch on 532 distinct rules. The rule for
+choosing, applied to each rule's Oxlint category:
+
+- **Taken:** every rule either preset switches on in `correctness` (code that is wrong), `suspicious` (probably wrong)
+  or `perf`, and `pedantic` or `restriction` rules only where both presets switch them on. Where both set one, Ultracite's
+  options win. `jest/no-focused-tests` stands in for Cloudflare's `no-only-tests` plugin: a left-over `.only` skips the rest of a suite.
+- **Left out:** `style` rules (taste and layout, a formatter's job), `nursery` rules (unstable), type-aware rules (the action
+  has no installed dependencies, so they would misreport; a repository runs them in its own config, see the `codebase`
+  skill's lint page), Cloudflare's `quality` plugin (the anti-slop rules above) and `@nkzw` (React and `instanceof` taste).
+- **Removed after measuring:** `eslint/no-redeclare`, which flags Effect's own `const X = Schema...` plus `type X` pair;
+  TypeScript already refuses a real redeclaration. `jsdoc/check-tag-names` accepts `@vitest-environment`, which it
+  otherwise flagged in 143 files.
+
+Measured on six estate repositories before release: 42,778 new findings from 80 of the rules, led by
+`typescript/no-non-null-assertion`, `eslint/no-shadow`, `eslint/no-await-in-loop`, `unicorn/no-array-sort` and
+`eslint/eqeqeq`. Checking time rose by up to 3.2 seconds per repository (AL erp, 21.7 to 24.9 s); the others moved under a second.
 
 ### Changing a rule
 
