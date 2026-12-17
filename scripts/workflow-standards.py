@@ -307,10 +307,17 @@ def _movable_ref(uses: str) -> bool:
     return not sep or not COMMIT_SHA.match(ref.strip())
 
 
+# Automancer's own actions: every repository follows them by v1 (t39853).
+OWN_ACTIONS = "Automancer-Ltd/estate-checks"
+
+
 def _check_tag_pinned_in_secret_job(doc: Node, path: str, findings: list[Finding]) -> None:
     """t26558: a tag is a name its repository's writers can move, and the next run
     executes whatever it points at. A job that holds a deploy key must name every
-    action by a 40-character commit, so moving a tag cannot reach the key."""
+    third-party action by a 40-character commit, so moving a tag cannot reach the key.
+    Automancer's own estate-checks actions are the exception: every repository follows
+    their v1 tag, secret-holding jobs included, so a release reaches every repository at
+    once (Waseem, 17 Dec 2026, t39853). Any other reference to them is told to use v1."""
     from yaml.nodes import MappingNode, SequenceNode
 
     jobs, _jobs_line = find(doc, "jobs")
@@ -330,9 +337,17 @@ def _check_tag_pinned_in_secret_job(doc: Node, path: str, findings: list[Finding
                     uses, uses_line = find(step, "uses")
                     refs.extend((value, uses_line) for value in _scalars(uses))
         for value, line in refs:
+            name, _sep, ref = value.strip().rpartition("@")
+            if name.startswith(OWN_ACTIONS):
+                if ref.strip() != "v1":
+                    findings.append(Finding(
+                        "tag-pinned-action-in-secret-job", path, line,
+                        f"{_job_label(job_key)} runs {value.strip()!r}. Every repository follows "
+                        f"estate-checks by its v1 tag, so each release reaches it at once: use "
+                        f"`uses: {name}@v1` (t39853)."))
+                continue
             if not _movable_ref(value):
                 continue
-            name, _sep, ref = value.strip().rpartition("@")
             source = name.split("/")[0:2] if not value.startswith("docker://") else []
             lookup = (
                 f" (`gh api repos/{'/'.join(source)}/commits/{ref} --jq .sha`)"
@@ -385,14 +400,7 @@ def _check_boat_disk_ready(doc: Node, path: str, findings: list[Finding]) -> Non
         )
         if not runs_repo_commands:
             continue  # a tiny gate job running no repo commands never touches the disk
-        pin = (
-            "`- uses: Automancer-Ltd/estate-checks/disk-ready@<sha> # v1.x.y`, pinned by the "
-            "40-character commit of a release (`gh api "
-            "repos/Automancer-Ltd/estate-checks/commits/v1 --jq .sha`) because this job holds "
-            "a secret and a tag can be moved,"
-            if _job_holds_secret(job, _workflow_env_reads_secret(doc))
-            else "`- uses: Automancer-Ltd/estate-checks/disk-ready@v1`"
-        )
+        pin = "`- uses: Automancer-Ltd/estate-checks/disk-ready@v1`"
         findings.append(
             Finding(
                 "boat-missing-disk-ready",
