@@ -33,6 +33,10 @@ inputs:
     description: 'Fail the run when a workflow step installs packages (pip install, uv pip install, npm ci/npm install, apt-get install, go install) with no timeout-minutes on the step or its job. Deliberate exceptions are rows in install-timeout-allowlist.tsv in this repository. Set to "false" to skip that check.'
     required: false
     default: 'true'
+  check-lint:
+    description: 'Run Automancer''s shared Oxlint rules (lint/oxlint.json, taken from the Rat Stack) on JavaScript and TypeScript. On a pull request it annotates only the lines the pull request adds; elsewhere it records counts per rule in the job summary. Needs Node 20.19+ on the runner. Warning only, never failing. Set to "false" to skip.'
+    required: false
+    default: 'true'
 outputs:
   findings-count:
     description: 'Total number of reported findings'
@@ -40,6 +44,9 @@ outputs:
   workflow-warnings-count:
     description: 'Number of ci-standards workflow warnings in this repository''s workflows, including a schedule trigger (0 when the workflow check is skipped)'
     value: ${{ steps.workflow-standards.outputs.warnings_count }}
+  lint-findings-count:
+    description: 'Shared lint findings: on a pull request, those on lines it adds; otherwise across every tracked file (0 when the lint check is skipped)'
+    value: ${{ steps.shared-lint.outputs.findings_count }}
   install-timeout-count:
     description: 'Number of workflow steps that install packages with no timeout-minutes on the step or its job (0 when the install check is skipped)'
     value: ${{ steps.install-timeouts.outputs.count }}
@@ -251,6 +258,46 @@ runs:
         fi
 
         echo "Workflow standards check completed successfully."
+        exit 0
+
+    - name: Run Shared Lint
+      id: shared-lint
+      shell: bash
+      env:
+        INPUT_CHECK_LINT: ${{ inputs.check-lint }}
+        INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
+        INPUT_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
+        ACTION_PATH: ${{ github.action_path }}
+        EVENT_NAME: ${{ github.event_name }}
+        EVENT_PATH: ${{ github.event_path }}
+      run: |
+        set -euo pipefail
+
+        echo "findings_count=0" >> "$GITHUB_OUTPUT"
+        if [ "${INPUT_CHECK_LINT:-true}" != "true" ]; then
+          echo "Shared lint skipped (check-lint: false)."
+          exit 0
+        fi
+
+        # Warn-only (Waseem, 2026-12-17): findings and a check that could not run are
+        # warnings; the script always exits 0, and this step never fails the job.
+        BASE="${INPUT_BASELINE_COMMIT:-}"
+        if [ "$EVENT_NAME" = "pull_request" ] && [ -z "$BASE" ] && [ -f "${EVENT_PATH:-}" ]; then
+          BASE="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("pull_request", {}).get("base", {}).get("sha", ""))' "$EVENT_PATH" 2>/dev/null || true)"
+        fi
+        if [ "$EVENT_NAME" != "pull_request" ]; then
+          BASE=""
+        elif [ -n "$BASE" ] && ! git rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
+          timeout 60 git fetch --no-tags --depth=1 origin "$BASE" >/dev/null 2>&1 || true
+        fi
+
+        timeout 600 python3 "$ACTION_PATH/scripts/shared-lint.py" \
+          --root "$GITHUB_WORKSPACE" \
+          --lint-dir "$ACTION_PATH/lint" \
+          --work "${RUNNER_TEMP:-/tmp}/estate-checks-lint" \
+          --base "$BASE" \
+          --exclude "${INPUT_EXCLUDE_PATHS:-}" \
+          || echo "::warning title=Shared lint could not run::the lint step stopped early (exit $?). Warning only."
         exit 0
 
     - name: Run Install Timeout Check

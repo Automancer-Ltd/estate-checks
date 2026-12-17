@@ -7,7 +7,7 @@ Last verified: 2026-10-21 on auto-vps
 
 ## North star
 
-Give repositories a shared CI check for outside network and subprocess calls that have no time limit, for the mechanical workflow rules of `testing` (CI area), and for workflow steps that install packages with no `timeout-minutes`, so all three are reported by a guard rather than remembered from prose.
+Give repositories a shared CI check for outside network and subprocess calls that have no time limit, for the mechanical workflow rules of `testing` (CI area), for workflow steps that install packages with no `timeout-minutes`, and for Automancer's shared lint rules, so all four are reported by a guard rather than remembered from prose.
 
 ## Key principles
 
@@ -48,6 +48,12 @@ Give repositories a shared CI check for outside network and subprocess calls tha
 - What it does: Reads the caller's `.github/workflows/*.yml` and fails the run when a `run:` step executes a package install — `pip install` (and `pip3`, `python -m pip`), `uv pip install`, `npm ci`/`npm install`, `apt-get install`/`apt install`, `go install` — while neither the step nor its job declares `timeout-minutes`. Deliberate exceptions are rows (`repo`, workflow path, job id, reason; `*` wildcards) in the shipped `install-timeout-allowlist.tsv`; a malformed row, a missing PyYAML or an unparsable workflow fails loudly rather than passing silently. Parses with `yaml.compose` and annotates on the install command's line.
 - State: built
 - Shaped by: tracker t4456 (the automancer-ops release check killed 4m38s into an unbounded `pip` install, 19 Oct 2026, run 39332563829) and precision-over-recall: comments, `echo` lines, `timeout`-wrapped commands (with options or a `\`-continued line), expression timeouts and reusable-workflow caller jobs are not findings.
+
+### Shared lint (`lint/`, `scripts/shared-lint.py`, `scripts/test-shared-lint.py`)
+
+- What it does: Runs Automancer's shared Oxlint rules (`lint/oxlint.json`, 45 rules copied from the Rat Stack and bundled into `lint/dist` by `lint/build.mjs`) on the caller's tracked JavaScript and TypeScript. On a pull request it annotates only added lines (layout rules ranked last within GitHub's ten-annotation limit); otherwise it writes counts per rule to the job summary. It installs the pinned oxlint from the lockfile and ignores the caller's own lint config. Warning only: it exits 0 with findings, and missing Node, an unresolved base or an oxlint failure is a "could not run" warning. `check-lint: 'false'` skips it; `lint-findings-count` is its output.
+- State: built
+- Shaped by: Waseem's 17 Dec 2026 decision to enforce the Rat Stack's design by shared lint rather than prose, warn-only for now, and the noise measured on six estate repositories that day (one layout rule was about 80% of findings, hence its ranking).
 
 ### Repository CI (`.github/workflows/ci.yml`)
 

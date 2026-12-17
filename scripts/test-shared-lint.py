@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Self-tests for the shared lint check (scripts/shared-lint.py, lint/oxlint.json).
+
+Each case builds a throwaway git repository and runs the script the way the composite
+action does. The cases prove the check discriminates: a pull request is annotated only on
+the lines it adds, older findings stay out of the annotations, every configured rule
+loads, and a check that cannot run warns and exits 0 instead of failing the job.
+Needs Node 20.19+ and npm; the pinned oxlint is installed once from lint/package-lock.json.
+Run: python3 scripts/test-shared-lint.py
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(REPO_ROOT, "scripts", "shared-lint.py")
+LINT = os.path.join(REPO_ROOT, "lint")
+
+BASE = "export const a = 1\nlet old = 0\nexport const b = () => old\n"
+ADDED = "export const c = (v: string) => v as unknown as number\n"
+CLEAN = "export const add = (x: number, y: number): number => x + y\n"
+
+
+def git(cwd, *args):
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args],
+        cwd=cwd, check=True, capture_output=True, text=True,
+    ).stdout.strip()
+
+
+class SharedLint(unittest.TestCase):
+    tmp: tempfile.TemporaryDirectory[str]
+    oxlint: str
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        work = os.path.join(cls.tmp.name, "install")
+        os.makedirs(work)
+        for name in ("package.json", "package-lock.json"):
+            with open(os.path.join(LINT, name), encoding="utf-8") as src, open(os.path.join(work, name), "w", encoding="utf-8") as dst:
+                dst.write(src.read())
+        subprocess.run(["npm", "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"],
+                       cwd=work, check=True, timeout=180)
+        cls.oxlint = os.path.join(work, "node_modules", ".bin", "oxlint")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def repo(self, files):
+        root = tempfile.mkdtemp(dir=self.tmp.name)
+        for name, text in files.items():
+            os.makedirs(os.path.dirname(os.path.join(root, name)), exist_ok=True)
+            with open(os.path.join(root, name), "w", encoding="utf-8") as out:
+                out.write(text)
+        git(root, "init", "-q")
+        git(root, "add", ".")
+        git(root, "commit", "-qm", "base")
+        return root
+
+    def run_check(self, root, base="", oxlint=None):
+        summary = os.path.join(root, ".summary.md")
+        env = {**os.environ, "GITHUB_STEP_SUMMARY": summary, "GITHUB_OUTPUT": os.path.join(root, ".output")}
+        proc = subprocess.run(
+            [sys.executable, SCRIPT, "--root", root, "--lint-dir", LINT, "--work", os.path.join(root, ".install"),
+             "--base", base, "--oxlint", oxlint or self.oxlint],
+            cwd=root, env=env, capture_output=True, text=True, timeout=300, check=False,
+        )
+        with open(summary, encoding="utf-8") as handle:
+            text = handle.read() if os.path.exists(summary) else ""
+        return proc, text
+
+    def test_pull_request_annotates_only_added_lines(self):
+        root = self.repo({"src/x.ts": BASE, "src/clean.ts": CLEAN})
+        base = git(root, "rev-parse", "HEAD")
+        git(root, "checkout", "-qb", "feature")
+        with open(os.path.join(root, "src/x.ts"), "a", encoding="utf-8") as out:
+            out.write(ADDED)
+        git(root, "commit", "-qam", "change")
+        proc, summary = self.run_check(root, base)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        warnings = [line for line in proc.stdout.splitlines() if line.startswith("::warning ")]
+        self.assertTrue(warnings, proc.stdout)
+        self.assertTrue(all("file=src/x.ts,line=4," in w for w in warnings), warnings)
+        self.assertIn("anti-slop/no-chained-type-assertions", proc.stdout)
+        self.assertNotIn("no-module-level-mutable-state", proc.stdout)  # line 2 predates the change
+        self.assertIn("on lines this pull request adds", summary)
+        self.assertIn("Warning only", summary)
+
+    def test_full_scan_counts_without_annotating(self):
+        directive = "// oxlint-disable-next-line no-console\nconsole.log(1)\n"
+        root = self.repo({"src/x.ts": BASE + ADDED, "src/d.ts": directive, "README.md": "x"})
+        proc, summary = self.run_check(root)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("::warning ", proc.stdout)
+        self.assertIn("rat-stack-patterns/no-module-level-mutable-state", summary)
+        self.assertIn("no-comments/directive-reason", summary)
+        self.assertIn("anti-slop/require-readable-spacing", summary)
+        self.assertIn("shared-lint-count=", proc.stdout)
+
+    def test_clean_change_reports_nothing(self):
+        root = self.repo({"src/clean.ts": CLEAN})
+        base = git(root, "rev-parse", "HEAD")
+        with open(os.path.join(root, "src/more.ts"), "w", encoding="utf-8") as out:
+            out.write(CLEAN)
+        git(root, "add", ".")
+        git(root, "commit", "-qm", "more")
+        proc, _ = self.run_check(root, base)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("::warning ", proc.stdout)
+        self.assertIn("shared-lint-count=0", proc.stdout)
+
+    def test_layout_findings_take_the_last_annotation_slots(self):
+        root = self.repo({"src/clean.ts": CLEAN})
+        base = git(root, "rev-parse", "HEAD")
+        lines = "".join(f"const v{i} = {i}\nexport const w{i} = v{i}\n" for i in range(12)) + ADDED
+        with open(os.path.join(root, "src/many.ts"), "w", encoding="utf-8") as out:
+            out.write(lines)
+        git(root, "add", ".")
+        git(root, "commit", "-qm", "many")
+        proc, summary = self.run_check(root, base)
+        warnings = [line for line in proc.stdout.splitlines() if line.startswith("::warning ")]
+        self.assertEqual(len(warnings), 10)
+        self.assertIn("no-chained-type-assertions", warnings[0])
+        self.assertIn("layout rules last", summary)
+
+    def test_every_configured_rule_loads(self):
+        with open(os.path.join(LINT, "oxlint.json"), encoding="utf-8") as handle:
+            configured = len(json.load(handle)["rules"])
+        root = self.repo({"src/clean.ts": CLEAN})
+        proc = subprocess.run(
+            [self.oxlint, "-c", os.path.join(LINT, "oxlint.json"), "--disable-nested-config", "-f", "json", "src"],
+            cwd=root, capture_output=True, text=True, timeout=120, check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)["number_of_rules"], configured)
+
+    def test_cannot_run_warns_and_exits_zero(self):
+        root = self.repo({"src/x.ts": BASE})
+        proc, summary = self.run_check(root, base="0" * 40)
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("::warning title=Shared lint could not run::", proc.stdout)
+        self.assertIn("could not run", summary)
+        proc, _ = self.run_check(root, oxlint=os.path.join(root, "missing-oxlint"))
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("Shared lint could not run", proc.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

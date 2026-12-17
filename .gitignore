@@ -5,3 +5,4 @@ __pycache__/
 .venv/
 .ruff_cache/
 .audit/
+lint/node_modules/
