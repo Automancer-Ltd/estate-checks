@@ -400,8 +400,8 @@ the job reads, so everything it installs is locked by hash (19 Dec 2026, t40749)
   --ignore-scripts`).
 
 The scan reads only the bundled rules file and runs with `--metrics off --disable-version-check`,
-so it makes no call to semgrep.dev even on a runner with a Semgrep login or `SEMGREP_SEND_METRICS`
-set.
+and the setup step's `semgrep --version` runs with `SEMGREP_ENABLE_VERSION_CHECK=0`. The action
+makes no call to semgrep.dev, even on a runner with a Semgrep login or `SEMGREP_SEND_METRICS` set.
 
 To move Semgrep to a new version, change `requirements/semgrep.in` and the `semgrep-version`
 default together, then regenerate the lock with the command at the top of `requirements/semgrep.txt`.

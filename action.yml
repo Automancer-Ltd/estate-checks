@@ -60,6 +60,8 @@ runs:
       env:
         SEMGREP_VERSION: ${{ inputs.semgrep-version }}
         ACTION_PATH: ${{ github.action_path }}
+        # `semgrep --version` asks semgrep.dev for a newer release unless told not to.
+        SEMGREP_ENABLE_VERSION_CHECK: '0'
       run: |
         set -euo pipefail
         if command -v semgrep >/dev/null 2>&1 && [ "$(semgrep --version 2>/dev/null)" = "$SEMGREP_VERSION" ]; then
