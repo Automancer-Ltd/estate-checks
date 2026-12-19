@@ -394,6 +394,10 @@ the job reads, so everything it installs is locked by hash (19 Dec 2026, t40749)
   run, so a hijacked or newly released dependency would have run in every consumer job. A
   changed hash or a dependency missing from the lock now stops the install
   (`scripts/test-install-semgrep.sh` pins the refusal of an unlocked version).
+  When the runner has no `uv`, the installer first installs the hash-locked `uv`
+  from `requirements/uv.txt` into a throwaway environment and lets it fetch
+  Python 3.12 — a runner whose `python3` is newer than the locked wheels
+  (3.15, 19 Dec 2026) still gets the same interpreter the uv path uses.
 - **PyYAML**, installed only when the runner's Python lacks it, comes from `requirements/pyyaml.txt`
   the same way.
 - **oxlint** for the shared lint comes from `lint/package-lock.json` (integrity hashes, `npm ci
@@ -405,7 +409,8 @@ makes no call to semgrep.dev, even on a runner with a Semgrep login or `SEMGREP_
 
 To move Semgrep to a new version, change `requirements/semgrep.in` and the `semgrep-version`
 default together, then regenerate the lock with the command at the top of `requirements/semgrep.txt`.
-CI fails while the two disagree.
+CI fails while the two disagree. `requirements/uv.txt` locks the `uv` the no-uv fallback
+bootstraps; regenerate it the same way from `requirements/uv.in`.
 
 ---
 

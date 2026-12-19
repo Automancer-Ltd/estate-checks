@@ -1,0 +1,4 @@
+# The uv install-semgrep.sh bootstraps when the runner has none, so the fallback
+# uses the same Python 3.12 the uv path does. Regenerate uv.txt with:
+#    uv pip compile requirements/uv.in --universal --python-version 3.10 --generate-hashes -o requirements/uv.txt
+uv==0.14.0
