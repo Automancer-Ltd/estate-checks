@@ -48,4 +48,39 @@ elapsed=$((SECONDS - start))
 grep -q "attempt 1/1 failed or timed out after 2s" "$t/stall" || fail "stall not bounded and retried: $(cat "$t/stall")"
 grep -q "could not install semgrep $LOCKED after 1 attempts" "$t/stall" || fail "failure not reported"
 [ "$elapsed" -lt 30 ] || fail "a stalled install took ${elapsed}s"
-echo "ok: install hash-locked, unlocked versions refused, bounded per attempt, retried, a stall fails in ${elapsed}s"
+
+# No uv on PATH (python3 3.15 on automancer-bd, 19 Dec 2026): the fallback must
+# bootstrap the hash-locked uv from requirements/uv.txt into a throwaway venv.
+# A stub python3 -m venv makes a venv whose python fails on the pip install, so
+# the attempt fails inside the fallback — retried, bounded, uv.txt in the call.
+mkdir -p "$t/nouv"
+real_python3="$(command -v python3)"
+for tool in bash env dirname sed rm mkdir ln sleep timeout chmod touch; do
+  ln -s "$(command -v "$tool")" "$t/nouv/$tool"
+done
+cat >"$t/nouv/python3" <<EOF
+#!/bin/sh
+if [ "\$1" = "-m" ] && [ "\$2" = "venv" ]; then
+  d="\$3"
+  mkdir -p "\$d/bin"
+  printf '#!/bin/sh\necho "\$@" >> %s\nexit 1\n' "$t/fallback.args" >"\$d/bin/python"
+  chmod +x "\$d/bin/python"
+  touch "$t/fallback-venv"
+  exit 0
+fi
+exec $real_python3 "\$@"
+EOF
+chmod +x "$t/nouv/python3"
+if PATH="$t/nouv" SEMGREP_BIN_DIR="$t/out2" SEMGREP_VENV="$t/venv2" \
+    SEMGREP_INSTALL_ATTEMPTS=1 SEMGREP_INSTALL_TIMEOUT=10 \
+    "$SCRIPT" "$LOCKED" >"$t/nouv-out" 2>&1; then
+  fail "the no-uv fallback reported success on a broken pip"
+fi
+grep -q "attempt 1/1 failed" "$t/nouv-out" || fail "fallback failure not reported: $(cat "$t/nouv-out")"
+[ -e "$t/fallback-venv" ] || fail "fallback never created the bootstrap venv"
+grep -q -- "-r $ROOT/requirements/uv.txt" "$t/fallback.args" \
+  || fail "fallback did not install the hash-locked uv: $(cat "$t/fallback.args")"
+grep -q -- "--require-hashes --only-binary :all:" "$t/fallback.args" \
+  || fail "fallback uv install not hash-locked"
+
+echo "ok: install hash-locked, unlocked versions refused, bounded per attempt, retried, a stall fails in ${elapsed}s, no-uv fallback bootstraps locked uv"

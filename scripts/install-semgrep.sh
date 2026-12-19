@@ -21,8 +21,10 @@ attempts="${SEMGREP_INSTALL_ATTEMPTS:-3}"
 attempt_seconds="${SEMGREP_INSTALL_TIMEOUT:-120}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 requirements="$root/requirements/semgrep.txt"
+uv_requirements="$root/requirements/uv.txt"
 bin_dir="${SEMGREP_BIN_DIR:-$HOME/.local/bin}"
 venv="${SEMGREP_VENV:-$HOME/.local/share/estate-checks/semgrep-$version}"
+bootstrap="${venv}.bootstrap"
 
 locked="$(sed -n 's/^semgrep==\([^ ]*\).*/\1/p' "$requirements")"
 if [ "$version" != "$locked" ]; then
@@ -32,21 +34,29 @@ if [ "$version" != "$locked" ]; then
 fi
 
 # The attempt runs in a child bash, so it needs these in its environment.
-export requirements venv
+export requirements uv_requirements venv bootstrap
 export UV_HTTP_TIMEOUT=30
 export PIP_DEFAULT_TIMEOUT=15 PIP_RETRIES=1
 
 install_once() {
-  rm -rf "$venv"
+  rm -rf "$venv" "$bootstrap"
   if command -v uv >/dev/null 2>&1; then
     # 3.12: every locked wheel exists for it, and uv fetches it if the runner lacks it.
     # The newest Python a runner offers can predate a dependency's wheels (3.15, Dec 2026).
     uv venv --quiet --python 3.12 "$venv"
     uv pip install --quiet --python "$venv/bin/python" --require-hashes --only-binary ':all:' -r "$requirements"
   else
-    python3 -m venv "$venv"
-    "$venv/bin/python" -m pip install --quiet --disable-pip-version-check \
+    # No uv: python3 can be newer than every locked wheel (3.15 on automancer-bd's
+    # Blacksmith runner, 19 Dec 2026, left pip no ruamel-yaml-clib wheel). The uv
+    # wheel is py3-none, so it installs on any python3; bootstrapping it into a
+    # throwaway venv lets uv fetch the same Python 3.12 the uv path uses.
+    python3 -m venv "$bootstrap"
+    "$bootstrap/bin/python" -m pip install --quiet --disable-pip-version-check \
+      --require-hashes --only-binary ':all:' -r "$uv_requirements"
+    "$bootstrap/bin/uv" venv --quiet --python 3.12 "$venv"
+    "$bootstrap/bin/uv" pip install --quiet --python "$venv/bin/python" \
       --require-hashes --only-binary ':all:' -r "$requirements"
+    rm -rf "$bootstrap"
   fi
 }
 
