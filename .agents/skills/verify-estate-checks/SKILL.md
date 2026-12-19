@@ -13,7 +13,8 @@ From a clean checkout, run `uv sync --frozen` and `checkq -- scripts/check`.
 Then drive every mapped action journey:
 
 ```bash
-checkq -- uv tool run --python 3.12 --from semgrep==1.178.0 --with PyYAML python scripts/verify-estate-checks.py --evidence .audit/verify-run
+SEMGREP_BIN_DIR="$PWD/.audit/bin" SEMGREP_VENV="$PWD/.audit/semgrep" scripts/install-semgrep.sh 1.178.0
+PATH="$PWD/.audit/bin:$PATH" checkq -- uv run --frozen python scripts/verify-estate-checks.py --evidence .audit/verify-run
 ```
 
 Use a new evidence directory on a repeat; the driver refuses to overwrite one.
@@ -22,8 +23,8 @@ If every scan journey says `Semgrep failed with exit code 2` and a direct `semgr
 io_uring. auto-vps was fixed on 22 Oct 2026 by raising the user's RLIMIT_MEMLOCK to
 1 GB (io_uring rings are mlocked against that shared per-user budget; tracker t6486);
 on a host that still refuses io_uring, prefix the command with `EIO_BACKEND=posix`.
-The command uses an isolated cached tool environment. It leaves the host's
-Semgrep installation untouched. In CI the same command runs without `checkq`.
+The first command installs the consumer's hash-locked Semgrep under `.audit/`,
+leaving the host's Semgrep installation untouched. In CI the same command runs without `checkq`.
 
 ## Doctor
 
