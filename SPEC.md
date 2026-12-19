@@ -16,14 +16,16 @@ Give repositories a shared CI check for outside network and subprocess calls tha
 - Keep findings precise. Exclude test files by default and allow path exclusions.
 - Treat a scan that could not run as a visible warning, not a clean result.
 - Keep Python bytecode caches untracked and ignored. Script runs must not change tracked cache files.
+- Install nothing into a consumer's job that is not locked by hash, and send nothing from it: Semgrep, its dependencies and PyYAML come from `requirements/`, and the scan runs with metrics and the version check off.
 
 ## Module map
 
 ### Composite action (`action.yml`)
 
 - What it does: Sets up Semgrep, selects a pull request baseline or a full scan, applies exclusions, and runs the rule set. It supports custom rules, strict mode, and a findings count output. In the same job it runs the workflow standards check against the caller's own workflows and exposes its warning count. `check-workflows: 'false'` skips that second check. A third step runs the install-timeout gate, which fails the run on an unbounded package install; `check-installs: 'false'` skips it, and its finding count is the `install-timeout-count` output.
+- Semgrep is installed by `scripts/install-semgrep.sh` from `requirements/semgrep.txt` (every package by version and sha256, wheels only, Python 3.12 under uv) and refuses a `semgrep-version` the lock does not pin. The scan passes `--metrics off --disable-version-check`.
 - State: built
-- Shaped by: Pull request differential scans, default warning behavior, caller configuration in the action inputs, and tracker t4456 for the blocking install gate.
+- Shaped by: Pull request differential scans, default warning behavior, caller configuration in the action inputs, and tracker t4456 for the blocking install gate, and t40749 for the hash-locked install and the silent scan.
 
 ### Unbounded call rules (`rules/unbounded-calls.yml`)
 

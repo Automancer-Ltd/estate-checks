@@ -373,13 +373,39 @@ own. CI trigger, runner and timeout rules live in the estate's `testing` skill (
 | `exclude-test-paths` | Comma- or newline-separated test paths or globs to exclude (set to empty to disable default test exclusions). | `'*.test.*, *_test.py, tests/**, __tests__/**'` |
 | `fail-on-findings` | `false` (default): warnings only. `true`: findings and "could not run" fail the job. `auto` is a legacy alias for `false`. | `false` |
 | `rules-path` | Custom path to Semgrep rules file. | Bundled `rules/unbounded-calls.yml` |
-| `semgrep-version` | Pinned Semgrep CLI version. | `1.178.0` |
+| `semgrep-version` | Pinned Semgrep CLI version. Only the version `requirements/semgrep.txt` locks installs; another version must already be on the runner (see [What the action installs](#what-the-action-installs-and-what-it-sends)). | `1.178.0` |
 
 ### Pull Requests vs. Default Branch Behavior
 - **Pull Requests**: The action automatically detects `github.event.pull_request.base.sha` and invokes Semgrep with `--baseline-commit`. **Only newly introduced unbounded calls are reported, as warnings on the PR.** Existing baseline findings in the repository are ignored, enabling incremental adoption without blocking ongoing work.
   > [!IMPORTANT]
   > Differential scanning requires a resolvable base commit in git history. `actions/checkout` must be configured with `fetch-depth: 0`. If the baseline commit cannot be resolved on a pull request, the action raises a "could not run" warning with the fix, rather than falling back to a full repository scan.
 - **Default Branch (`main`)**: The action scans the entire codebase and publishes a report to the GitHub Actions Job Summary without failing the build (`fail-on-findings: false`).
+
+---
+
+## What the action installs, and what it sends
+
+The action runs inside the consumer's job, next to that job's `GITHUB_TOKEN` and any secret
+the job reads, so everything it installs is locked by hash (19 Dec 2026, t40749):
+
+- **Semgrep and every dependency** come from `requirements/semgrep.txt`: exact versions and
+  sha256 hashes, wheels only, into a separate environment linked at `~/.local/bin/semgrep`.
+  Until then only Semgrep itself was pinned, and its 65 other packages resolved fresh on every
+  run, so a hijacked or newly released dependency would have run in every consumer job. A
+  changed hash or a dependency missing from the lock now stops the install
+  (`scripts/test-install-semgrep.sh` pins the refusal of an unlocked version).
+- **PyYAML**, installed only when the runner's Python lacks it, comes from `requirements/pyyaml.txt`
+  the same way.
+- **oxlint** for the shared lint comes from `lint/package-lock.json` (integrity hashes, `npm ci
+  --ignore-scripts`).
+
+The scan reads only the bundled rules file and runs with `--metrics off --disable-version-check`,
+so it makes no call to semgrep.dev even on a runner with a Semgrep login or `SEMGREP_SEND_METRICS`
+set.
+
+To move Semgrep to a new version, change `requirements/semgrep.in` and the `semgrep-version`
+default together, then regenerate the lock with the command at the top of `requirements/semgrep.txt`.
+CI fails while the two disagree.
 
 ---
 

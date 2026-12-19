@@ -1,0 +1,3 @@
+# The Semgrep the action installs. Keep in step with action.yml's semgrep-version default;
+# regenerate semgrep.txt with the command at the top of that file.
+semgrep==1.178.0

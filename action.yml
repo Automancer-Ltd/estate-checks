@@ -126,8 +126,10 @@ runs:
           fi
         fi
 
-        # Build scan arguments
-        SEMGREP_ARGS=(scan --config "$RULES_PATH")
+        # Build scan arguments. The scan reads a local rules file and sends nothing out:
+        # no metrics even when the runner sets SEMGREP_SEND_METRICS or holds a Semgrep
+        # login, and no version check to semgrep.dev from a consumer's CI.
+        SEMGREP_ARGS=(scan --config "$RULES_PATH" --metrics off --disable-version-check)
 
         if [ "$IS_PR" = "true" ]; then
           if [ -z "$BASE_COMMIT" ]; then
@@ -238,7 +240,9 @@ runs:
         # turn into a silent pass: install it once, and if that fails the check
         # itself reports that it could not run.
         if ! python3 -c 'import yaml' >/dev/null 2>&1; then
-          python3 -m pip install --quiet --break-system-packages 'pyyaml>=6,<7' >/dev/null 2>&1 || true
+          # Hash-locked, wheels only: an unpinned install would run whatever PyPI serves.
+          python3 -m pip install --quiet --break-system-packages --require-hashes --only-binary ':all:' \
+            -r "$ACTION_PATH/requirements/pyyaml.txt" >/dev/null 2>&1 || true
         fi
 
         OUTPUT="$(python3 "$ACTION_PATH/scripts/workflow-standards.py" \
@@ -321,7 +325,9 @@ runs:
         # turn into a silent pass: install it once, and if that fails the check
         # itself reports that it could not run and fails (it is a gate).
         if ! python3 -c 'import yaml' >/dev/null 2>&1; then
-          python3 -m pip install --quiet --break-system-packages 'pyyaml>=6,<7' >/dev/null 2>&1 || true
+          # Hash-locked, wheels only: an unpinned install would run whatever PyPI serves.
+          python3 -m pip install --quiet --break-system-packages --require-hashes --only-binary ':all:' \
+            -r "$ACTION_PATH/requirements/pyyaml.txt" >/dev/null 2>&1 || true
         fi
 
         # Unlike the two checks above this one fails the run (tracker t4456): an
