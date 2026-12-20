@@ -19,6 +19,7 @@ import unittest
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(REPO_ROOT, "scripts", "shared-fallow.py")
 FALLOW = os.path.join(REPO_ROOT, "fallow")
+FETCH_BLOBS = os.path.join(REPO_ROOT, "scripts", "fetch-base-blobs.sh")
 
 PACKAGE = '{"name":"t","version":"1.0.0","main":"src/index.ts"}\n'
 INDEX = 'import { a } from "./a"\nexport const used = a(1)\n'
@@ -143,6 +144,38 @@ class SharedFallow(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("no package.json", proc.stdout)
         self.assertEqual(summary, "")
+
+    def test_partial_clone_base_is_fetched_in_one_request(self):
+        # actions/checkout makes a sparse checkout a partial clone. Fetched lazily, the base tree's
+        # omitted blobs held every automancer-auto audit until its time limit (t41677).
+        notes = {f"plans/note-{i}.md": f"note {i}\n" for i in range(40)}
+        origin = self.repo({"package.json": PACKAGE, "src/index.ts": INDEX, "src/a.ts": A,
+                            ".fallowrc.json": "{}\n", **notes})
+        git(origin, "config", "uploadpack.allowFilter", "true")
+        git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+        base = git(origin, "rev-parse", "HEAD")
+        self.change(origin, {"src/dead.ts": "export const dead = 1\n"})
+        clone = os.path.join(self.tmp.name, "partial")
+        git(self.tmp.name, "clone", "-q", "--filter=blob:none", "--no-checkout", f"file://{origin}", clone)
+        git(clone, "sparse-checkout", "set", "--no-cone", "/*", "!/plans/*")
+        git(clone, "checkout", "-q", "--detach", "origin/feature")
+
+        # Without the prefetch the audit cannot build the base, and says so at once.
+        proc, _ = self.run_check(clone, base)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("::warning title=Fallow could not run::", proc.stdout)
+        self.assertIn("partial clone", proc.stdout)
+
+        fetched = subprocess.run(["bash", FETCH_BLOBS, base], cwd=clone, capture_output=True, text=True,
+                                 timeout=60, check=False, env={k: v for k, v in os.environ.items() if k != "FETCH_TOKEN"})
+        self.assertEqual(fetched.returncode, 0, fetched.stdout + fetched.stderr)
+        self.assertIn("Fetched the 40 blob(s)", fetched.stdout)
+        proc, summary = self.run_check(clone, base)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        warnings = [line for line in proc.stdout.splitlines() if line.startswith("::warning ")]
+        self.assertEqual(len(warnings), 1, proc.stdout)
+        self.assertIn("file=src/dead.ts,line=1,", warnings[0])
+        self.assertIn("1 finding(s) this pull request introduces", summary)
 
     def test_a_check_that_cannot_run_warns_and_exits_zero(self):
         root = self.repo({"package.json": PACKAGE, "src/index.ts": INDEX, ".fallowrc.json": "{}\n"})

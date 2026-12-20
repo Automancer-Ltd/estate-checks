@@ -355,10 +355,15 @@ runs:
           if [ -n "${DEFAULT_BRANCH:-}" ] && [ "$REF_NAME" = "$DEFAULT_BRANCH" ]; then
             SAVE=(--save "${RUNNER_TEMP:-/tmp}/estate-checks-fallow-report")
           fi
-        elif [ -n "$BASE" ] && ! git rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
-          bash "$ACTION_PATH/scripts/fetch-base.sh" "$BASE" || true
+        elif [ -n "$BASE" ] && [ -f .fallowrc.json ]; then
+          if ! git rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
+            bash "$ACTION_PATH/scripts/fetch-base.sh" "$BASE" || true
+          fi
+          # A sparse checkout is a partial clone: fetch the base tree's omitted blobs in one
+          # request, or the audit fetches them one by one for minutes (t41677).
+          bash "$ACTION_PATH/scripts/fetch-base-blobs.sh" "$BASE" || true
         fi
-        unset FETCH_TOKEN  # nothing after the fetch needs the token
+        unset FETCH_TOKEN  # nothing after the fetches needs the token
 
         timeout 300 python3 "$ACTION_PATH/scripts/shared-fallow.py" \
           --root "$GITHUB_WORKSPACE" \

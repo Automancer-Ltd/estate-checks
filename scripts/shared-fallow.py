@@ -28,6 +28,9 @@ from typing import Any
 
 MIN_NODE = 22  # fallow's package.json engines
 MAX_ANNOTATIONS = 10  # GitHub shows ten warning annotations per step.
+# fallow takes 1 to 7 s on the estate's repositories (median 2.6 s over 86 pull request runs,
+# 20 Dec 2026). A run past this is stuck, not slow, and must not hold the job for minutes (t41677).
+FALLOW_TIMEOUT = 60
 TITLE = "Fallow (warning only)"
 CONFIG = ".fallowrc.json"
 REPORT = "fallow-report.json"
@@ -79,10 +82,20 @@ def config_for(root: Path, fallow_dir: Path, work: Path) -> Path:
 def run_fallow(fallow: Path, root: Path, config: Path, *args: str) -> dict[str, Any]:
     """Runs fallow and returns its JSON. Exit 0 and 1 are results; anything else is an error."""
     env = {**os.environ, "FALLOW_TELEMETRY": "off", "NO_COLOR": "1"}
+    if args[:1] == ("audit",):
+        # The audit writes the base tree into a temporary worktree. In a partial clone (a sparse
+        # checkout) Git would fetch each missing blob lazily, a few at a time, for minutes (t41677).
+        # The action fetches them in one request first (scripts/fetch-base-blobs.sh); anything still
+        # missing now fails at once instead.
+        env["GIT_NO_LAZY_FETCH"] = "1"
     proc = subprocess.run(
         [str(fallow), *args, "--root", str(root), "--config", str(config), "--format", "json", "--quiet"],
-        cwd=root, capture_output=True, text=True, timeout=180, check=False, env=env,
+        cwd=root, capture_output=True, text=True, timeout=FALLOW_TIMEOUT, check=False, env=env,
     )
+    if "temporary worktree" in (proc.stdout or proc.stderr):
+        raise RuntimeError("the pull request base's files are not all in this checkout (a sparse checkout is a "
+                           "partial clone) and could not be fetched. Give the step a token that can read the "
+                           "repository, or check out without sparse-checkout.")
     if proc.returncode not in (0, 1):
         raise RuntimeError(f"fallow exited {proc.returncode}: {(proc.stdout or proc.stderr).strip()[:300]}")
     data: Any = json.loads(proc.stdout or "{}")
