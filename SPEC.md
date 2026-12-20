@@ -57,6 +57,12 @@ Give repositories a shared CI check for outside network and subprocess calls tha
 - State: built
 - Shaped by: Waseem's 17 Dec 2026 decision to enforce the Rat Stack's design by shared lint rather than prose, warn-only for now, and the noise measured on six estate repositories that day (one layout rule was about 80% of findings, hence its ranking).
 
+### Shared fallow (`fallow/`, `scripts/shared-fallow.py`, `scripts/test-shared-fallow.py`)
+
+- What it does: Runs the pinned fallow (`fallow/package-lock.json`) on a repository with a root `package.json`, warn-only, with estate defaults from `fallow/base.json` layered under the repository's own `.fallowrc.json` by a generated wrapper config. On a pull request it runs only when the repository has a `.fallowrc.json`: `fallow audit --base <PR base>` annotates what the change introduces. Elsewhere it runs one full `fallow --format json`, writes counts per category to the job summary, and on the default branch uploads the JSON as the `fallow-report` artifact. It always exits 0; missing Node 22, an unresolved base or a fallow failure is a "could not run" warning. `check-fallow: 'false'` skips it; `fallow-findings-count` is its output.
+- State: built
+- Shaped by: Waseem's 19 Dec 2026 fallow rollout (phase 2, t41230), the shared lint pattern, and the pilots t41227, t41228 and t41229.
+
 ### Repository CI (`.github/workflows/ci.yml`)
 
 - What it does: One required `check` job that always reports. It runs `scripts/check` (the local quick verdict) on every script test, the Semgrep rule fixtures, the scripted path (`verify-estate-checks`, evidence uploaded), and the composite action on this repository. A disposable consumer PR proves hosted behaviour before a release.
