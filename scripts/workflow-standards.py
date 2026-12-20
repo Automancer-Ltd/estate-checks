@@ -25,6 +25,16 @@ belong in a guard, not in 27 KB of incident prose. This check reads
 4. ``runner-label-literal`` — in an organisation repository, ``runs-on`` comes
    from ``vars.CI_RUNNER``, never a literal hosted label.
 
+Token safety (t41533): the three ways a workflow hands its token to code it
+did not write. ``checkout-persists-credentials`` — ``actions/checkout`` leaves
+the job's token where every later step, install scripts included, can use it.
+``untrusted-input-in-script`` — text a pull-request or issue author chose
+(title, body, branch name, commit message) is pasted into a ``run:`` script or
+a github-script ``script:`` by ``${{ }}``, so it runs as code.
+``pr-target-checks-out-head`` — a ``pull_request_target`` or ``workflow_run``
+job, which holds a write token and the repository's secrets, checks out the
+pull request's own code.
+
 Warn-only (Waseem, 2026-09-27, via the estate-checks action): every finding is
 an inline annotation and a job-summary line. This script never fails a job, even
 when it finds something — a style violation in a workflow must not block a pull
@@ -68,7 +78,7 @@ SECRET_REF = re.compile(r"\bsecrets\b(?:\s*\.\s*([A-Za-z_][\w-]*)|\s*\[\s*['\"](
 DEPLOY_WORD = re.compile(r"deploy|release|publish", re.IGNORECASE)
 JUSTIFICATION = re.compile(
     r"estate-checks-allow:\s*(pr-job-fanout|oversized-paid-runner|boat-missing-disk-ready|"
-    r"pr-ready-for-review-trigger|unguarded-deploy-job)\b"
+    r"pr-ready-for-review-trigger|unguarded-deploy-job|checkout-persists-credentials)\b"
 )
 
 TITLES = {
@@ -87,6 +97,9 @@ TITLES = {
     "runner-label-literal": "runs-on names a hosted runner label",
     "workflow-schedule-trigger": "Workflow declares a schedule trigger",
     "workflow-unparsable": "Workflow could not be checked",
+    "checkout-persists-credentials": "Checkout leaves the job's token for later steps",
+    "untrusted-input-in-script": "Attacker-controlled text is pasted into a script",
+    "pr-target-checks-out-head": "Privileged pull_request_target job checks out the PR's code",
 }
 
 
@@ -672,12 +685,255 @@ def _check_schedule(doc: Node, path: str, findings: list[Finding]) -> None:
     )
     findings.append(Finding("workflow-schedule-trigger", path, line, message))
 
+# --- Token safety (t41533) ---------------------------------------------------
+
+# A later git command that talks to the remote needs the credentials checkout kept.
+# ``sparse-checkout`` counts: on the partial clone checkout makes for it, adding a
+# path downloads that path's files from the remote.
+GIT_REMOTE_COMMAND = re.compile(
+    r"\bgit\s+(?:-C\s+\S+\s+)?(?:push|fetch|pull|ls-remote|submodule|clone|remote\s+update|sparse-checkout)\b"
+)
+# Text in the event payload that the author of a pull request, issue, comment or
+# commit chooses (GitHub's script-injection guide: fields ending in body, email,
+# head_ref, label, message, name, page_name, ref or title). A name, ref or branch
+# counts only on the head side: a base branch or the repository's own name is set
+# by its writers.
+UNTRUSTED_ALWAYS = {"title", "body", "message", "email", "label", "page_name", "head_ref",
+                    "head_branch", "display_title"}
+UNTRUSTED_ON_HEAD = {"ref", "name", "full_name", "default_branch", "login"}
+HEAD_SIDE = re.compile(r"^(?:head\w*|commits)$")
+EVENT_PATH = re.compile(r"\bgithub\s*\.\s*(event(?:\s*\.\s*[\w-]+|\s*\[[^\]]*\])*|head_ref)\b")
+WHOLE_PAYLOAD = re.compile(r"\btoJSON\s*\(\s*github(?:\s*\.\s*event(?:\s*\.\s*[\w-]+)*)?\s*\)", re.IGNORECASE)
+# A checkout ref that names the pull request's own code.
+HEAD_REF = re.compile(
+    r"github\s*\.\s*(?:head_ref|event\s*\.\s*(?:pull_request\s*\.\s*(?:head|merge_commit_sha)|"
+    r"workflow_run\s*\.\s*head_(?:sha|branch|commit)))|refs/pull/",
+    re.IGNORECASE,
+)
+
+
+# A repository file a ``run:`` step executes: ``bash scripts/release.sh``,
+# ``./deploy``, ``python3 tools/x.py``. Its text is read for git remote commands.
+SCRIPT_PATH = re.compile(r"(?<![\w$/.-])((?:\./)?[\w.-]+(?:/[\w.-]+)*\.(?:sh|bash|py|mjs|cjs|js|ts)|\./[\w.-]+(?:/[\w.-]+)*)\b")
+SCRIPT_READ_LIMIT = 512 * 1024
+
+
+def _called_scripts_text(run_text: str, root: str) -> str:
+    """The text of each repository file the run text names that exists under root."""
+    if not root:
+        return ""
+    texts: list[str] = []
+    real_root = os.path.realpath(root)
+    for match in SCRIPT_PATH.finditer(run_text):
+        candidate = os.path.realpath(os.path.join(root, match.group(1)))
+        if not candidate.startswith(real_root + os.sep) or not os.path.isfile(candidate):
+            continue
+        try:
+            with open(candidate, encoding="utf-8", errors="replace") as handle:
+                texts.append(handle.read(SCRIPT_READ_LIMIT))
+        except OSError:
+            continue
+    return "\n".join(texts)
+
+
+def _untrusted_reference(expression: str) -> str | None:
+    """The first attacker-controlled context an expression body reads, else None."""
+    whole = WHOLE_PAYLOAD.search(expression)
+    if whole:
+        return whole.group(0)
+    for match in EVENT_PATH.finditer(expression):
+        raw = match.group(1)
+        if raw == "head_ref":
+            return "github.head_ref"
+        segments = [part for part in re.split(r"\s*\.\s*|\[[^\]]*\]", raw) if part][1:]
+        if not segments:
+            continue
+        last = segments[-1]
+        if segments[0] == "inputs":
+            continue  # workflow_dispatch inputs come from someone with write access
+        if last in UNTRUSTED_ALWAYS and segments[0] != "repository":
+            return "github." + raw.replace(" ", "")
+        if last in UNTRUSTED_ON_HEAD and any(HEAD_SIDE.match(part) for part in segments[:-1]):
+            return "github." + raw.replace(" ", "")
+    return None
+
+
+def _scalar_line(node: Node, offset: int) -> int:
+    """The source line of character ``offset`` inside a scalar node's value."""
+    from yaml.nodes import ScalarNode
+
+    if not isinstance(node, ScalarNode):
+        return node.start_mark.line + 1
+    if node.style in ("|", ">"):
+        # The value starts on the line after the block indicator.
+        return node.start_mark.line + 2 + node.value.count("\n", 0, offset)
+    return node.start_mark.line + 1
+
+
+def _step_maps(job: Node) -> list[Node]:
+    from yaml.nodes import MappingNode, SequenceNode
+
+    steps = _job_steps(job)
+    if not isinstance(steps, SequenceNode):
+        return []
+    return [step for step in steps.value if isinstance(step, MappingNode)]
+
+
+def _uses(step: Node) -> str:
+    node, _line = find(step, "uses")
+    values = _scalars(node)
+    return values[0].strip() if values else ""
+
+
+def _is_checkout(step: Node) -> bool:
+    return _uses(step).split("@")[0].lower() == "actions/checkout"
+
+
+def _job_token_writes(job: Node, workflow_permissions: Node | None) -> bool | None:
+    """True when the job's GITHUB_TOKEN can write, False when it cannot, None when
+    nothing in the workflow says (the repository or organisation default decides)."""
+    permissions, _line = find(job, "permissions")
+    if permissions is None:
+        permissions = workflow_permissions
+    if permissions is None:
+        return None
+    values = _all_scalars(permissions)
+    return any(value.strip() in ("write", "write-all") for value in values)
+
+
+def _check_checkout_credentials(
+    doc: Node, path: str, lines: list[str], root: str, findings: list[Finding]
+) -> None:
+    jobs, _jobs_line = find(doc, "jobs")
+    workflow_permissions, _line = find(doc, "permissions")
+    for job_key, job, _job_line in items(jobs):
+        steps = _step_maps(job)
+        for index, step in enumerate(steps):
+            if not _is_checkout(step):
+                continue
+            with_node, _with_line = find(step, "with")
+            persist, _persist_line = find(with_node, "persist-credentials")
+            value = (_scalars(persist) or ["true"])[0].strip().lower()
+            if value == "false" or "${{" in value:
+                continue  # turned off, or an expression this check cannot read
+            partial, _filter_line = find(with_node, "filter")
+            if partial is not None:
+                continue  # a partial clone downloads missing files on demand: git needs the token
+            later = "\n".join(
+                text for later_step in steps[index + 1:]
+                for text in _scalars(find(later_step, "run")[0])
+            )
+            if GIT_REMOTE_COMMAND.search(later) or GIT_REMOTE_COMMAND.search(
+                _called_scripts_text(later, root)
+            ):
+                continue  # a later step, or a script it runs, pushes or fetches
+            _uses_node, line = find(step, "uses")
+            if _justified(lines, "checkout-persists-credentials", line):
+                continue
+            writes = _job_token_writes(job, workflow_permissions)
+            power = (
+                "This job's token can write to the repository, so any later step, a package's "
+                "install script included, can push code, move tags or edit releases with it."
+                if writes
+                else "Any later step, a package's install script included, can use it as this "
+                "job, and it gains write access the day this job's `permissions:` does."
+            )
+            findings.append(
+                Finding(
+                    "checkout-persists-credentials",
+                    path,
+                    line,
+                    f"{_job_label(job_key)} checks out with the default persist-credentials: true, "
+                    "so actions/checkout leaves the job's token configured for git (in "
+                    ".git/config, or since checkout v6 a file under $RUNNER_TEMP that .git/config "
+                    f"points to) until the job ends. {power} No later `run:` step in this job, nor a "
+                    "repository script one runs, pushes or fetches, so add `with: persist-credentials: false` to this checkout; "
+                    "Estate Checks fetches a pull request's base with its own token. A job whose "
+                    "scripts need git credentials later can justify it inline with "
+                    "`# estate-checks-allow: checkout-persists-credentials <reason>`.",
+                )
+            )
+
+
+def _check_untrusted_input(doc: Node, path: str, findings: list[Finding]) -> None:
+    jobs, _jobs_line = find(doc, "jobs")
+    for job_key, job, _job_line in items(jobs):
+        for step in _step_maps(job):
+            targets: list[tuple[str, Node]] = []
+            run_node, _run_line = find(step, "run")
+            if run_node is not None:
+                targets.append(("run:", run_node))
+            if _uses(step).split("@")[0].lower() == "actions/github-script":
+                with_node, _with_line = find(step, "with")
+                script, _script_line = find(with_node, "script")
+                if script is not None:
+                    targets.append(("script:", script))
+            for where, node in targets:
+                text = (_scalars(node) or [""])[0]
+                for match in EXPRESSION.finditer(text):
+                    reference = _untrusted_reference(match.group(1))
+                    if reference is None:
+                        continue
+                    findings.append(
+                        Finding(
+                            "untrusted-input-in-script",
+                            path,
+                            _scalar_line(node, match.start()),
+                            f"{_job_label(job_key)} pastes `${{{{ {reference} }}}}` into a "
+                            f"`{where}` script. GitHub substitutes it before the script runs, so "
+                            "whoever writes that pull request, issue, comment, branch name or "
+                            "commit message can end the string and run their own commands with "
+                            "this job's token and secrets. Pass it through `env:` (for example "
+                            "`env: TITLE: ${{ github.event.pull_request.title }}`) and read "
+                            '`"$TITLE"` in the script, or `process.env.TITLE` in github-script.',
+                        )
+                    )
+                    break  # one finding per script is enough to fix it
+
+
+def _privileged_triggers(doc: Node) -> list[str]:
+    from yaml.nodes import MappingNode
+
+    triggers, _line = find(doc, "on")
+    names = [key for key, _value, _ln in items(triggers)] if isinstance(triggers, MappingNode) else _scalars(triggers)
+    return [name for name in names if name in ("pull_request_target", "workflow_run")]
+
+
+def _check_pr_target_checkout(doc: Node, path: str, findings: list[Finding]) -> None:
+    privileged = _privileged_triggers(doc)
+    if not privileged:
+        return
+    jobs, _jobs_line = find(doc, "jobs")
+    for job_key, job, _job_line in items(jobs):
+        for step in _step_maps(job):
+            if not _is_checkout(step):
+                continue
+            with_node, _with_line = find(step, "with")
+            ref, ref_line = find(with_node, "ref")
+            value = (_scalars(ref) or [""])[0]
+            if not HEAD_REF.search(value):
+                continue
+            findings.append(
+                Finding(
+                    "pr-target-checks-out-head",
+                    path,
+                    ref_line,
+                    f"{_job_label(job_key)} runs on {' / '.join(privileged)}, which runs with a "
+                    "write token and the repository's secrets even for a pull request from a "
+                    f"fork, and checks out the pull request's own code (`ref: {value.strip()}`). "
+                    "Any build, test or install step then runs the author's code with those "
+                    "rights. Run untrusted code under `on: pull_request` instead, and keep this "
+                    "workflow to steps that only read the event (labels, comments).",
+                )
+            )
+
 
 def check_workflow(
     path: str,
     text: str,
     owner: str,
     default_branch: str,
+    root: str = "",
 ) -> list[Finding]:
     """Every finding for one workflow file, in file order."""
     yaml = load_yaml()
@@ -728,11 +984,14 @@ def check_workflow(
         _check_ready_for_review(doc, path, findings)
         _check_unguarded_deploy(doc, path, findings)
         _check_tag_pinned_in_secret_job(doc, path, findings)
+        _check_checkout_credentials(doc, path, lines, root, findings)
+        _check_untrusted_input(doc, path, findings)
+        _check_pr_target_checkout(doc, path, findings)
     return findings
 
 
 def scan(root: str, workflows_dir: str, owner: str, default_branch: str) -> list[Finding]:
-    return workflow_yaml.scan(root, workflows_dir, lambda path, text: check_workflow(path, text, owner, default_branch))
+    return workflow_yaml.scan(root, workflows_dir, lambda path, text: check_workflow(path, text, owner, default_branch, root))
 
 
 def emit_annotations(findings: list[Finding]) -> None:
@@ -750,8 +1009,9 @@ def emit_summary(findings: list[Finding], summary_path: str | None) -> None:
         "",
         (
             "Warn-only check of ci-standards rules 1-4 (job timeouts, concurrency groups, a "
-            "filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`). "
-            "It never fails this job."
+            "filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost "
+            "guards, and token safety (checkout credentials, untrusted text in scripts, "
+            "privileged pull_request_target checkouts). It never fails this job."
         ),
         "",
     ]

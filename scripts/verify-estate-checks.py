@@ -47,6 +47,60 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+class GitServer(HTTPServer):
+    """A loopback git smart-HTTP remote that answers only a request carrying the token,
+    as a private GitHub repository does (t41533)."""
+
+    project_root = ""
+    authorization = ""
+
+
+class GitHandler(BaseHTTPRequestHandler):
+    def _serve(self) -> None:
+        server: GitServer = self.server  # type: ignore[assignment]
+        if self.headers.get("Authorization", "").lower() != server.authorization.lower():
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="fixture"')
+            self.end_headers()
+            return
+        path, _sep, query = self.path.partition("?")
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length) if length else b""
+        cgi_env = {"PATH": os.environ.get("PATH", ""), "GIT_PROJECT_ROOT": server.project_root,
+                   "GIT_HTTP_EXPORT_ALL": "1", "PATH_INFO": path, "QUERY_STRING": query,
+                   "REQUEST_METHOD": self.command, "CONTENT_TYPE": self.headers.get("Content-Type", ""),
+                   "CONTENT_LENGTH": str(len(body)), "GIT_PROTOCOL": self.headers.get("Git-Protocol", ""),
+                   "REMOTE_ADDR": "127.0.0.1"}
+        proc = subprocess.run(["git", "http-backend"], input=body, env=cgi_env,
+                              capture_output=True, timeout=60, check=False)
+        head, _sep, payload = proc.stdout.partition(b"\r\n\r\n")
+        status = 200
+        headers: list[tuple[str, str]] = []
+        for line in head.decode("latin-1").split("\r\n"):
+            key, _sep, value = line.partition(":")
+            if key.lower() == "status":
+                status = int(value.split()[0])
+            elif key:
+                headers.append((key, value.strip()))
+        self.send_response(status)
+        for key, value in headers:
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(payload)
+
+    do_GET = _serve
+    do_POST = _serve
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+def basic(token: str) -> str:
+    import base64
+
+    return "Basic " + base64.b64encode(f"x-access-token:{token}".encode()).decode()
+
+
 def action(manifest: Path, work: Path, evidence: Path, env: dict[str, str],
            inputs: dict[str, str] | None = None) -> tuple[int, dict[str, str]]:
     """Execute the published shell steps; local checkout substitutes only runner checkout."""
@@ -65,6 +119,8 @@ def action(manifest: Path, work: Path, evidence: Path, env: dict[str, str],
         for part in expression.strip().split(" || "):
             part = part.strip()
             value = part[1:-1] if part.startswith("'") else values.get(part, "")
+            if value.startswith("${{"):
+                value = expand(value)  # an input whose default is an expression
             if value:
                 return value
         return ""
@@ -337,6 +393,59 @@ def verify(evidence: Path) -> None:
                         assert "Install timeout check skipped" in logs, logs
                 return {"journey": name, "exit": code, "outputs": outputs}
 
+            # t41533: a shallow checkout that keeps no credentials (persist-credentials:
+            # false) of a private repository. The action must fetch the pull request's
+            # base with its own token input; with the wrong token it cannot.
+            git_server = GitServer(("127.0.0.1", 0), GitHandler)
+            git_thread = threading.Thread(target=git_server.serve_forever, daemon=True)
+            git_thread.start()
+            git_url = f"http://127.0.0.1:{git_server.server_port}"
+            token = "fixture-token-t41533"
+            git_server.authorization = basic(token)
+
+            def fetch_case(name: str, right_token: bool, _unused: bool) -> dict[str, Any]:
+                dest = evidence / name
+                dest.mkdir()
+                source = scratch / f"{name}-source"
+                base = fixture(source, {"src/cost.ts": "export const cost = 1;\n"})
+                remote = scratch / f"{name}-remote" / "consumer.git"
+                command(["git", "clone", "-q", "--bare", str(source), str(remote)], scratch)
+                command(["git", "config", "uploadpack.allowAnySHA1InWant", "true"], remote)
+                command(["git", "config", "http.receivepack", "false"], remote)
+                git_server.project_root = str(remote.parent)
+                work = scratch / name
+                header = f"http.{git_url}/.extraheader=AUTHORIZATION: {basic(token)}"
+                command(["git", "-c", header, "clone", "-q", "--depth", "1",
+                         f"{git_url}/consumer.git", str(work)], scratch)
+                assert command(["git", "rev-parse", "--is-shallow-repository"], work) == "true"
+                assert "extraheader" not in (work / ".git" / "config").read_text()
+                event = dest / "event.json"
+                event.write_text(json.dumps({"pull_request": {"base": {"sha": base}}}))
+                env = {**os.environ, "GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(event),
+                       "GITHUB_WORKSPACE": str(work), "RUNNER_TEMP": str(dest),
+                       "GITHUB_SERVER_URL": git_url, "GIT_TERMINAL_PROMPT": "0",
+                       "GITHUB_STEP_SUMMARY": str(dest / "summary.md"),
+                       "SEMGREP_SEND_METRICS": "off", "SEMGREP_ENABLE_VERSION_CHECK": "0"}
+                inputs = {"token": token if right_token else "wrong-token",
+                          "check-lint": "false", "check-fallow": "false"}
+                code, outputs = action(ROOT / "action.yml", work, dest, env, inputs)
+                logs = "\n".join(p.read_text() for p in dest.glob("*-log.txt"))
+                assert code == 0, logs
+                assert token not in logs and "extraheader" not in (work / ".git" / "config").read_text()
+                # What this journey owns is the base commit arriving. A depth-1 consumer
+                # still has no merge base for Semgrep's differential scan; README asks
+                # for fetch-depth: 0, which needs no fetch at all.
+                unresolved = f"Baseline commit {base} could not be resolved"
+                fetched = subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"], cwd=work,
+                                         capture_output=True, check=False).returncode == 0
+                assert "Fetching baseline commit" in logs, logs
+                if right_token:
+                    assert fetched and unresolved not in logs, logs
+                    assert f"Running differential scan against baseline commit: {base}" in logs, logs
+                else:
+                    assert not fetched and unresolved in logs, logs
+                return {"journey": name, "exit": code, "outputs": outputs}
+
             # Each scanner journey is its own consumer and Semgrep process; two at a
             # time keep CI's verdict under a billed minute on a 2-vCPU runner.
             scan_jobs: list[tuple[Callable[[str, bool, bool], dict[str, Any]], str, bool, bool]] = [
@@ -349,11 +458,20 @@ def verify(evidence: Path) -> None:
                 (install_case, "install-unbounded", False, False),
                 (install_case, "install-bounded", True, False),
                 (install_case, "install-skip", False, True)]
+            fetch_jobs = [(fetch_case, "baseline-fetch-token", True, False),
+                          (fetch_case, "baseline-fetch-wrong-token", False, False)]
             def run_job(job: tuple[Callable[[str, bool, bool], dict[str, Any]], str, bool, bool]) -> dict[str, Any]:
                 return job[0](job[1], job[2], job[3])
 
             with ThreadPoolExecutor(max_workers=2) as pool:
                 results.extend(pool.map(run_job, scan_jobs))
+            try:
+                # One remote at a time: the server serves one project root.
+                results.extend(run_job(job) for job in fetch_jobs)
+            finally:
+                git_server.shutdown()
+                git_server.server_close()
+                git_thread.join(timeout=5)
     finally:
         server.shutdown()
         server.server_close()

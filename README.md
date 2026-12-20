@@ -8,7 +8,7 @@ The check inspects code for **unbounded outside network and subprocess calls**â€
 
 The repository also ships [`tier`](tier/README.md), a second action that decides how much CI a change needs (none, core or standard) so docs-only changes and already-tested merges skip the suite.
 
-The same action runs a second, pure-Python check: **workflow standards**, the mechanical rules 1-4 of the `testing` skill (CI area) plus rule 3's ban on a `schedule` trigger, read from this repository's own `.github/workflows` and reported as inline annotations. See [Workflow standards](#workflow-standards-testing-ci-rules-1-4).
+The same action runs a second, pure-Python check: **workflow standards**, the mechanical rules 1-4 of the `testing` skill (CI area) plus rule 3's ban on a `schedule` trigger, CI cost guards and token safety, read from this repository's own `.github/workflows` and reported as inline annotations. See [Workflow standards](#workflow-standards-testing-ci-rules-1-4).
 
 It runs a third check, **install timeouts**: a workflow step that installs packages must declare `timeout-minutes` on the step or its job, and an unbounded install fails the run. See [Install timeouts](#install-timeouts-workflow-steps-that-install-packages).
 
@@ -94,6 +94,35 @@ pr-job-fanout <reason>` and `# estate-checks-allow: oversized-paid-runner <reaso
 | Annotation | What is wrong |
 | --- | --- |
 | `tag-pinned-action-in-secret-job` | a job that reads a secret other than `GITHUB_TOKEN` (an expression naming `secrets.X`, `secrets['X']` or `toJSON(secrets)`, `secrets: inherit`, or a workflow-level `env:` that does), or names an `environment:`, runs a third-party `uses:` that is not a 40-character commit SHA. A tag or branch is a name that anyone with write access to the action's repository, or a leaked token of an app installed there, can move; the next run then executes the new code in the job that holds the key. Local `./` actions are exempt; a `docker://` image needs an `@sha256:` digest. It also reports an `Automancer-Ltd/estate-checks` action named by anything but `@v1` |
+
+### Token safety (t41533, 20 Dec 2026)
+
+Three warn-only findings cover the ways a workflow hands its token, and often its secrets, to code
+it did not write. On 20 Dec 2026, 38 of the 88 `actions/checkout` steps in Automancer-Ltd's default-branch
+workflows kept the job's token for every later step; 7 of those jobs could write with it. No
+workflow pasted untrusted text into a script or checked out a pull request's code under
+`pull_request_target`; the other two rules keep it that way.
+
+| Annotation | What is wrong |
+| --- | --- |
+| `checkout-persists-credentials` | `actions/checkout` runs with the default `persist-credentials: true`, so the job's token stays configured for git (in `.git/config`, or since checkout v6 in a file under `$RUNNER_TEMP` that `.git/config` points to) until the job ends. Every later step can use it, including a package's install script. The message says when the job's token can write. Fix: `with: persist-credentials: false` |
+| `untrusted-input-in-script` | a `run:` script, or the `script:` of `actions/github-script`, contains `${{ }}` that reads text a pull request, issue, comment or commit author chose: a title, body, message, email, label, page name, `github.head_ref`, or a head-side ref, name or label, or `toJSON(github.event)`. GitHub substitutes it before the script runs, so it runs as code. Fix: pass it through `env:` and read the variable |
+| `pr-target-checks-out-head` | a `pull_request_target` or `workflow_run` job, which holds a write token and the secrets even for a fork's pull request, checks out the pull request's own code (`ref:` naming the head, `github.head_ref`, the merge commit or `refs/pull/`) |
+
+A checkout is not reported when its job needs the credentials or the check cannot read the value:
+
+- A later `run:` step in the same job, or a repository script one of those steps runs (`bash scripts/release.sh`,
+  `./deploy`, `python3 tools/x.py`; read one level deep), runs `git push`, `fetch`, `pull`, `ls-remote`,
+  `submodule`, `clone`, `remote update` or `sparse-checkout`.
+- The checkout makes a partial clone (`filter:`), which downloads missing files from the remote on demand.
+- `persist-credentials` is an expression.
+- An inline `# estate-checks-allow: checkout-persists-credentials <reason>` on the `uses:` line or the two above it.
+
+Turning credentials off does not break this action. When a shallow checkout lacks the pull request's
+base commit, the scan, lint and fallow steps fetch it with the action's `token` input (default
+`github.token`). `scripts/fetch-base.sh` tries the checkout's own git configuration first, then passes the
+token to git through its environment (`GIT_CONFIG_COUNT`), never on a command line or in `.git/config`.
+Each fetch is bounded and never prompts, and the steps drop the token once the base is fetched.
 
 Pin a third-party action with the tag in a comment, for example
 `- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`;
@@ -397,11 +426,12 @@ own. CI trigger, runner and timeout rules live in the estate's `testing` skill (
 | `check-installs` | Set to `'false'` to skip the install-timeout gate (a step installing packages with no `timeout-minutes` on the step or its job fails the run; see [Install timeouts](#install-timeouts-workflow-steps-that-install-packages)). | `'true'` |
 | `check-fallow` | Set to `'false'` to skip the fallow warnings (dead code, duplication, complexity; see [Shared fallow check](#fallow-dead-code-duplication-complexity-19-dec-2026)). | `'true'` |
 | `check-lint` | Set to `'false'` to skip the shared lint warnings (Automancer's Oxlint rules from the Rat Stack; see [Shared lint rules](#shared-lint-rules-from-the-rat-stack)). | `'true'` |
-| `check-workflows` | Set to `'false'` to skip the workflow standards warnings (`testing` CI rules 1-4, warn-only). | `'true'` |
+| `check-workflows` | Set to `'false'` to skip the workflow standards warnings (`testing` CI rules 1-4, cost guards and token safety, warn-only). | `'true'` |
 | `exclude-paths` | Comma- or newline-separated paths or glob patterns to exclude from scanning (e.g. browser UI folders). | `""` |
 | `exclude-test-paths` | Comma- or newline-separated test paths or globs to exclude (set to empty to disable default test exclusions). | `'*.test.*, *_test.py, tests/**, __tests__/**'` |
 | `fail-on-findings` | `false` (default): warnings only. `true`: findings and "could not run" fail the job. `auto` is a legacy alias for `false`. | `false` |
 | `rules-path` | Custom path to Semgrep rules file. | Bundled `rules/unbounded-calls.yml` |
+| `token` | Fetches a pull request's base commit when a shallow checkout lacks it and keeps no credentials (`persist-credentials: false`). It reaches git through the environment, never `.git/config`. | `${{ github.token }}` |
 | `semgrep-version` | Pinned Semgrep CLI version. Only the version `requirements/semgrep.txt` locks installs; another version must already be on the runner (see [What the action installs](#what-the-action-installs-and-what-it-sends)). | `1.179.0` |
 
 ### Pull Requests vs. Default Branch Behavior
@@ -419,6 +449,8 @@ the job reads, so everything it installs is locked by hash (19 Dec 2026, t40749)
 
 - **Semgrep and every dependency** come from `requirements/semgrep.txt`: exact versions and
   sha256 hashes, wheels only, into a separate environment linked at `~/.local/bin/semgrep`.
+  `pysemgrep` is linked beside it: `semgrep` runs `pysemgrep` by name from `PATH`, so a copy already
+  on the runner would otherwise run instead of the locked one (t41533).
   Until then only Semgrep itself was pinned, and its 65 other packages resolved fresh on every
   run, so a hijacked or newly released dependency would have run in every consumer job. A
   changed hash or a dependency missing from the lock now stops the install

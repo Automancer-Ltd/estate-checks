@@ -594,6 +594,186 @@ class TagPinnedActionInSecretJob(unittest.TestCase):
         self.assertIn("disk-ready@v1`", hint[0].message)
 
 
+
+def job_with(steps, permissions=""):
+    """One PR job with the given step lines (already indented six spaces)."""
+    return PR_BASE + (
+        "  check:\n"
+        + permissions
+        + "    runs-on: ${{ fromJSON(vars.CI_RUNNER || '\"ubuntu-latest\"') }}\n"
+        "    timeout-minutes: 20\n    steps:\n"
+        "      - uses: Automancer-Ltd/estate-checks/disk-ready@v1\n" + steps
+    )
+
+
+def found(text, rule, root_files=None):
+    if not root_files:
+        return [f for f in run(text) if f.rule == rule]
+    with tempfile.TemporaryDirectory() as tmp:
+        workflows = os.path.join(tmp, ".github", "workflows")
+        os.makedirs(workflows)
+        with open(os.path.join(workflows, "ci.yml"), "w", encoding="utf-8") as handle:
+            handle.write(text)
+        for name, body in root_files.items():
+            target = os.path.join(tmp, name)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "w", encoding="utf-8") as handle:
+                handle.write(body)
+        return [f for f in ws.scan(tmp, workflows, ORG, "main") if f.rule == rule]
+
+
+CHECKOUT = "      - uses: actions/checkout@v7\n"
+INSTALL = "      - run: npm ci\n"
+
+
+class CheckoutPersistsCredentials(unittest.TestCase):
+    """t41533: checkout leaves the job's token for every later step, install scripts too."""
+
+    RULE = "checkout-persists-credentials"
+
+    def test_default_checkout_is_reported_on_its_line(self):
+        findings = found(job_with(CHECKOUT + INSTALL), self.RULE)
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].line, 15)
+        self.assertIn("persist-credentials: false", findings[0].message)
+
+    def test_write_token_is_called_out(self):
+        text = job_with(CHECKOUT + INSTALL, "    permissions:\n      contents: write\n")
+        self.assertIn("can write", found(text, self.RULE)[0].message)
+        read = job_with(CHECKOUT + INSTALL, "    permissions:\n      contents: read\n")
+        self.assertNotIn("can write", found(read, self.RULE)[0].message)
+
+    def test_turned_off_passes(self):
+        step = "      - uses: actions/checkout@v7\n        with:\n          persist-credentials: false\n"
+        self.assertEqual(found(job_with(step + INSTALL), self.RULE), [])
+
+    def test_explicit_true_is_reported(self):
+        step = "      - uses: actions/checkout@v7\n        with:\n          persist-credentials: true\n"
+        self.assertEqual(len(found(job_with(step + INSTALL), self.RULE)), 1)
+
+    def test_a_later_push_or_fetch_needs_the_token(self):
+        for command in ("git push origin HEAD", "git fetch --tags", "git -C sub pull",
+                        "git sparse-checkout add docs"):
+            text = job_with(CHECKOUT + f"      - run: {command}\n")
+            self.assertEqual(found(text, self.RULE), [], command)
+
+    def test_a_script_that_pushes_needs_the_token(self):
+        text = job_with(CHECKOUT + "      - run: bash scripts/release.sh --ship\n")
+        pushes = {"scripts/release.sh": "#!/bin/sh\ngit fetch origin main\n"}
+        self.assertEqual(found(text, self.RULE, pushes), [])
+        quiet = {"scripts/release.sh": "#!/bin/sh\necho build\n"}
+        self.assertEqual(len(found(text, self.RULE, quiet)), 1)
+
+    def test_a_script_outside_the_repository_is_not_read(self):
+        text = job_with(CHECKOUT + "      - run: bash ../outside.sh\n")
+        self.assertEqual(len(found(text, self.RULE, {"x.txt": "git push\n"})), 1)
+
+    def test_partial_clone_needs_the_token(self):
+        step = "      - uses: actions/checkout@v7\n        with:\n          filter: blob:none\n"
+        self.assertEqual(found(job_with(step + INSTALL), self.RULE), [])
+
+    def test_a_reason_comment_justifies_it(self):
+        step = ("      # estate-checks-allow: checkout-persists-credentials pushes via make\n"
+                + CHECKOUT)
+        self.assertEqual(found(job_with(step + INSTALL), self.RULE), [])
+
+    def test_an_expression_is_not_judged(self):
+        step = ("      - uses: actions/checkout@v7\n        with:\n"
+                "          persist-credentials: ${{ inputs.push }}\n")
+        self.assertEqual(found(job_with(step + INSTALL), self.RULE), [])
+
+
+class UntrustedInputInScript(unittest.TestCase):
+    """t41533: text an outsider chose, pasted into a script by ${{ }}, runs as code."""
+
+    RULE = "untrusted-input-in-script"
+
+    def test_attacker_controlled_fields_in_run_are_reported(self):
+        for expression in ("github.event.pull_request.title", "github.event.pull_request.body",
+                           "github.head_ref", "github.event.pull_request.head.ref",
+                           "github.event.issue.title", "github.event.comment.body",
+                           "github.event.head_commit.message",
+                           "github.event.head_commit.author.email",
+                           "github.event.pull_request.head.repo.full_name",
+                           "github.event.workflow_run.head_branch",
+                           "toJSON(github.event.pull_request)", "toJSON(github.event)"):
+            step = f'      - run: echo "${{{{ {expression} }}}}"\n'
+            self.assertEqual(len(found(job_with(step), self.RULE)), 1, expression)
+
+    def test_values_writers_set_pass(self):
+        for expression in ("github.event.pull_request.number", "github.sha", "github.ref",
+                           "github.event.pull_request.base.ref", "github.event.repository.name",
+                           "github.event.repository.default_branch", "inputs.title",
+                           "github.event.inputs.name", "github.event.pull_request.head.sha"):
+            step = f'      - run: echo "${{{{ {expression} }}}}"\n'
+            self.assertEqual(found(job_with(step), self.RULE), [], expression)
+
+    def test_env_is_the_safe_route(self):
+        step = ("      - run: echo \"$TITLE\"\n        env:\n"
+                "          TITLE: ${{ github.event.pull_request.title }}\n")
+        self.assertEqual(found(job_with(step), self.RULE), [])
+
+    def test_line_points_into_a_block_script(self):
+        step = ("      - run: |\n          set -e\n"
+                "          echo \"${{ github.event.pull_request.title }}\"\n")
+        findings = found(job_with(step), self.RULE)
+        self.assertEqual(findings[0].line, 17)
+
+    def test_github_script_is_a_script_too(self):
+        step = ("      - uses: actions/github-script@v7\n        with:\n          script: |\n"
+                "            core.info(`${{ github.event.issue.body }}`)\n")
+        self.assertEqual(len(found(job_with(step), self.RULE)), 1)
+        other = step.replace("actions/github-script@v7", "someone/action@v1")
+        self.assertEqual(found(job_with(other), self.RULE), [])
+
+
+PR_TARGET = """\
+name: Label
+on:
+  pull_request_target:
+concurrency:
+  group: label-${{ github.event.pull_request.number }}
+jobs:
+  label:
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: REF
+      - run: npm test
+"""
+
+
+class PrTargetChecksOutHead(unittest.TestCase):
+    """t41533: pull_request_target holds a write token and secrets even for forks."""
+
+    RULE = "pr-target-checks-out-head"
+
+    def test_head_checkout_is_reported_on_the_ref_line(self):
+        for ref in ("${{ github.event.pull_request.head.sha }}", "${{ github.head_ref }}",
+                    "refs/pull/${{ github.event.number }}/merge",
+                    "${{ github.event.pull_request.merge_commit_sha }}"):
+            findings = found(PR_TARGET.replace("REF", ref), self.RULE)
+            self.assertEqual(len(findings), 1, ref)
+            self.assertEqual(findings[0].line, 14)
+
+    def test_workflow_run_head_is_reported(self):
+        text = PR_TARGET.replace("pull_request_target:", "workflow_run:\n    workflows: [CI]").replace(
+            "REF", "${{ github.event.workflow_run.head_sha }}")
+        self.assertEqual(len(found(text, self.RULE)), 1)
+
+    def test_base_checkout_passes(self):
+        text = PR_TARGET.replace("          ref: REF\n", "")
+        self.assertEqual(found(text, self.RULE), [])
+
+    def test_plain_pull_request_may_check_out_head(self):
+        text = PR_TARGET.replace("pull_request_target:", "pull_request:").replace(
+            "REF", "${{ github.event.pull_request.head.sha }}")
+        self.assertEqual(found(text, self.RULE), [])
+
+
 class OwnActionsPinTheirSteps(unittest.TestCase):
     """A consumer that pins this repository's actions by commit (t26558) still runs
     whatever a nested tag points at, so every composite here pins its own steps."""

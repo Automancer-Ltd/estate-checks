@@ -9,6 +9,10 @@ named in the captured annotations. `strict` fails on those findings.
 `unavailable` warns on a missing rules file; `strict-unavailable` fails visibly.
 `baseline-unresolvable` warns when the PR baseline commit is not in history;
 `strict-baseline-unresolvable` fails visibly.
+`baseline-fetch-token` serves a private consumer over git's smart HTTP on loopback,
+clones it depth 1 with no stored credentials (`persist-credentials: false`), and needs
+the action's `token` input to fetch the pull request's base; with
+`baseline-fetch-wrong-token` the base stays unresolved and the scan warns.
 `excluded-server` scans only the two remaining unbounded calls and warns that
 server files were hidden. Outputs and summary rows are captured beside the logs.
 

@@ -11,4 +11,6 @@ warn-only; `fail-on-findings` controls only the unbounded-call scanner. YAML par
 errors, anchors, reusable jobs and precision exceptions are independently guarded
 by the existing `scripts/test-workflow-standards.py`, run in CI. That file also
 pins `workflow-schedule-trigger`: every schedule warns. The synthetic `warn`
-fixture has no schedule, so its count stays four.
+fixture has no schedule, so its count stays four. The token-safety rules
+(`checkout-persists-credentials`, `untrusted-input-in-script`,
+`pr-target-checks-out-head`) are pinned there too; the fixture has no checkout.

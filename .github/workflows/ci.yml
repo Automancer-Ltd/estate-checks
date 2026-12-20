@@ -21,6 +21,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          # No later step needs git credentials: npm, uv and Semgrep install here (t41533).
+          persist-credentials: false
 
       - name: Run disk-ready (a no-op unless this is a boat VM)
         uses: ./disk-ready
@@ -38,10 +40,12 @@ jobs:
           # The consumer's own install path: every package checked against requirements/semgrep.txt.
           bash scripts/install-semgrep.sh 1.179.0
           mkdir -p "$HOME/.local/bin"
-          curl --fail --silent --show-error --location --max-time 30 \
-            https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash \
-            -o "$RUNNER_TEMP/download-actionlint.bash"
-          bash "$RUNNER_TEMP/download-actionlint.bash" 1.7.12 "$HOME/.local/bin"
+          # actionlint by digest, not by running a script fetched from a movable tag (t41533).
+          curl --fail --silent --show-error --location --max-time 60 --retry 2 \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+            -o "$RUNNER_TEMP/actionlint.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check --quiet
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$HOME/.local/bin" actionlint
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Install gitleaks
