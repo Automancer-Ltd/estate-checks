@@ -1,5 +1,5 @@
 name: 'Estate Checks'
-description: 'Mechanical CI checks for the Automancer estate: unbounded outside calls, and the workflow rules of ci-standards (timeouts, concurrency, push filter, runner variable, no schedule trigger)'
+description: 'Mechanical CI checks for the Automancer estate: unbounded outside calls, and the workflow rules of ci-standards (timeouts, concurrency, push filter, runner variable, no schedule trigger) and token safety'
 inputs:
   rules-path:
     description: 'Custom path to Semgrep rules file (defaults to bundled rules/unbounded-calls.yml)'
@@ -26,7 +26,7 @@ inputs:
     required: false
     default: '*.test.*, *_test.py, tests/**, __tests__/**'
   check-workflows:
-    description: 'Warn about ci-standards workflow rules in this repository''s workflows (job timeout-minutes, workflow concurrency group, push filtered to the default branch, runs-on from vars.CI_RUNNER, no schedule trigger). Set to "false" to skip that check. Warning only, never failing.'
+    description: 'Warn about ci-standards workflow rules in this repository''s workflows (job timeout-minutes, workflow concurrency group, push filtered to the default branch, runs-on from vars.CI_RUNNER, no schedule trigger), CI cost guards and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). Set to "false" to skip that check. Warning only, never failing.'
     required: false
     default: 'true'
   check-installs:
@@ -37,6 +37,10 @@ inputs:
     description: 'Run Automancer''s shared Oxlint rules (lint/oxlint.json, taken from the Rat Stack) on JavaScript and TypeScript. On a pull request it annotates only the lines the pull request adds; elsewhere it records counts per rule in the job summary. Needs Node 20.19+ on the runner. Warning only, never failing. Set to "false" to skip.'
     required: false
     default: 'true'
+  token:
+    description: 'Token used only to fetch a pull request''s base commit when the checkout is shallow and keeps no credentials (persist-credentials: false). Passed to git through its environment, never written to .git/config.'
+    required: false
+    default: ${{ github.token }}
   check-fallow:
     description: 'Run fallow (dead code, duplication, complexity) with the estate defaults in fallow/base.json. A repository''s own .fallowrc.json is layered over them. On a pull request it annotates what the pull request introduces, only when the repository has a .fallowrc.json; elsewhere it records counts per category in the job summary and keeps the JSON as the fallow-report artifact on the default branch. Needs Node 22+ and a package.json at the root. Warning only, never failing, whatever fail-on-findings says. Set to "false" to skip.'
     required: false
@@ -97,6 +101,7 @@ runs:
         INPUT_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
         INPUT_EXCLUDE_TEST_PATHS: ${{ inputs.exclude-test-paths }}
         ACTION_PATH: ${{ github.action_path }}
+        FETCH_TOKEN: ${{ inputs.token }}
         EVENT_NAME: ${{ github.event_name }}
         EVENT_PATH: ${{ github.event_path }}
       run: |
@@ -147,7 +152,7 @@ runs:
 
           if ! git rev-parse --verify "$BASE_COMMIT^{commit}" >/dev/null 2>&1; then
             echo "Fetching baseline commit $BASE_COMMIT..."
-            git fetch --no-tags --depth=1 origin "$BASE_COMMIT" 2>/dev/null || git fetch --unshallow 2>/dev/null || true
+            bash "$ACTION_PATH/scripts/fetch-base.sh" "$BASE_COMMIT" --unshallow || true
           fi
 
           if ! git rev-parse --verify "$BASE_COMMIT^{commit}" >/dev/null 2>&1; then
@@ -169,6 +174,8 @@ runs:
             echo "Running full repository scan (no baseline commit specified)."
           fi
         fi
+
+        unset FETCH_TOKEN  # nothing after the baseline fetch needs the token
 
         # Parse and append test exclusions
         if [ -n "${INPUT_EXCLUDE_TEST_PATHS:-}" ]; then
@@ -279,6 +286,7 @@ runs:
       env:
         INPUT_CHECK_LINT: ${{ inputs.check-lint }}
         INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
+        FETCH_TOKEN: ${{ inputs.token }}
         INPUT_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
         ACTION_PATH: ${{ github.action_path }}
         EVENT_NAME: ${{ github.event_name }}
@@ -301,8 +309,9 @@ runs:
         if [ "$EVENT_NAME" != "pull_request" ]; then
           BASE=""
         elif [ -n "$BASE" ] && ! git rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
-          timeout 60 git fetch --no-tags --depth=1 origin "$BASE" >/dev/null 2>&1 || true
+          bash "$ACTION_PATH/scripts/fetch-base.sh" "$BASE" || true
         fi
+        unset FETCH_TOKEN  # nothing after the fetch needs the token
 
         timeout 600 python3 "$ACTION_PATH/scripts/shared-lint.py" \
           --root "$GITHUB_WORKSPACE" \
@@ -319,6 +328,7 @@ runs:
       env:
         INPUT_CHECK_FALLOW: ${{ inputs.check-fallow }}
         INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
+        FETCH_TOKEN: ${{ inputs.token }}
         ACTION_PATH: ${{ github.action_path }}
         EVENT_NAME: ${{ github.event_name }}
         EVENT_PATH: ${{ github.event_path }}
@@ -346,8 +356,9 @@ runs:
             SAVE=(--save "${RUNNER_TEMP:-/tmp}/estate-checks-fallow-report")
           fi
         elif [ -n "$BASE" ] && ! git rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
-          timeout 60 git fetch --no-tags --depth=1 origin "$BASE" >/dev/null 2>&1 || true
+          bash "$ACTION_PATH/scripts/fetch-base.sh" "$BASE" || true
         fi
+        unset FETCH_TOKEN  # nothing after the fetch needs the token
 
         timeout 300 python3 "$ACTION_PATH/scripts/shared-fallow.py" \
           --root "$GITHUB_WORKSPACE" \

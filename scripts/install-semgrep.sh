@@ -65,7 +65,11 @@ while [ "$attempt" -le "$attempts" ]; do
   # -k: if the installer ignores TERM, KILL it shortly after.
   if timeout -k 5 "$attempt_seconds" bash -c "$(declare -f install_once); set -euo pipefail; install_once"; then
     mkdir -p "$bin_dir"
+    # `semgrep` hands most commands to `pysemgrep`, found by name on PATH with its own
+    # directory appended last: link the locked one beside it, or a pysemgrep already
+    # on the runner's PATH runs instead of the hash-checked install (t41533).
     ln -sf "$venv/bin/semgrep" "$bin_dir/semgrep"
+    ln -sf "$venv/bin/pysemgrep" "$bin_dir/pysemgrep"
     echo "install-semgrep: semgrep ${version} installed, every package hash-checked (attempt ${attempt})"
     exit 0
   fi

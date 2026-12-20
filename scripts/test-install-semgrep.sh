@@ -24,6 +24,9 @@ install >"$t/ok" 2>&1 || fail "a good install was refused: $(cat "$t/ok")"
 grep -q -- "--require-hashes --only-binary :all: -r $ROOT/requirements/semgrep.txt" "$t/uv.args" \
   || fail "install not hash-locked: $(cat "$t/uv.args")"
 [ "$(readlink "$t/out/semgrep")" = "$t/venv/bin/semgrep" ] || fail "semgrep command not linked"
+# semgrep runs pysemgrep by name from PATH: the locked one must sit beside it (t41533).
+[ "$(readlink "$t/out/pysemgrep")" = "$t/venv/bin/pysemgrep" ] \
+  || fail "pysemgrep not linked beside semgrep: one elsewhere on PATH would run instead"
 grep -q "every package hash-checked (attempt 1)" "$t/ok" || fail "success not reported"
 
 # A version the lock does not pin is refused before anything is downloaded.
