@@ -13,7 +13,7 @@ From a clean checkout, run `uv sync --frozen` and `checkq -- scripts/check`.
 Then drive every mapped action journey:
 
 ```bash
-SEMGREP_BIN_DIR="$PWD/.audit/bin" SEMGREP_VENV="$PWD/.audit/semgrep" scripts/install-semgrep.sh 1.178.0
+SEMGREP_BIN_DIR="$PWD/.audit/bin" SEMGREP_VENV="$PWD/.audit/semgrep" scripts/install-semgrep.sh 1.179.0
 PATH="$PWD/.audit/bin:$PATH" checkq -- uv run --frozen python scripts/verify-estate-checks.py --evidence .audit/verify-run
 ```
 

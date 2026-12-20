@@ -1,3 +1,6 @@
 # The Semgrep the action installs. Keep in step with action.yml's semgrep-version default;
 # regenerate semgrep.txt with the command at the top of that file.
-semgrep==1.178.0
+# 1.179.0 is the first release whose PyJWT requirement (>=2.15.0) clears the PyJWT advisories
+# (t41478); 1.178.0 pinned PyJWT below 2.14. Every Semgrep release up to 1.190.0 still pins
+# mcp==1.29.0, so the mcp advisory GHSA-qx49-fqc8-xw99 stays open until Semgrep moves mcp.
+semgrep==1.179.0
