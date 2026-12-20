@@ -341,7 +341,9 @@ dependencies, duplicated code, import cycles and overly complex functions.
 - **On a pull request:** only when the repository has its own `.fallowrc.json`. It runs `fallow audit --base <PR base>` and
   annotates the findings the pull request introduces (ten per step; the summary counts all). A repository with no
   `.fallowrc.json` gets no pull request annotations at all, so untuned noise never reaches a pull request. A pull request needs
-  `actions/checkout` with `fetch-depth: 0`.
+  `actions/checkout` with `fetch-depth: 0`. A sparse checkout is a partial clone: the action fetches the base tree's omitted
+  files in one request first (`scripts/fetch-base-blobs.sh`), because fetched one at a time they held every audit on
+  automancer-auto for its full 180 s (t41677). fallow gets 60 s.
 - **On any other event:** one full `fallow --format json` run. Counts per category go to the job summary. On the default branch
   the JSON is kept as the `fallow-report` artifact (30 days), for the weekly clean-up routine to read.
 - **Estate defaults** are in [`fallow/base.json`](fallow/base.json): `ignoreExportsUsedInFile: true`, and health limits of
