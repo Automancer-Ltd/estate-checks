@@ -402,7 +402,7 @@ own. CI trigger, runner and timeout rules live in the estate's `testing` skill (
 | `exclude-test-paths` | Comma- or newline-separated test paths or globs to exclude (set to empty to disable default test exclusions). | `'*.test.*, *_test.py, tests/**, __tests__/**'` |
 | `fail-on-findings` | `false` (default): warnings only. `true`: findings and "could not run" fail the job. `auto` is a legacy alias for `false`. | `false` |
 | `rules-path` | Custom path to Semgrep rules file. | Bundled `rules/unbounded-calls.yml` |
-| `semgrep-version` | Pinned Semgrep CLI version. Only the version `requirements/semgrep.txt` locks installs; another version must already be on the runner (see [What the action installs](#what-the-action-installs-and-what-it-sends)). | `1.178.0` |
+| `semgrep-version` | Pinned Semgrep CLI version. Only the version `requirements/semgrep.txt` locks installs; another version must already be on the runner (see [What the action installs](#what-the-action-installs-and-what-it-sends)). | `1.179.0` |
 
 ### Pull Requests vs. Default Branch Behavior
 - **Pull Requests**: The action automatically detects `github.event.pull_request.base.sha` and invokes Semgrep with `--baseline-commit`. **Only newly introduced unbounded calls are reported, as warnings on the PR.** Existing baseline findings in the repository are ignored, enabling incremental adoption without blocking ongoing work.
