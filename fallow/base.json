@@ -1,0 +1,9 @@
+{
+  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
+  "ignoreExportsUsedInFile": true,
+  "health": {
+    "maxCyclomatic": 30,
+    "maxCognitive": 30,
+    "maxCrap": 100000
+  }
+}

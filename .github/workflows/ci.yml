@@ -71,6 +71,10 @@ jobs:
           git diff --exit-code -- lint/dist
           python3 scripts/test-shared-lint.py
 
+      - name: Shared fallow check
+        timeout-minutes: 5
+        run: python3 scripts/test-shared-fallow.py
+
       - name: Bounded Semgrep install test
         run: scripts/test-install-semgrep.sh
 

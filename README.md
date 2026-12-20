@@ -302,6 +302,34 @@ commit and every local change. After changing a source, run `cd lint && npm ci &
 CI rebuilds it and fails on a stale bundle. Add a case to `scripts/test-shared-lint.py` that the change must flag and
 one it must not.
 
+### Fallow: dead code, duplication, complexity (19 Dec 2026)
+
+The action runs [fallow](https://github.com/fallow-rs/fallow) (MIT) on JavaScript and TypeScript repositories, **warn-only**
+(Waseem, 19 Dec 2026; estate-checks warns only, whatever `fail-on-findings` says). It finds unused files, exports and
+dependencies, duplicated code, import cycles and overly complex functions.
+
+- **Which repositories:** any with a `package.json` at the root. Others skip it with a one-line note.
+- **On a pull request:** only when the repository has its own `.fallowrc.json`. It runs `fallow audit --base <PR base>` and
+  annotates the findings the pull request introduces (ten per step; the summary counts all). A repository with no
+  `.fallowrc.json` gets no pull request annotations at all, so untuned noise never reaches a pull request. A pull request needs
+  `actions/checkout` with `fetch-depth: 0`.
+- **On any other event:** one full `fallow --format json` run. Counts per category go to the job summary. On the default branch
+  the JSON is kept as the `fallow-report` artifact (30 days), for the weekly clean-up routine to read.
+- **Estate defaults** are in [`fallow/base.json`](fallow/base.json): `ignoreExportsUsedInFile: true`, and health limits of
+  cyclomatic 30, cognitive 30 and CRAP 100000 (CRAP needs coverage data the step does not have, so it is off in practice).
+  A repository's `.fallowrc.json` is layered over them by a wrapper config the step generates, so the repository needs no
+  `extends` line. Arrays and scalars in the repository's file replace the base's values; objects merge field by field.
+  Only `.fallowrc.json` is read; other config names are ignored here.
+- **Cost:** it installs the pinned fallow from `fallow/package-lock.json` (`npm ci --ignore-scripts`, bounded and retried, about
+  two seconds) and runs in one to three seconds. Fallow's telemetry is off and the step sets `FALLOW_TELEMETRY=off`.
+  It needs Node 22+; missing Node, an unresolved base or a fallow failure is a "could not run" warning, never a failure.
+  On the booking pilot it gave the same results with or without `node_modules`.
+- **Tuning a repository:** write its `.fallowrc.json` (`entry` points, `ignorePatterns`, `ignoreDependencies`, framework
+  settings) until a full run's counts are findings worth fixing, then pull request annotations switch on by themselves.
+- **Move the version:** change `fallow/package.json`, run `npm install --package-lock-only --ignore-scripts` in `fallow/`,
+  and run `scripts/test-shared-fallow.py`.
+- `check-fallow: 'false'` skips it; `fallow-findings-count` is its output.
+
 ## Known Gaps & Precision Decisions
 
 Under Automancer CI standards, **precision beats recall**: a check that produces false positives will be ignored or disabled. The following patterns are intentionally out of scope:
@@ -367,6 +395,7 @@ own. CI trigger, runner and timeout rules live in the estate's `testing` skill (
 |---|---|---|
 | `baseline-commit` | Baseline commit SHA to diff against on pull requests. Auto-detected from `github.event.pull_request.base.sha` on PRs. | `""` |
 | `check-installs` | Set to `'false'` to skip the install-timeout gate (a step installing packages with no `timeout-minutes` on the step or its job fails the run; see [Install timeouts](#install-timeouts-workflow-steps-that-install-packages)). | `'true'` |
+| `check-fallow` | Set to `'false'` to skip the fallow warnings (dead code, duplication, complexity; see [Shared fallow check](#fallow-dead-code-duplication-complexity-19-dec-2026)). | `'true'` |
 | `check-lint` | Set to `'false'` to skip the shared lint warnings (Automancer's Oxlint rules from the Rat Stack; see [Shared lint rules](#shared-lint-rules-from-the-rat-stack)). | `'true'` |
 | `check-workflows` | Set to `'false'` to skip the workflow standards warnings (`testing` CI rules 1-4, warn-only). | `'true'` |
 | `exclude-paths` | Comma- or newline-separated paths or glob patterns to exclude from scanning (e.g. browser UI folders). | `""` |
@@ -402,6 +431,7 @@ the job reads, so everything it installs is locked by hash (19 Dec 2026, t40749)
   the same way.
 - **oxlint** for the shared lint comes from `lint/package-lock.json` (integrity hashes, `npm ci
   --ignore-scripts`).
+- **fallow** comes from `fallow/package-lock.json` the same way.
 
 The scan reads only the bundled rules file and runs with `--metrics off --disable-version-check`,
 and the setup step's `semgrep --version` runs with `SEMGREP_ENABLE_VERSION_CHECK=0`. The action
