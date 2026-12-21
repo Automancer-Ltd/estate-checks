@@ -93,7 +93,7 @@ pr-job-fanout <reason>` and `# estate-checks-allow: oversized-paid-runner <reaso
 
 | Annotation | What is wrong |
 | --- | --- |
-| `tag-pinned-action-in-secret-job` | a job that reads a secret other than `GITHUB_TOKEN` (an expression naming `secrets.X`, `secrets['X']` or `toJSON(secrets)`, `secrets: inherit`, or a workflow-level `env:` that does), or names an `environment:`, runs a third-party `uses:` that is not a 40-character commit SHA. A tag or branch is a name that anyone with write access to the action's repository, or a leaked token of an app installed there, can move; the next run then executes the new code in the job that holds the key. Local `./` actions are exempt; a `docker://` image needs an `@sha256:` digest. It also reports an `Automancer-Ltd/estate-checks` action named by anything but `@v1` |
+| `tag-pinned-action-in-secret-job` | a job that reads a secret other than `GITHUB_TOKEN` (an expression naming `secrets.X`, `secrets['X']` or `toJSON(secrets)`, `secrets: inherit`, or a workflow-level `env:` that does), names an `environment:`, or holds any `write` or `write-all` permission (job-level, or inherited from the workflow level, including `id-token: write` and `actions: write`; t39723), runs a third-party `uses:` that is not a 40-character commit SHA. A tag or branch is a name that anyone with write access to the action's repository, or a leaked token of an app installed there, can move; the next run then executes the new code in the job that holds the key or token. Local `./` actions are exempt; a `docker://` image needs an `@sha256:` digest. It also reports an `Automancer-Ltd/estate-checks` action named by anything but `@v1` |
 
 ### Token safety (t41533, 20 Dec 2026)
 
