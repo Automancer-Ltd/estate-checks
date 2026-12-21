@@ -87,7 +87,7 @@ TITLES = {
     "boat-missing-disk-ready": "vars.CI_RUNNER job lacks a disk-ready step",
     "pr-ready-for-review-trigger": "pull_request types include ready_for_review",
     "unguarded-deploy-job": "Deploy/release/publish job in a PR workflow without a job-level if",
-    "tag-pinned-action-in-secret-job": "Secret-holding job runs an action by a movable tag",
+    "tag-pinned-action-in-secret-job": "Credential-holding job runs an action by a movable tag",
     "job-missing-timeout": "Job declares no timeout-minutes",
     "job-timeout-below-floor": "Timeout below the 20-minute floor",
     "workflow-missing-concurrency": "Workflow declares no concurrency group",
@@ -295,9 +295,15 @@ def _workflow_env_reads_secret(doc: Node) -> bool:
     return _reads_secret(_all_scalars(env))
 
 
-def _job_holds_secret(job: Node, workflow_env_secret: bool) -> bool:
-    """A job that reads a non-GITHUB_TOKEN secret, inherits every secret, or names
-    an environment (whose secrets and protection exist to guard a deploy key)."""
+def _job_holds_secret(
+    job: Node,
+    workflow_env_secret: bool,
+    workflow_permissions: Node | None = None,
+) -> bool:
+    """A job that reads a non-GITHUB_TOKEN secret, inherits every secret, names
+    an environment (whose secrets and protection exist to guard a deploy key),
+    or holds any write permission (job-level, or inherited from the workflow,
+    including id-token: write and actions: write; t39723)."""
     if workflow_env_secret:
         return True
     environment, _line = find(job, "environment")
@@ -305,6 +311,8 @@ def _job_holds_secret(job: Node, workflow_env_secret: bool) -> bool:
         return True
     inherited, _line = find(job, "secrets")
     if _scalars(inherited) == ["inherit"]:
+        return True
+    if _job_token_writes(job, workflow_permissions):
         return True
     return _reads_secret(_all_scalars(job))
 
@@ -337,8 +345,9 @@ def _check_tag_pinned_in_secret_job(doc: Node, path: str, findings: list[Finding
     if jobs is None:
         return
     workflow_env_secret = _workflow_env_reads_secret(doc)
+    workflow_permissions, _perm_line = find(doc, "permissions")
     for job_key, job, _job_line in items(jobs):
-        if not _job_holds_secret(job, workflow_env_secret):
+        if not _job_holds_secret(job, workflow_env_secret, workflow_permissions):
             continue
         refs: list[tuple[str, int]] = []
         caller, caller_line = find(job, "uses")
@@ -372,8 +381,9 @@ def _check_tag_pinned_in_secret_job(doc: Node, path: str, findings: list[Finding
                     "tag-pinned-action-in-secret-job",
                     path,
                     line,
-                    f"{_job_label(job_key)} holds a secret other than GITHUB_TOKEN (or names an "
-                    f"environment), but runs {value.strip()!r} by a tag or branch. Anyone who can "
+                    f"{_job_label(job_key)} holds a secret other than GITHUB_TOKEN, names an "
+                    f"environment, or has a write permission, but runs {value.strip()!r} by a "
+                    "tag or branch. Anyone who can "
                     "write to that repository, or a leaked token of an app installed there, can "
                     "move the name, and the next run executes the new code beside the key. Pin it "
                     "by its 40-character commit SHA with the tag in a comment, "
@@ -789,6 +799,20 @@ def _is_checkout(step: Node) -> bool:
     return _uses(step).split("@")[0].lower() == "actions/checkout"
 
 
+def _permissions_grants_write(permissions: Node | None) -> bool:
+    """True when a permissions node grants any write scope or write-all."""
+    from yaml.nodes import MappingNode, ScalarNode
+
+    if isinstance(permissions, ScalarNode):
+        return permissions.value.strip() == "write-all"
+    if isinstance(permissions, MappingNode):
+        return any(
+            isinstance(value, ScalarNode) and value.value.strip() == "write"
+            for _key, value in permissions.value
+        )
+    return False
+
+
 def _job_token_writes(job: Node, workflow_permissions: Node | None) -> bool | None:
     """True when the job's GITHUB_TOKEN can write, False when it cannot, None when
     nothing in the workflow says (the repository or organisation default decides)."""
@@ -797,8 +821,7 @@ def _job_token_writes(job: Node, workflow_permissions: Node | None) -> bool | No
         permissions = workflow_permissions
     if permissions is None:
         return None
-    values = _all_scalars(permissions)
-    return any(value.strip() in ("write", "write-all") for value in values)
+    return _permissions_grants_write(permissions)
 
 
 def _check_checkout_credentials(

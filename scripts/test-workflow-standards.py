@@ -593,6 +593,70 @@ class TagPinnedActionInSecretJob(unittest.TestCase):
         hint = [f for f in run(plain) if f.rule == "boat-missing-disk-ready"]
         self.assertIn("disk-ready@v1`", hint[0].message)
 
+    def test_write_permission_job_flags_third_party_tag(self):
+        for perms in (
+            "    permissions:\n      id-token: write\n",
+            "    permissions:\n      actions: write\n",
+            "    permissions:\n      contents: read\n      pages: write\n",
+            "    permissions: write-all\n",
+        ):
+            job = (
+                "  publish:\n"
+                + perms
+                + "    runs-on: ${{ fromJSON(vars.CI_RUNNER || '\"ubuntu-latest\"') }}\n"
+                "    timeout-minutes: 20\n"
+                "    steps:\n"
+                "      - uses: Automancer-Ltd/estate-checks/disk-ready@v1\n"
+                "      - uses: actions/checkout@v7\n"
+            )
+            findings = [f for f in run(PR_BASE + job) if f.rule == RULE]
+            self.assertEqual(len(findings), 1, perms)
+            self.assertIn("actions/checkout@v7", findings[0].message)
+            self.assertIn("write permission", findings[0].message)
+
+    def test_workflow_write_permission_is_inherited_unless_overridden(self):
+        base = PR_BASE.replace("jobs:\n", "permissions:\n  id-token: write\njobs:\n")
+        inherited = (
+            "  deploy:\n"
+            "    runs-on: ${{ fromJSON(vars.CI_RUNNER || '\"ubuntu-latest\"') }}\n"
+            "    timeout-minutes: 20\n"
+            "    steps:\n"
+            "      - uses: Automancer-Ltd/estate-checks/disk-ready@v1\n"
+            "      - uses: actions/checkout@v7\n"
+        )
+        self.assertEqual(len([f for f in run(base + inherited) if f.rule == RULE]), 1)
+        for override in (
+            "    permissions:\n      contents: read\n",
+            "    permissions: read-all\n",
+            "    permissions: {}\n",
+        ):
+            narrowed = inherited.replace("    runs-on:", override + "    runs-on:")
+            self.assertEqual([f for f in run(base + narrowed) if f.rule == RULE], [], override)
+
+    def test_read_only_permission_job_and_estate_v1_pass(self):
+        job = (
+            "  check:\n"
+            "    permissions:\n"
+            "      contents: read\n"
+            "    runs-on: ${{ fromJSON(vars.CI_RUNNER || '\"ubuntu-latest\"') }}\n"
+            "    timeout-minutes: 20\n"
+            "    steps:\n"
+            "      - uses: Automancer-Ltd/estate-checks/disk-ready@v1\n"
+            "      - uses: actions/checkout@v7\n"
+        )
+        self.assertNotIn(RULE, rules(run(PR_BASE + job)))
+        pinned_write = (
+            "  publish:\n"
+            "    permissions:\n"
+            "      id-token: write\n"
+            "    runs-on: ${{ fromJSON(vars.CI_RUNNER || '\"ubuntu-latest\"') }}\n"
+            "    timeout-minutes: 20\n"
+            "    steps:\n"
+            "      - uses: Automancer-Ltd/estate-checks/disk-ready@v1\n"
+            "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n"
+        )
+        self.assertNotIn(RULE, rules(run(PR_BASE + pinned_write)))
+
 
 
 def job_with(steps, permissions=""):
