@@ -99,7 +99,7 @@ class SharedLint(unittest.TestCase):
         self.assertNotIn("::warning ", proc.stdout)
         self.assertIn("rat-stack-patterns/no-module-level-mutable-state", summary)
         self.assertIn("no-comments/directive-reason", summary)
-        self.assertIn("anti-slop/require-readable-spacing", summary)
+        self.assertNotIn("require-readable-spacing", summary)  # retired (t42140)
         self.assertIn("shared-lint-count=", proc.stdout)
 
     def test_clean_change_reports_nothing(self):
@@ -114,10 +114,12 @@ class SharedLint(unittest.TestCase):
         self.assertNotIn("::warning ", proc.stdout)
         self.assertIn("shared-lint-count=0", proc.stdout)
 
-    def test_layout_findings_take_the_last_annotation_slots(self):
+    def test_ten_annotations_at_most_and_the_retired_spacing_rule_stays_quiet(self):
         root = self.repo({"src/clean.ts": CLEAN})
         base = git(root, "rev-parse", "HEAD")
-        lines = "".join(f"const v{i} = {i}\nexport const w{i} = v{i}\n" for i in range(12)) + ADDED
+        # The retired rule's broken example: statements with no blank line between them (t42140).
+        lines = "".join(f"const v{i} = {i}\nexport const w{i} = v{i}\n" for i in range(12))
+        lines += "".join(f"export const c{i} = (v: string) => v as unknown as number\n" for i in range(12))
         with open(os.path.join(root, "src/many.ts"), "w", encoding="utf-8") as out:
             out.write(lines)
         git(root, "add", ".")
@@ -126,7 +128,8 @@ class SharedLint(unittest.TestCase):
         warnings = [line for line in proc.stdout.splitlines() if line.startswith("::warning ")]
         self.assertEqual(len(warnings), 10)
         self.assertIn("no-chained-type-assertions", warnings[0])
-        self.assertIn("layout rules last", summary)
+        self.assertNotIn("require-readable-spacing", proc.stdout + summary)
+        self.assertIn("the table counts them all", summary)
 
     def test_preset_rules_catch_bugs_and_spare_known_patterns(self):
         schema = 'import { Schema } from "effect"\nexport const PlainText = Schema.Struct({ text: Schema.String })\nexport type PlainText = typeof PlainText.Type\n'
@@ -153,6 +156,22 @@ class SharedLint(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("eslint/no-restricted-imports", summary)
         self.assertIn("| `eslint/no-restricted-imports` | 3 |", summary)  # next/link, @clerk/nextjs, @supabase/supabase-js; not the look-alikes
+
+    def test_executor_apps_stay_plain_async_typescript(self):
+        """Waseem's per-app caps (20 Dec 2026): no effect or xstate in an Executor app; the same imports pass elsewhere."""
+        root = self.repo({
+            "executor/apps/probe/index.ts": "import { Effect } from 'effect'\nimport { createMachine } from 'xstate'\nexport const a = [Effect, createMachine]\n",
+            "ops/watch/executor/index.ts": "import { Schema } from 'effect/Schema'\nexport const s = Schema\n",
+            "scripts/executor-app/index.ts": "import * as P from '@effect/platform'\nexport const p = P\n",
+            "executor/apps/probe/ok.ts": "import { defineApp } from 'apps'\nexport const d = defineApp\n",
+            "src/app.ts": "import { Effect } from 'effect'\nimport { createMachine } from 'xstate'\nexport const a = [Effect, createMachine]\n",
+            "executor/apps/probe/web.ts": "import Link from 'next/link'\nexport const l = Link\n",
+        })
+        proc, summary = self.run_check(root)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        # effect and xstate in the app (2), effect/Schema beside an app's executor/ (1), @effect/platform (1),
+        # and the estate ban still holds inside an app (next/link, 1); src/app.ts and apps' own import pass.
+        self.assertIn("| `eslint/no-restricted-imports` | 5 |", summary)
 
     def test_every_configured_rule_loads(self):
         with open(os.path.join(LINT, "oxlint.json"), encoding="utf-8") as handle:

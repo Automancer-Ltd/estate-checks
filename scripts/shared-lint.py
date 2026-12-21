@@ -26,8 +26,9 @@ MAX_ANNOTATIONS = 10  # GitHub shows ten warning annotations per step.
 CHUNK = 400  # files per oxlint call, well under any argument limit.
 TITLE = "Shared lint (warning only)"
 # Layout rules a formatter could settle. They still count; they just take the last
-# annotation slots, so a substantive finding on the same change is never hidden.
-LAYOUT = {"anti-slop/require-readable-spacing"}
+# annotation slots, so a substantive finding on the same change is never hidden. Empty since
+# t42140 retired the only one, anti-slop/require-readable-spacing (README, "Retired rules").
+LAYOUT: set[str] = set()
 
 
 class Label(TypedDict, total=False):
@@ -227,7 +228,7 @@ def main() -> int:
         counts = Counter(f["rule"] for f in new)
         detail = [f"{len(new)} finding(s) on lines this pull request adds, in {checked} changed file(s) checked."]
         if len(new) > MAX_ANNOTATIONS:
-            detail.append(f"GitHub shows {MAX_ANNOTATIONS} annotations, layout rules last; the table counts them all.")
+            detail.append(f"GitHub shows {MAX_ANNOTATIONS} annotations; the table counts them all.")
         if findings and not new:
             detail.append(f"The changed files hold {len(findings)} older finding(s); none is on an added line.")
         summary([*head, *detail, "", *(table(counts) if counts else [])])
