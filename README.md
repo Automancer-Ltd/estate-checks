@@ -262,13 +262,12 @@ bounded and skipped ones.
 
 ## Shared lint rules (from the Rat Stack)
 
-The action runs Automancer's shared Oxlint rules (264: 45 from the Rat Stack, 218 of Oxlint's own, 1 of Automancer's own) on every JavaScript and TypeScript file, **warn-only**
+The action runs Automancer's shared Oxlint rules (263: 44 from the Rat Stack, 218 of Oxlint's own, 1 of Automancer's own, which has an Executor app override) on every JavaScript and TypeScript file, **warn-only**
 (Waseem, 17 Dec 2026). They come from [Joel's Rat Stack](https://github.com/joelhooks/rat-stack), the stack the
 estate aims at, so its design is checked by a machine instead of remembered from a skill.
 
 - **On a pull request** it annotates only the lines the pull request adds, so an author sees what the change
-  introduced, not the file's history. GitHub shows ten annotations per step; layout findings
-  (`require-readable-spacing`) take the last slots so a substantive finding is never hidden. The job summary counts all of them.
+  introduced, not the file's history. GitHub shows ten annotations per step; the job summary counts all of them.
 - **On any other event** it scans every tracked file and writes counts per rule to the job summary. Those counts are
   the evidence for keeping, fixing or retiring a rule.
 - It needs Node 20.19+ on the runner. It installs the pinned `oxlint` from `lint/package-lock.json` (about one second).
@@ -303,6 +302,13 @@ passing example in `scripts/test-shared-lint.py`, and shortens the prose to a li
 | Rule | The lesson it enforces |
 |---|---|
 | `no-restricted-imports` | Never introduce Next.js, Clerk or Supabase (Waseem, 30 Nov 2026). Flags `next`, `next/*`, `clerk`, `@clerk/*`, `supabase` and `@supabase/*`; `next-auth` and other look-alikes pass |
+| `no-restricted-imports`, Executor app override | An Executor app is plain async TypeScript: no `effect`, `@effect/*`, `xstate` or `@xstate/*` (Waseem's per-app caps, 20 Dec 2026; `executor` skill, `authoring/GUIDE.md`; t42140). Applies under `**/executor/apps/**`, `**/executor-app/**` and the files directly in an `executor/` folder; the same imports elsewhere pass |
+
+### Retired rules
+
+| Rule | Why it went | Evidence |
+|---|---|---|
+| `anti-slop/require-readable-spacing` (Rat Stack) | A blank-line layout rule: a formatter's job, which this action leaves out for every built-in rule, and its message names the Rat Stack's own `pnpm fix`, which estate repositories do not have. It was most of every count, so substantive findings sank under it. Retired by the Rules from lessons routine (t42140); its broken example stays in `scripts/test-shared-lint.py` as a case that must now pass. | Full scans on 21 Dec 2026: chorus 11,310 of 15,782 findings (72%), rochdale-self-storage 23,939 of 36,879 (65%), on code already formatted (chorus runs oxfmt in its own check) |
 
 ### Built-in rules from Ultracite and Cloudflare (17 Dec 2026)
 

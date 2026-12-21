@@ -69,7 +69,6 @@
     "anti-slop/no-unknown-type-aliases": "warn",
     "anti-slop/no-unsafe-dictionary-type": "warn",
     "anti-slop/no-widen-then-assert": "warn",
-    "anti-slop/require-readable-spacing": "warn",
     "anti-slop/require-safety-comment-for-type-assertion": "warn",
     "anti-slop-effect/no-manual-effect-error-tag": "warn",
     "anti-slop-effect/no-manual-tag-comparison": "warn",
@@ -384,5 +383,59 @@
         ]
       }
     ]
-  }
+  },
+  "overrides": [
+    {
+      "files": [
+        "**/executor/apps/**",
+        "**/executor-app/**",
+        "**/executor/*.ts",
+        "**/executor/*.mts",
+        "**/executor/*.js",
+        "**/executor/*.mjs"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "warn",
+          {
+            "paths": [
+              {
+                "name": "next",
+                "message": "Automancer never introduces Next.js, Clerk or Supabase (Waseem, 30 Nov 2026; codebase skill, estate/STARTER.md): use Effect UI or Vercel's UI SDK for the frontend, Better Auth for sign-in, and D1 or Postgres for data."
+              },
+              {
+                "name": "clerk",
+                "message": "Automancer never introduces Next.js, Clerk or Supabase (Waseem, 30 Nov 2026; codebase skill, estate/STARTER.md): use Effect UI or Vercel's UI SDK for the frontend, Better Auth for sign-in, and D1 or Postgres for data."
+              },
+              {
+                "name": "supabase",
+                "message": "Automancer never introduces Next.js, Clerk or Supabase (Waseem, 30 Nov 2026; codebase skill, estate/STARTER.md): use Effect UI or Vercel's UI SDK for the frontend, Better Auth for sign-in, and D1 or Postgres for data."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "next/*",
+                  "@clerk/*",
+                  "@supabase/*"
+                ],
+                "message": "Automancer never introduces Next.js, Clerk or Supabase (Waseem, 30 Nov 2026; codebase skill, estate/STARTER.md): use Effect UI or Vercel's UI SDK for the frontend, Better Auth for sign-in, and D1 or Postgres for data."
+              },
+              {
+                "group": [
+                  "effect",
+                  "effect/*",
+                  "@effect/*",
+                  "xstate",
+                  "xstate/*",
+                  "@xstate/*"
+                ],
+                "message": "An Executor app is plain async TypeScript: no effect, no xstate, no state-machine or functional-programming library; Effect stays inside the framework (Waseem's per-app caps, 20 Dec 2026; executor skill, authoring/GUIDE.md). Write ordinary async functions and the framework's own helpers."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }
