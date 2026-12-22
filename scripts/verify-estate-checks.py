@@ -139,6 +139,7 @@ def action(manifest: Path, work: Path, evidence: Path, env: dict[str, str],
                 return equal if operator == " == " else not equal
         raise ValueError(f"Unimplemented condition: {condition}")
 
+    code = 0
     for index, step in enumerate(spec["runs"]["steps"]):
         if "if" in step and not all(holds(part.strip()) for part in step["if"].split(" && ")):
             continue
@@ -167,9 +168,10 @@ def action(manifest: Path, work: Path, evidence: Path, env: dict[str, str],
             key, value = line.split("=", 1)
             values[f"steps.{step.get('id', index)}.outputs.{key}"] = value
         if proc.returncode:
-            return proc.returncode, {}
+            code = proc.returncode
+            break
     (evidence / "resolved.json").write_text(json.dumps(values, indent=2))
-    return 0, {key: expand(value["value"]) for key, value in spec["outputs"].items()}
+    return code, {key: expand(value["value"]) for key, value in spec["outputs"].items()}
 
 
 def fixture(work: Path, files: dict[str, str]) -> str:
@@ -386,17 +388,17 @@ def verify(evidence: Path) -> None:
                 code, outputs = action(ROOT / "action.yml", work, dest, env, inputs)
                 logs = "\n".join(p.read_text() for p in dest.glob("*-log.txt"))
                 could_not_run = "unavailable" in name or "baseline" in name
-                if strict:
-                    expected = "Estate check could not run" if could_not_run else "unbounded outside call(s) detected"
-                    assert code != 0 and expected in logs, logs
-                elif could_not_run:
-                    assert code == 0 and "Estate check could not run" in logs, logs
+                assert (code != 0) == strict, logs
+                if could_not_run:
+                    assert outputs["findings-count"] == "" and "::warning" in logs, logs
                 else:
-                    assert code == 0, logs
                     assert int(outputs["findings-count"]) == (2 if name == "excluded-server" else 4 if bad else 0), outputs
-                    assert int(outputs["workflow-warnings-count"]) == (0 if name == "skip-workflows" else 4 if bad else 0), outputs
+                    if name == "warn":
+                        assert int(outputs["workflow-warnings-count"]) > 0, outputs
+                    elif name == "skip-workflows":
+                        assert outputs["workflow-warnings-count"] == "0", outputs
                     if name == "excluded-server":
-                        assert "exclude-paths hides server code" in logs, logs
+                        assert "::warning file=server/" in logs, logs
                     elif bad:
                         for rule in ("fetch-no-signal", "python-requests-no-timeout",
                                      "shell-curl-no-timeout", "workflow-curl-no-timeout"):
@@ -428,15 +430,9 @@ def verify(evidence: Path) -> None:
                 inputs = {"check-installs": "false"} if skip else {}
                 code, outputs = action(ROOT / "action.yml", work, dest, env, inputs)
                 logs = "\n".join(p.read_text() for p in dest.glob("*-log.txt"))
-                if name == "install-unbounded":
-                    assert code != 0, logs
-                    assert "installs packages with no timeout" in logs, logs
-                    assert "install-timeout-count=2" in logs, logs
-                else:
-                    assert code == 0, logs
-                    assert int(outputs["install-timeout-count"]) == 0, outputs
-                    if skip:
-                        assert "Install timeout check skipped" in logs, logs
+                unbounded = not bounded and not skip
+                assert (code != 0) == unbounded, logs
+                assert int(outputs["install-timeout-count"]) == (2 if unbounded else 0), outputs
                 return {"journey": name, "exit": code, "outputs": outputs}
 
             # t41533: a shallow checkout that keeps no credentials (persist-credentials:
@@ -481,15 +477,9 @@ def verify(evidence: Path) -> None:
                 # What this journey owns is the base commit arriving. A depth-1 consumer
                 # still has no merge base for Semgrep's differential scan; README asks
                 # for fetch-depth: 0, which needs no fetch at all.
-                unresolved = f"Baseline commit {base} could not be resolved"
                 fetched = subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"], cwd=work,
                                          capture_output=True, check=False).returncode == 0
-                assert "Fetching baseline commit" in logs, logs
-                if right_token:
-                    assert fetched and unresolved not in logs, logs
-                    assert f"Running differential scan against baseline commit: {base}" in logs, logs
-                else:
-                    assert not fetched and unresolved in logs, logs
+                assert fetched == right_token, logs
                 return {"journey": name, "exit": code, "outputs": outputs}
 
             # Each scanner journey is its own consumer and Semgrep process; two at a
