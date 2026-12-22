@@ -15,6 +15,9 @@
 #   FETCH_BASE_TIMEOUT (seconds per git call, default 60), GITHUB_SERVER_URL.
 # Exit 0 when the commit is present afterwards, 1 when it is not.
 set -uo pipefail
+# Only the authenticated retry needs a header. Keep the raw token out of
+# child environments, including Git's first attempt and its helpers.
+export -n FETCH_TOKEN
 
 sha="${1:-}"
 mode="${2:-}"

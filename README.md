@@ -119,10 +119,13 @@ A checkout is not reported when its job needs the credentials or the check canno
 - An inline `# estate-checks-allow: checkout-persists-credentials <reason>` on the `uses:` line or the two above it.
 
 Turning credentials off does not break this action. When a shallow checkout lacks the pull request's
-base commit, the scan, lint and fallow steps fetch it with the action's `token` input (default
+base commit, a single pull request step fetches it with the action's `token` input (default
 `github.token`). `scripts/fetch-base.sh` tries the checkout's own git configuration first, then passes the
 token to git through its environment (`GIT_CONFIG_COUNT`), never on a command line or in `.git/config`.
-Each fetch is bounded and never prompts, and the steps drop the token once the base is fetched.
+Each fetch is bounded and never prompts. Both the root and standalone fallow actions read the
+base SHA from the runner. Only the Git preparation step receives the fetch input. The scan,
+lint and fallow steps run separately so a Python import from the checkout cannot inherit it.
+The tier action uses its own API token and runs its standard-library classifier in isolated mode.
 
 Pin a third-party action with the tag in a comment, for example
 `- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`;

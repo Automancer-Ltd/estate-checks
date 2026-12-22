@@ -23,7 +23,7 @@ Give repositories a shared CI check for outside network and subprocess calls tha
 ### Composite action (`action.yml`)
 
 - What it does: Sets up Semgrep, selects a pull request baseline or a full scan, applies exclusions, and runs the rule set. It supports custom rules, strict mode, and a findings count output. In the same job it runs the workflow standards check against the caller's own workflows and exposes its warning count. `check-workflows: 'false'` skips that second check. A third step runs the install-timeout gate, which fails the run on an unbounded package install; `check-installs: 'false'` skips it, and its finding count is the `install-timeout-count` output.
-- A pull request's base commit missing from a shallow checkout is fetched by `scripts/fetch-base.sh`, bounded, with the checkout's own configuration first and then the `token` input through git's environment, so a consumer may check out with `persist-credentials: false` (t41533).
+- A pull request's base commit missing from a shallow checkout is fetched by `scripts/fetch-base.sh`, bounded, with the checkout's own configuration first and then the `token` input through git's environment, so a consumer may check out with `persist-credentials: false` (t41533). The root and standalone fallow actions resolve the base from the explicit input or runner context. A dedicated pull request step prepares the base and any missing fallow blobs. No scanner step receives the fetch token (t43380).
 - Semgrep is installed by `scripts/install-semgrep.sh` from `requirements/semgrep.txt` (every package by version and sha256, wheels only; `semgrep` and `pysemgrep` both linked, so no other pysemgrep on `PATH` runs; Python 3.12 via uv, which the installer bootstraps from the hash-locked `requirements/uv.txt` when the runner has none) and refuses a `semgrep-version` the lock does not pin. The scan passes `--metrics off --disable-version-check`.
 - State: built
 - Shaped by: Pull request differential scans, default warning behavior, caller configuration in the action inputs, and tracker t4456 for the blocking install gate, and t40749 for the hash-locked install and the silent scan.
@@ -78,7 +78,7 @@ Give repositories a shared CI check for outside network and subprocess calls tha
 
 ### CI tier action (`tier/`)
 
-- What it does: Classifies a pull request as `none`, `core` or `standard` from the changed files, docs and full-suite globs, test setup a test-runner config names, and size limits; a dispatch, a default-branch push or a tag is always `standard` (see `tier/README.md`, which owns every rule and input). Any failure resolves to `standard`. Estate and secret scans stay the consumer's unconditional steps.
+- What it does: Classifies a pull request as `none`, `core` or `standard` from the changed files, docs and full-suite globs, test setup a test-runner config names, and size limits; a dispatch, a default-branch push or a tag is always `standard` (see `tier/README.md`, which owns every rule and input). Any failure resolves to `standard`. The classifier runs in Python isolated mode so caller import paths cannot affect its authenticated API reads (t43380). Estate and secret scans stay the consumer's unconditional steps.
 - State: built
 - Shaped by: Waseem's proportionate-CI decisions of 2026-10-03 (`auto/plans/ci-proportionate-2026-10-03.md`) and the cases in `tier/test_classify.py`.
 

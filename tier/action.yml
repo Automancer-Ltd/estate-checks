@@ -89,7 +89,7 @@ runs:
         INPUT_JOB_NAME: ${{ inputs.job-name }}
         INPUT_CI_FULL: ${{ inputs.ci-full }}
         INPUT_TOKEN: ${{ inputs.token }}
-      run: python3 "$GITHUB_ACTION_PATH/classify.py"
+      run: python3 -I "$GITHUB_ACTION_PATH/classify.py"
 
     # A caller that needs git history checks out with fetch-depth: 0, and the scan
     # only reads the working tree, so when their checkout already holds the commit
@@ -133,4 +133,4 @@ runs:
         INPUT_SMALL_MAX_LINES: ${{ inputs.small-max-lines }}
         INPUT_CORE_MAX_TESTS: ${{ inputs.core-max-tests }}
         INPUT_TEST_GLOBS: ${{ inputs.test-globs }}
-      run: python3 "$GITHUB_ACTION_PATH/classify.py"
+      run: python3 -I "$GITHUB_ACTION_PATH/classify.py"

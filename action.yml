@@ -91,6 +91,28 @@ runs:
 
         semgrep --version
 
+    # Only this step receives the fetch credential. Read the event through the
+    # runner so no Python process imports modules from the PR with a token.
+    - name: Prepare pull request baseline
+      if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        BASE: ${{ inputs.baseline-commit || github.event.pull_request.base.sha }}
+        FETCH_TOKEN: ${{ inputs.token }}
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_CHECK_FALLOW: ${{ inputs.check-fallow }}
+      run: |
+        set -euo pipefail
+        [ -n "$BASE" ] || exit 0
+        if ! git rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
+          echo "Fetching baseline commit $BASE..."
+          bash "$ACTION_PATH/scripts/fetch-base.sh" "$BASE" --unshallow || true
+        fi
+        # Batch missing blobs for fallow in a sparse checkout (t41677).
+        if [ "$INPUT_CHECK_FALLOW" = "true" ] && [ -f .fallowrc.json ]; then
+          bash "$ACTION_PATH/scripts/fetch-base-blobs.sh" "$BASE" || true
+        fi
+
     - name: Run Unbounded Calls Check
       id: scan
       shell: bash
@@ -101,9 +123,8 @@ runs:
         INPUT_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
         INPUT_EXCLUDE_TEST_PATHS: ${{ inputs.exclude-test-paths }}
         ACTION_PATH: ${{ github.action_path }}
-        FETCH_TOKEN: ${{ inputs.token }}
         EVENT_NAME: ${{ github.event_name }}
-        EVENT_PATH: ${{ github.event_path }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
       run: |
         set -euo pipefail
 
@@ -135,9 +156,7 @@ runs:
 
         if [ "$EVENT_NAME" = "pull_request" ]; then
           IS_PR="true"
-          if [ -z "$BASE_COMMIT" ] && [ -n "${EVENT_PATH:-}" ] && [ -f "$EVENT_PATH" ]; then
-            BASE_COMMIT="$(python3 -c 'import json, sys; d=json.load(open(sys.argv[1])); print(d.get("pull_request", {}).get("base", {}).get("sha", ""))' "$EVENT_PATH" 2>/dev/null || true)"
-          fi
+          BASE_COMMIT="${BASE_COMMIT:-${PR_BASE:-}}"
         fi
 
         # Build scan arguments. The scan reads a local rules file and sends nothing out:
@@ -148,11 +167,6 @@ runs:
         if [ "$IS_PR" = "true" ]; then
           if [ -z "$BASE_COMMIT" ]; then
             could_not_run "Pull request scanning requires a baseline commit SHA. To enable differential scanning, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0') and pass baseline-commit: \${{ github.event.pull_request.base.sha }}."
-          fi
-
-          if ! git rev-parse --verify "$BASE_COMMIT^{commit}" >/dev/null 2>&1; then
-            echo "Fetching baseline commit $BASE_COMMIT..."
-            bash "$ACTION_PATH/scripts/fetch-base.sh" "$BASE_COMMIT" --unshallow || true
           fi
 
           if ! git rev-parse --verify "$BASE_COMMIT^{commit}" >/dev/null 2>&1; then
@@ -174,8 +188,6 @@ runs:
             echo "Running full repository scan (no baseline commit specified)."
           fi
         fi
-
-        unset FETCH_TOKEN  # nothing after the baseline fetch needs the token
 
         # Parse and append test exclusions
         if [ -n "${INPUT_EXCLUDE_TEST_PATHS:-}" ]; then
@@ -218,7 +230,7 @@ runs:
           python3 "$ACTION_PATH/scripts/generate-summary.py" "$RESULTS_FILE" "$IS_PR" "$BASE_COMMIT" "$PWD" \
           || could_not_run "the scan result failed validation (see the warning above)"
 
-        FINDINGS_COUNT="$(python3 -c 'import json, sys; print(len(json.load(open(sys.argv[1])).get("results", [])))' "$RESULTS_FILE" 2>/dev/null || echo "0")"
+        FINDINGS_COUNT="$(python3 -I -c 'import json, sys; print(len(json.load(open(sys.argv[1])).get("results", [])))' "$RESULTS_FILE" 2>/dev/null || echo "0")"
 
         echo "Total findings: $FINDINGS_COUNT"
         rm -f "$RESULTS_FILE"
@@ -255,10 +267,11 @@ runs:
         # PyYAML ships with the hosted runner images, but a missing copy must not
         # turn into a silent pass: install it once, and if that fails the check
         # itself reports that it could not run.
-        if ! python3 -c 'import yaml' >/dev/null 2>&1; then
+        # Keep user-site packages available without importing from the checkout.
+        if ! (cd "$ACTION_PATH" && python3 -c 'import yaml') >/dev/null 2>&1; then
           # Hash-locked, wheels only: an unpinned install would run whatever PyPI serves.
-          python3 -m pip install --quiet --break-system-packages --require-hashes --only-binary ':all:' \
-            -r "$ACTION_PATH/requirements/pyyaml.txt" >/dev/null 2>&1 || true
+          (cd "$ACTION_PATH" && python3 -m pip install --quiet --break-system-packages --require-hashes --only-binary ':all:' \
+            -r "$ACTION_PATH/requirements/pyyaml.txt") >/dev/null 2>&1 || true
         fi
 
         OUTPUT="$(python3 "$ACTION_PATH/scripts/workflow-standards.py" \
@@ -285,12 +298,10 @@ runs:
       shell: bash
       env:
         INPUT_CHECK_LINT: ${{ inputs.check-lint }}
-        INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
-        FETCH_TOKEN: ${{ inputs.token }}
+        BASE: ${{ inputs.baseline-commit || github.event.pull_request.base.sha }}
         INPUT_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
         ACTION_PATH: ${{ github.action_path }}
         EVENT_NAME: ${{ github.event_name }}
-        EVENT_PATH: ${{ github.event_path }}
       run: |
         set -euo pipefail
 
@@ -302,16 +313,9 @@ runs:
 
         # Warn-only (Waseem, 2026-12-17): findings and a check that could not run are
         # warnings; the script always exits 0, and this step never fails the job.
-        BASE="${INPUT_BASELINE_COMMIT:-}"
-        if [ "$EVENT_NAME" = "pull_request" ] && [ -z "$BASE" ] && [ -f "${EVENT_PATH:-}" ]; then
-          BASE="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("pull_request", {}).get("base", {}).get("sha", ""))' "$EVENT_PATH" 2>/dev/null || true)"
-        fi
         if [ "$EVENT_NAME" != "pull_request" ]; then
           BASE=""
-        elif [ -n "$BASE" ] && ! git rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
-          bash "$ACTION_PATH/scripts/fetch-base.sh" "$BASE" || true
         fi
-        unset FETCH_TOKEN  # nothing after the fetch needs the token
 
         timeout 600 python3 "$ACTION_PATH/scripts/shared-lint.py" \
           --root "$GITHUB_WORKSPACE" \
@@ -327,11 +331,9 @@ runs:
       shell: bash
       env:
         INPUT_CHECK_FALLOW: ${{ inputs.check-fallow }}
-        INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
-        FETCH_TOKEN: ${{ inputs.token }}
+        BASE: ${{ inputs.baseline-commit || github.event.pull_request.base.sha }}
         ACTION_PATH: ${{ github.action_path }}
         EVENT_NAME: ${{ github.event_name }}
-        EVENT_PATH: ${{ github.event_path }}
         REF_NAME: ${{ github.ref_name }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: |
@@ -345,25 +347,13 @@ runs:
 
         # Warn-only (Waseem, 2026-12-19, as the shared lint): the script always exits 0
         # and this step never fails the job, whatever fail-on-findings says.
-        BASE="${INPUT_BASELINE_COMMIT:-}"
-        if [ "$EVENT_NAME" = "pull_request" ] && [ -z "$BASE" ] && [ -f "${EVENT_PATH:-}" ]; then
-          BASE="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("pull_request", {}).get("base", {}).get("sha", ""))' "$EVENT_PATH" 2>/dev/null || true)"
-        fi
         SAVE=()
         if [ "$EVENT_NAME" != "pull_request" ]; then
           BASE=""
           if [ -n "${DEFAULT_BRANCH:-}" ] && [ "$REF_NAME" = "$DEFAULT_BRANCH" ]; then
             SAVE=(--save "${RUNNER_TEMP:-/tmp}/estate-checks-fallow-report")
           fi
-        elif [ -n "$BASE" ] && [ -f .fallowrc.json ]; then
-          if ! git rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
-            bash "$ACTION_PATH/scripts/fetch-base.sh" "$BASE" || true
-          fi
-          # A sparse checkout is a partial clone: fetch the base tree's omitted blobs in one
-          # request, or the audit fetches them one by one for minutes (t41677).
-          bash "$ACTION_PATH/scripts/fetch-base-blobs.sh" "$BASE" || true
         fi
-        unset FETCH_TOKEN  # nothing after the fetches needs the token
 
         timeout 300 python3 "$ACTION_PATH/scripts/shared-fallow.py" \
           --root "$GITHUB_WORKSPACE" \
@@ -404,10 +394,11 @@ runs:
         # PyYAML ships with the hosted runner images, but a missing copy must not
         # turn into a silent pass: install it once, and if that fails the check
         # itself reports that it could not run and fails (it is a gate).
-        if ! python3 -c 'import yaml' >/dev/null 2>&1; then
+        # Keep user-site packages available without importing from the checkout.
+        if ! (cd "$ACTION_PATH" && python3 -c 'import yaml') >/dev/null 2>&1; then
           # Hash-locked, wheels only: an unpinned install would run whatever PyPI serves.
-          python3 -m pip install --quiet --break-system-packages --require-hashes --only-binary ':all:' \
-            -r "$ACTION_PATH/requirements/pyyaml.txt" >/dev/null 2>&1 || true
+          (cd "$ACTION_PATH" && python3 -m pip install --quiet --break-system-packages --require-hashes --only-binary ':all:' \
+            -r "$ACTION_PATH/requirements/pyyaml.txt") >/dev/null 2>&1 || true
         fi
 
         # Unlike the two checks above this one fails the run (tracker t4456): an
