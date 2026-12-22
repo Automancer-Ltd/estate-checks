@@ -251,6 +251,7 @@ runs:
       shell: bash
       env:
         INPUT_CHECK_WORKFLOWS: ${{ inputs.check-workflows }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
         ACTION_PATH: ${{ github.action_path }}
         REPO_OWNER: ${{ github.repository_owner }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -264,6 +265,11 @@ runs:
           exit 0
         fi
 
+        # Only skip on a known-empty PR diff. Missing history still gets checked.
+        if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE" ] &&
+           git diff --quiet "$PR_BASE...HEAD" -- .github/workflows/; then
+          exit 0
+        fi
         # PyYAML ships with the hosted runner images, but a missing copy must not
         # turn into a silent pass: install it once, and if that fails the check
         # itself reports that it could not run.

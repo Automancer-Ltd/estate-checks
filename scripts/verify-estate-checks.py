@@ -369,7 +369,16 @@ def verify(evidence: Path) -> None:
                          '    timeout-minutes: 20\n    steps:\n      - run: echo ok\n')}
                 if name == "warn":
                     files.update(local_json)
-                base = fixture(work, files)
+                if name == "unchanged-workflows":
+                    # The workflow already has warnings on the base; only calls.sh changes.
+                    shell = files.pop("calls.sh")
+                    fixture(work, files)
+                    base = command(["git", "rev-parse", "HEAD"], work)
+                    (work / "calls.sh").write_text(shell)
+                    command(["git", "add", "calls.sh"], work)
+                    command(["git", "commit", "-qm", "shell change"], work)
+                else:
+                    base = fixture(work, files)
                 event = dest / "event.json"
                 event.write_text(json.dumps({"pull_request": {"base": {"sha": base}}}))
                 env = {**os.environ, "GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(event),
@@ -391,6 +400,10 @@ def verify(evidence: Path) -> None:
                 assert (code != 0) == strict, logs
                 if could_not_run:
                     assert outputs["findings-count"] == "" and "::warning" in logs, logs
+                elif name == "unchanged-workflows":
+                    assert outputs["workflow-warnings-count"] == "0", outputs
+                    assert "::warning file=.github/workflows/" not in logs, logs
+                    assert outputs["findings-count"] == "1" and "shell-curl-no-timeout" in logs, logs
                 else:
                     assert int(outputs["findings-count"]) == (2 if name == "excluded-server" else 4 if bad else 0), outputs
                     if name == "warn":
@@ -491,6 +504,7 @@ def verify(evidence: Path) -> None:
                 (scan_case, "baseline-unresolvable", False, False),
                 (scan_case, "strict-baseline-unresolvable", False, True),
                 (scan_case, "excluded-server", True, False), (scan_case, "skip-workflows", True, False),
+                (scan_case, "unchanged-workflows", True, False),
                 (install_case, "install-unbounded", False, False),
                 (install_case, "install-bounded", True, False),
                 (install_case, "install-skip", False, True)]

@@ -58,6 +58,8 @@ Rules are defined in [`rules/unbounded-calls.yml`](rules/unbounded-calls.yml) an
 as a check instead of as prose: it reads the caller repository's own `.github/workflows/*.yml` and
 annotates every breach, **warn-only** (Waseem, 2026-09-27) — a finding never fails the job,
 whatever `fail-on-findings` says for the unbounded-call scan.
+On pull requests, the action skips these warnings when the diff contains no changes under
+`.github/workflows/`. It checks all workflows on other runs or if the diff is unavailable.
 
 | Annotation | Rule | What is wrong |
 | --- | --- | --- |
