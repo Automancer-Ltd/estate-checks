@@ -108,7 +108,9 @@ def action(manifest: Path, work: Path, evidence: Path, env: dict[str, str],
     values = {f"inputs.{key}": str(value.get("default", ""))
               for key, value in spec.get("inputs", {}).items()}
     values.update({f"inputs.{key}": value for key, value in (inputs or {}).items()})
+    event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
     values.update({"github.action_path": str(manifest.parent), "github.token": "fixture",
+                   "github.event.pull_request.base.sha": event.get("pull_request", {}).get("base", {}).get("sha", ""),
                    "github.event_name": env["GITHUB_EVENT_NAME"],
                    "github.event_path": env["GITHUB_EVENT_PATH"],
                    "github.repository_owner": "Automancer-Ltd",
@@ -152,6 +154,11 @@ def action(manifest: Path, work: Path, evidence: Path, env: dict[str, str],
         step_env = {**env, "GITHUB_OUTPUT": str(output), "GITHUB_ACTION_PATH": str(manifest.parent)}
         step_env.update({key: expand(str(value)) for key, value in step.get("env", {}).items()})
         script = expand(step["run"])
+        # The private baseline credential belongs only to Git preparation, even
+        # when the PR has no missing commits and the token is never used.
+        if "FETCH_TOKEN" in step.get("env", {}):
+            assert env["GITHUB_EVENT_NAME"] == "pull_request"
+            assert "fetch-base.sh" in script and "python" not in script, step["name"]
         (evidence / f"{index}-command.sh").write_text(script)
         proc = subprocess.run(["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
                               cwd=work, env=step_env, capture_output=True, text=True, timeout=180, check=False)
@@ -308,7 +315,10 @@ def verify(evidence: Path) -> None:
                        "src/index.ts": 'import { a } from "./a"\nexport const used = a(1)\n',
                        "src/a.ts": "export const a = (x: number) => x + 1\n",
                        "src/dead.ts": "export const dead = 1\n"}
-            pr = fallow_case("fallow-pr", {**js_repo, ".fallowrc.json": "{}\n"}, "pull_request")
+            # A consumer's own json.py must not interfere with baseline selection
+            # or the findings count in either action.
+            local_json = {"json.py": "raise ImportError('consumer module')\n"}
+            pr = fallow_case("fallow-pr", {**js_repo, **local_json, ".fallowrc.json": "{}\n"}, "pull_request")
             assert int(pr["outputs"]["findings-count"]) >= 1, pr["outputs"]
             no_config = fallow_case("fallow-pr-no-config", js_repo, "pull_request")
             assert no_config["outputs"]["findings-count"] == "0", no_config["outputs"]
@@ -355,6 +365,8 @@ def verify(evidence: Path) -> None:
                          'on: pull_request\nconcurrency: ci\njobs:\n  check:\n'
                          '    runs-on: ${{ fromJSON(vars.CI_RUNNER) }}\n'
                          '    timeout-minutes: 20\n    steps:\n      - run: echo ok\n')}
+                if name == "warn":
+                    files.update(local_json)
                 base = fixture(work, files)
                 event = dest / "event.json"
                 event.write_text(json.dumps({"pull_request": {"base": {"sha": base}}}))

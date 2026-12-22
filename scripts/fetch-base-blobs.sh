@@ -19,6 +19,9 @@
 # Exit 0 when nothing of the base tree is missing afterwards (including a full clone),
 # 1 when blobs are still missing.
 set -uo pipefail
+# Only the authenticated retry needs a header. Keep the raw token out of
+# child environments, including Git's first attempt and its helpers.
+export -n FETCH_TOKEN
 
 sha="${1:-}"
 [ -n "$sha" ] || exit 1
