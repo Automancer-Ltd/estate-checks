@@ -6,7 +6,7 @@ Shared mechanical CI checks for the Automancer estate, centralized in a single r
 
 The check inspects code for **unbounded outside network and subprocess calls**—the estate's most repeated failure pattern, where an unconstrained supplier call, hanging HTTP request, or blocked subprocess halts a background job, locks an event loop, freezes a user-facing page, or consumes entire CI runner quotas.
 
-The repository also ships [`tier`](tier/README.md), a second action that decides how much CI a change needs (none, core or standard) so docs-only changes and already-tested merges skip the suite.
+The repository also ships [`tier`](tier/README.md), a second action that decides how much CI a change needs (none, core or standard) so docs-only changes and already-tested merges skip the suite, and [`fallow`](fallow/action.yml), a third action that runs only the fallow code-health step for consumers that call `tier` but not the root action.
 
 The same action runs a second, pure-Python check: **workflow standards**, the mechanical rules 1-4 of the `testing` skill (CI area) plus rule 3's ban on a `schedule` trigger, CI cost guards and token safety, read from this repository's own `.github/workflows` and reported as inline annotations. See [Workflow standards](#workflow-standards-testing-ci-rules-1-4).
 
@@ -132,7 +132,7 @@ Pin a third-party action with the tag in a comment, for example
 included (Waseem, 17 Dec 2026, t39853). A commit pin or a per-repository allowlist meant a release reached
 a repository only when someone bumped it, and some never did. A repository that requires SHA pinning in
 its GitHub Actions settings turns that off and keeps third-party pins in its own workflows and tests;
-an allowlist names `Automancer-Ltd/estate-checks@*`, `/tier@*` and `/disk-ready@*`. The protection that
+an allowlist names `Automancer-Ltd/estate-checks@*`, `/tier@*`, `/disk-ready@*` and `/fallow@*`. The protection that
 remains: only this repository's writers can move `v1`, every release is proved in a disposable consumer
 before it moves, and the previous commit is recorded for an immediate rollback.
 
@@ -366,6 +366,16 @@ dependencies, duplicated code, import cycles and overly complex functions.
 - **Move the version:** change `fallow/package.json`, run `npm install --package-lock-only --ignore-scripts` in `fallow/`,
   and run `scripts/test-shared-fallow.py`.
 - `check-fallow: 'false'` skips it; `fallow-findings-count` is its output.
+
+Repositories whose CI calls only `tier@v1` — and so never runs the root action's
+fallow step — call [`fallow`](fallow/action.yml) instead:
+`uses: Automancer-Ltd/estate-checks/fallow@v1`. It is the same warn-only step
+(checkout at `fetch-depth: 0`, the shared script, the `fallow-report` artifact on
+the default branch) with none of the root action's other checks, so it adds no
+Semgrep install and no gate. Its inputs are `check-fallow`, `baseline-commit` and
+`token`; its outputs are `findings-count` and `report-dir`. A consumer running
+both the root action and this one should set `check-fallow: 'false'` on the root
+action to avoid a second run.
 
 ## Known Gaps & Precision Decisions
 

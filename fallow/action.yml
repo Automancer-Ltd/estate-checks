@@ -1,0 +1,97 @@
+name: 'Estate Fallow'
+description: 'Run fallow (dead code, duplication, complexity) warn-only with the estate defaults, without the root action''s other checks. For repositories whose CI calls estate-checks/tier@v1 and has no Semgrep step.'
+inputs:
+  check-fallow:
+    description: 'Set to "false" to skip the fallow warnings.'
+    required: false
+    default: 'true'
+  baseline-commit:
+    description: 'Baseline git commit SHA to diff against on pull requests (defaults to PR base SHA).'
+    required: false
+    default: ''
+  token:
+    description: 'Token used only to fetch a pull request''s base commit when the checkout is shallow and keeps no credentials (persist-credentials: false). Passed to git through its environment, never written to .git/config.'
+    required: false
+    default: ${{ github.token }}
+outputs:
+  findings-count:
+    description: 'Fallow findings: on a pull request, those it introduces (only in a repository with a .fallowrc.json); otherwise across the repository (0 when the check is skipped)'
+    value: ${{ steps.fallow.outputs.findings_count }}
+  report-dir:
+    description: 'Folder holding the fallow-report.json kept on the default branch (empty elsewhere)'
+    value: ${{ steps.fallow.outputs.report_dir }}
+
+runs:
+  using: 'composite'
+  steps:
+    # The audit writes the pull request's base tree into a temporary worktree, so
+    # the checkout needs the commit's history: fetch-depth 0, as the root action's
+    # README asks of its callers. persist-credentials stays off; the fetch steps
+    # below bring FETCH_TOKEN when they need it.
+    - name: Check out the repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Run Fallow
+      id: fallow
+      shell: bash
+      env:
+        INPUT_CHECK_FALLOW: ${{ inputs.check-fallow }}
+        INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
+        FETCH_TOKEN: ${{ inputs.token }}
+        ACTION_PATH: ${{ github.action_path }}/..
+        EVENT_NAME: ${{ github.event_name }}
+        EVENT_PATH: ${{ github.event_path }}
+        REF_NAME: ${{ github.ref_name }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: |
+        set -euo pipefail
+
+        echo "findings_count=0" >> "$GITHUB_OUTPUT"
+        if [ "${INPUT_CHECK_FALLOW:-true}" != "true" ]; then
+          echo "Fallow skipped (check-fallow: false)."
+          exit 0
+        fi
+
+        # Warn-only (Waseem, 2026-12-19, as the shared lint): the script always exits 0
+        # and this step never fails the job, whatever fail-on-findings says.
+        BASE="${INPUT_BASELINE_COMMIT:-}"
+        if [ "$EVENT_NAME" = "pull_request" ] && [ -z "$BASE" ] && [ -f "${EVENT_PATH:-}" ]; then
+          BASE="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("pull_request", {}).get("base", {}).get("sha", ""))' "$EVENT_PATH" 2>/dev/null || true)"
+        fi
+        SAVE=()
+        if [ "$EVENT_NAME" != "pull_request" ]; then
+          BASE=""
+          if [ -n "${DEFAULT_BRANCH:-}" ] && [ "$REF_NAME" = "$DEFAULT_BRANCH" ]; then
+            SAVE=(--save "${RUNNER_TEMP:-/tmp}/estate-checks-fallow-report")
+          fi
+        elif [ -n "$BASE" ] && [ -f .fallowrc.json ]; then
+          if ! git rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
+            bash "$ACTION_PATH/scripts/fetch-base.sh" "$BASE" || true
+          fi
+          # A sparse checkout is a partial clone: fetch the base tree's omitted blobs in one
+          # request, or the audit fetches them one by one for minutes (t41677).
+          bash "$ACTION_PATH/scripts/fetch-base-blobs.sh" "$BASE" || true
+        fi
+        unset FETCH_TOKEN  # nothing after the fetches needs the token
+
+        timeout 300 python3 "$ACTION_PATH/scripts/shared-fallow.py" \
+          --root "$GITHUB_WORKSPACE" \
+          --fallow-dir "$ACTION_PATH/fallow" \
+          --work "${RUNNER_TEMP:-/tmp}/estate-checks-fallow" \
+          --base "$BASE" \
+          "${SAVE[@]}" \
+          || echo "::warning title=Fallow could not run::the fallow step stopped early (exit $?). Warning only."
+        exit 0
+
+    - name: Keep Fallow Report
+      if: steps.fallow.outputs.report_dir != ''
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: fallow-report
+        path: ${{ steps.fallow.outputs.report_dir }}
+        retention-days: 30
+        overwrite: true
