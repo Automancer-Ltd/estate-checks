@@ -282,6 +282,40 @@ def verify(evidence: Path) -> None:
             command(["git", "rev-parse", "HEAD~1"], work)
             results.append({"journey": "caller-full-clone", "outputs": outputs})
 
+            # The fallow-only action (fallow/action.yml): the same warn-only step the
+            # root action carries, for consumers that call only tier@v1. A pull request
+            # is annotated only with the repository's own .fallowrc.json; every other
+            # event runs one full count. checkout is substituted like the other actions'.
+            def fallow_case(name: str, files: dict[str, str], event_name: str,
+                            base: str = "") -> dict[str, Any]:
+                dest = evidence / name
+                dest.mkdir()
+                work = scratch / name
+                base_sha = fixture(work, files)
+                event = dest / "event.json"
+                event.write_text(json.dumps({"pull_request": {"base": {"sha": base_sha}},
+                                             "repository": {"default_branch": "main"}}))
+                env = {**os.environ, "GITHUB_EVENT_NAME": event_name,
+                       "GITHUB_EVENT_PATH": str(event), "GITHUB_WORKSPACE": str(work),
+                       "RUNNER_TEMP": str(dest), "GITHUB_STEP_SUMMARY": str(dest / "summary.md"),
+                       "GITHUB_REF_NAME": "main" if event_name != "pull_request" else "9/merge"}
+                code, outputs = action(ROOT / "fallow/action.yml", work, dest, env,
+                                       {"baseline-commit": base} if base else None)
+                assert code == 0, (name, code)
+                return {"journey": name, "exit": code, "outputs": outputs}
+
+            js_repo = {"package.json": '{"name":"t","version":"1.0.0","main":"src/index.ts"}\n',
+                       "src/index.ts": 'import { a } from "./a"\nexport const used = a(1)\n',
+                       "src/a.ts": "export const a = (x: number) => x + 1\n",
+                       "src/dead.ts": "export const dead = 1\n"}
+            pr = fallow_case("fallow-pr", {**js_repo, ".fallowrc.json": "{}\n"}, "pull_request")
+            assert int(pr["outputs"]["findings-count"]) >= 1, pr["outputs"]
+            no_config = fallow_case("fallow-pr-no-config", js_repo, "pull_request")
+            assert no_config["outputs"]["findings-count"] == "0", no_config["outputs"]
+            full = fallow_case("fallow-full", {**js_repo, ".fallowrc.json": "{}\n"}, "push")
+            assert int(full["outputs"]["findings-count"]) >= 1, full["outputs"]
+            results += [pr, no_config, full]
+
             # Release events always run everything, and need no API read (t20703); an API
             # failure on a pull request falls back to the same answer.
             for name in ("push-main", "tag", "dispatch", "api-failure"):
@@ -497,7 +531,8 @@ def main() -> None:
         "working_changes": command(["git", "status", "--porcelain"], ROOT),
         "semgrep": actual,
         "sha256": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
-                   for p in [ROOT / "action.yml", ROOT / "tier/action.yml", ROOT / "tier/classify.py",
+                   for p in [ROOT / "action.yml", ROOT / "tier/action.yml", ROOT / "fallow/action.yml",
+                             ROOT / "tier/classify.py",
                              ROOT / "scripts/generate-summary.py", ROOT / "scripts/workflow-standards.py",
                              ROOT / "scripts/install-timeouts.py"]},
     }, indent=2) + "\n")

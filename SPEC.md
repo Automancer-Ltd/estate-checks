@@ -64,6 +64,12 @@ Give repositories a shared CI check for outside network and subprocess calls tha
 - State: built
 - Shaped by: Waseem's 19 Dec 2026 fallow rollout (phase 2, t41230), the shared lint pattern, and the pilots t41227, t41228 and t41229.
 
+### Fallow-only action (`fallow/action.yml`)
+
+- What it does: The same warn-only fallow step as a standalone composite action for consumers whose CI calls `tier@v1` but not the root action (which would also install Semgrep and run its other checks). It checks the repository out at `fetch-depth: 0` with `persist-credentials: false`, runs `scripts/shared-fallow.py` through the same fetch and timeout path, and keeps the `fallow-report` artifact on the default branch. Inputs: `check-fallow`, `baseline-commit`, `token`. Outputs: `findings-count`, `report-dir`.
+- State: built
+- Shaped by: t43238 — assisted-lives-erp's CI uses only `tier@v1`, so the root action's fallow step never ran there (t41310 found the gap).
+
 ### Repository CI (`.github/workflows/ci.yml`)
 
 - What it does: One required `check` job that always reports. It runs `scripts/check` (the local quick verdict) on every script test, the Semgrep rule fixtures, the scripted path (`verify-estate-checks`, evidence uploaded), and the composite action on this repository. A disposable consumer PR proves hosted behaviour before a release.
