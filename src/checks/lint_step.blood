@@ -1,0 +1,122 @@
+// The shared lint: oxlint's rules by oxlint, and ours.
+namespace checks
+
+const LINT_TITLE: str = "Shared lint could not run"
+const LINT_HEADING: str = "Estate Checks: Shared lint"
+/// How many of its own rules oxlint has to say it ran. Its single file drops what it does not know without a word.
+const OXLINT_RULES: u64 = 219
+/// Files for one run of oxlint, well within what a command line holds.
+const FILES_AT_ONCE: u64 = 400
+
+@derive(std.Json)
+struct OxSpan { offset: u64 = 0, line: u64 = 0 }
+@derive(std.Json)
+struct OxLabel { span: OxSpan = OxSpan {} }
+@derive(std.Json)
+struct OxFinding { code: str = "unknown", message: str = "", help: Option<str> = .None, filename: str = "", labels: Vec<OxLabel> = [] }
+@derive(std.Json)
+struct OxReport { diagnostics: Vec<OxFinding> = [], number_of_files: u64 = 0, number_of_rules: Option<u64> = .None }
+
+fn is_script(path: str) -> bool { match paths.ending(path) { ".js" | ".jsx" | ".ts" | ".tsx" | ".mjs" | ".cjs" | ".mts" | ".cts" | ".mjsx" | ".cjsx" | ".mtsx" | ".ctsx" => true, _ => false } }
+/// Whether the lint's exclusions hide a path: shell wildcards over the whole path, or a folder's name.
+fn is_left_out(path: str, patterns: Vec<str>) -> bool { patterns.any({ p => paths.wild(p, path) || path.starts_with("${if p.ends_with("/") { p[0..p.len() - 1].clone() } else { p.clone() }}/") }) }
+
+/// Whether a file says which compiler a Blood project uses: a workspace, or a package that is in none.
+fn is_blood_manifest(root: str, path: str) -> bool needs { std.sys.Fs } {
+    let name = paths.file_name(path)
+    if name != "package.blood" { return name == "workspace.blood" }
+    let folder = paths.folder(path)
+    loop {
+        if std.sys.Fs.exists("$root/${if folder.is_empty() { "" } else { "$folder/" }}workspace.blood") ?? false { return false }
+        if folder.is_empty() { return true }
+        folder = paths.folder(folder)
+    }
+}
+
+/// oxlint's own findings for these files, and how many of them it read.
+fn oxlint_findings(r: Run, files: Vec<str>) -> (Vec<Found>, u64) needs { Programs, std.sys.Env, std.sys.Fs } fails { EngineFailed } {
+    let .Some(e) = oxlint(processor()) else { fail EngineFailed { why: "there is no oxlint for this kind of processor" } }
+    let program = ready(e)?
+    let out: Vec<Found> = []
+    let read: u64 = 0
+    let from: u64 = 0
+    while from < files.len() {
+        let to = std.num.min(from + FILES_AT_ONCE, files.len())
+        let args: Vec<str> = ["-c", "${r.home}/lint/oxlint.json", "--disable-nested-config", "-f", "json", "--"]
+        for i in from..to { args.push(files[i].clone()) }
+        let report = std.json.decode<OxReport>(std.text.from_utf8_lossy(ask(e, program, r.root, args)?)) catch { _ => fail EngineFailed { why: "oxlint gave an answer nobody can read" } }
+        if (report.number_of_rules ?? OXLINT_RULES) != OXLINT_RULES { fail EngineFailed { why: "oxlint ran ${report.number_of_rules ?? 0} rules where $OXLINT_RULES were asked for, so its findings are not shown" } }
+        read += report.number_of_files
+        for d in report.diagnostics { out.push(Found { rule: rule_name(d.code), path: d.filename.clone(), line: line_of(r.root, d), message: "${d.message}${if d.help is .Some(h) { " $h" } else { "" }}" }) }
+        from = to
+    }
+    (out, read)
+}
+/// `eslint(no-empty)` is `eslint/no-empty`.
+fn rule_name(code: str) -> str { if code.ends_with(")") { code[0..code.len() - 1].clone().replace("(", "/") } else { code.clone() } }
+fn line_of(root: str, d: OxFinding) -> u64 needs { std.sys.Fs } {
+    if d.labels.is_empty() { return 1 }
+    let s = d.labels[0].span
+    if s.line > 0 { s.line } else { source.Lines.of(std.sys.Fs.read("$root/${d.filename}") ?? []).number(s.offset) }
+}
+
+fn lint_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
+    if !is_on("INPUT_CHECK_LINT") { output("findings_count", "0"); say("Shared lint skipped (check-lint: false)."); return 0 }
+    let excludes = paths.listed(variable("INPUT_EXCLUDE_PATHS"))
+    let pull = r.is_pull()
+    let changed: Vec<Gained> = []
+    let files: Vec<str> = []
+    let listed = try {
+        if pull { changed = gained(r.root, r.base)?; for g in changed { files.push(g.path.clone()) } } else { for t in tracked(r.root)? { files.push(t.path.clone()) } }
+    }
+    if listed is .Err(e) { return lint_failed("git could not list the files to check (${e.why}). A pull request needs checkout with fetch-depth: 0.") }
+    let large: u64 = 0
+    let scripts: Vec<str> = []
+    let jobs: Vec<Job> = []
+    files.sort()
+    for f in files {
+        if is_left_out(f, excludes) { continue }
+        let s = std.sys.Fs.stat("${r.root}/$f") catch { _ => { continue } }
+        if s.kind != .File { continue }
+        if is_script(f) {
+            scripts.push(f.clone())
+            // Bundles named `.min.` are nobody's source. oxlint skips them too.
+            if paths.file_name(f).contains(".min.") { continue }
+            if s.len > MAX_BYTES { large += 1; continue }
+            jobs.push(Job { asks: .Lint, path: f.clone() })
+        } else if is_blood_manifest(r.root, f) { jobs.push(Job { asks: .Manifest, path: f.clone() }) }
+    }
+    if jobs.is_empty() && scripts.is_empty() { output("findings_count", "0"); say("Shared lint: no JavaScript or TypeScript files to check."); say("shared-lint-count=0"); return 0 }
+    let (theirs, read_by_oxlint) = if scripts.is_empty() { (Vec<Found>.new(), 0u64) } else { oxlint_findings(r, scripts) catch { EngineFailed { why } => { return lint_failed(why) } } }
+    let ours = read_all(r.place(), jobs, std.tasks.Tasks.width())
+    let all = move theirs
+    all.append_move(ours.found)
+    let in_files = all.len()
+    let found = if pull { [Found { rule: f.rule.clone(), path: f.path.clone(), line: f.line, message: f.message.clone() } for f in all if changed.any({ g => g.path == f.path && g.has(f.line) })] } else { all }
+    found.sort_by({ a, b => if a.path == b.path { a.line.cmp(b.line) } else { a.path.cmp(b.path) } })
+    let counts = tally([f.rule.clone() for f in found])
+    let p = Page.titled(LINT_HEADING)
+    p.line("Automancer's shared rules. **Warning only; this never blocks.**")
+    p.line("")
+    if pull {
+        for i in 0..std.num.min(found.len(), SHOWN) { annotate(.Warning, found[i].path, found[i].line, "Shared lint (warning only): ${found[i].rule}", found[i].message) }
+        p.line("${found.len()} finding(s) on lines this pull request adds, in $read_by_oxlint changed file(s) checked.")
+        if found.len() > SHOWN { p.line("GitHub shows $SHOWN annotations; the table counts them all.") }
+        if in_files > 0 && found.is_empty() { p.line("The changed files hold $in_files older finding(s); none is on an added line.") }
+        say("Shared lint: ${found.len()} finding(s) on added lines ($in_files in the changed files).")
+    } else {
+        p.line("${found.len()} finding(s) across $read_by_oxlint file(s) checked. Counts only; pull requests annotate the lines they add.")
+        say("Shared lint: ${found.len()} finding(s) across $read_by_oxlint file(s) checked.")
+        for (rule, n) in counts { say("  ${padded(n)}  $rule") }
+    }
+    p.line("")
+    p.counts("Rule", counts)
+    p.unread(ours.unread)
+    if large > 0 { p.line(""); p.line("$large file(s) over 1 MB were read by oxlint alone.") }
+    p.publish()
+    tell_unread(LINT_TITLE, ours.unread)
+    output("findings_count", "${found.len()}")
+    say("shared-lint-count=${found.len()}")
+    0
+}
+fn lint_failed(why: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { output("findings_count", "0"); could_not_run(LINT_TITLE, LINT_HEADING, why); say("shared-lint-count=0"); 0 }

@@ -1,0 +1,138 @@
+// fallow: dead code, duplication and complexity.
+namespace checks
+
+const FALLOW_TITLE: str = "Fallow could not run"
+const FALLOW_HEADING: str = "Estate Checks: Fallow"
+const FALLOW_CONFIG: str = ".fallowrc.json"
+
+/// The step's findings: on a pull request what it adds, elsewhere a count of everything.
+fn fallow_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    if !is_on("INPUT_CHECK_FALLOW") { output("findings_count", "0"); say("Fallow skipped (check-fallow: false)."); return 0 }
+    let own = "${r.root}/$FALLOW_CONFIG"
+    let has_own = std.sys.Fs.exists(own) ?? false
+    let skipped = if !(std.sys.Fs.exists("${r.root}/package.json") ?? false) { "Fallow: no package.json at the repository root; skipped." } else if r.is_pull() && !has_own { "Fallow: this repository has no $FALLOW_CONFIG, so pull requests get no fallow annotations." } else { "" }
+    if skipped.len() > 0 { output("findings_count", "0"); say(skipped); say("fallow-count=0"); return 0 }
+    if r.is_pull() && !has_commit(r.root, r.base) { return fallow_failed("the pull request base ${r.base} is not in the checkout. A pull request needs checkout with fetch-depth: 0.") }
+    let report = try { fallow_report(r, own, has_own)? } catch { EngineFailed { why } => { return fallow_failed(why) } }
+    let p = Page.titled(FALLOW_HEADING)
+    p.line("Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs/fallow). **Warning only; this never blocks.**")
+    p.line("")
+    let total: u64 = 0
+    if r.is_pull() {
+        let found = introduced(report)
+        found.sort_by({ a, b => if a.path == b.path { a.line.cmp(b.line) } else { a.path.cmp(b.path) } })
+        total = found.len()
+        for i in 0..std.num.min(total, SHOWN) { annotate(.Warning, found[i].path, found[i].line, "Fallow (warning only): ${found[i].rule}", found[i].message) }
+        p.line("$total finding(s) this pull request introduces.")
+        if total > SHOWN { p.line("GitHub shows $SHOWN annotations; the table counts them all.") }
+        p.line("")
+        p.counts("Category", tally([f.rule.clone() for f in found]))
+        say("Fallow: $total finding(s) introduced by this pull request.")
+    } else {
+        let counts = categories(report)
+        for (_, n) in counts { total += n }
+        p.line("$total finding(s) across the repository. Counts only; pull requests annotate what they introduce when the repository has a `$FALLOW_CONFIG`.")
+        p.line("")
+        p.counts("Category", counts)
+        say("Fallow: $total finding(s) across the repository.")
+        for (name, n) in counts { say("  ${padded(n)}  $name") }
+        if !r.branch.is_empty() && variable("REF_NAME") == r.branch { keep_report(report) }
+    }
+    p.publish()
+    output("findings_count", "$total")
+    say("fallow-count=$total")
+    0
+}
+fn fallow_failed(why: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { output("findings_count", "0"); could_not_run(FALLOW_TITLE, FALLOW_HEADING, why); say("fallow-count=0"); 0 }
+
+/// Leaves the whole report where the next step uploads it from.
+fn keep_report(report: std.json.Value) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let folder = "${scratch_folder()}-fallow-report"
+    let saved = try { std.sys.Fs.make_dir_all(folder)?; std.sys.write_text("$folder/fallow-report.json", std.json.Value.encode(report))? }
+    if saved.is_ok() { output("report_dir", folder) } else { warn(FALLOW_TITLE, "the report could not be saved in $folder, so there is no artifact") }
+}
+
+/// Runs fallow with the shared settings, and the repository's own on top.
+fn fallow_report(r: Run, own: str, has_own: bool) -> std.json.Value needs { Programs, std.sys.Env, std.sys.Fs } fails { EngineFailed } {
+    let .Some(e) = fallow(processor()) else { fail EngineFailed { why: "there is no fallow for this kind of processor" } }
+    let program = ready(e)?
+    // fallow wants paths relative to the settings that name others, so the shared ones are copied beside them.
+    let folder = "${scratch_folder()}/fallow"
+    let settings = "$folder/settings.json"
+    let written: Option<()> = try {
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.write_text("$folder/base.json", std.sys.Fs.read_text("${r.home}/fallow/base.json")?)?
+        let extends: Vec<str> = ["./base.json"]
+        if has_own { extends.push(path_from(folder, own)) }
+        std.sys.write_text(settings, "{\"extends\":${std.json.encode(extends)}}")?
+    }
+    if written.is_none() { fail EngineFailed { why: "the shared settings could not be written to $folder" } }
+    let args: Vec<str> = if r.is_pull() { ["audit", "--base", r.base.clone()] } else { [] }
+    for a in ["--root", r.root.clone(), "--config", settings.clone(), "--format", "json", "--quiet"] { args.push(a.clone()) }
+    let said = ask(e, program, r.root, args)?
+    let report = std.json.Value.parse_bytes(said) catch { _ => fail EngineFailed { why: "fallow gave an answer nobody can read" } }
+    if !report.is_object() || truth(report, "error") { fail EngineFailed { why: "fallow reported an error: ${words(report, "message")}" } }
+    report
+}
+
+/// The way from one folder to a file, both from the root of the disk.
+fn path_from(folder: str, file: str) -> str { "${std.text.join([".." for part in folder.split("/") if part.len() > 0], "/")}$file" }
+
+fn words(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) && x.as_str() is .Some(s) { s } else { "" } }
+fn count(v: std.json.Value, key: str) -> u64 { if v.get_view(key) is .Some(x) { x.as_u64() ?? 0 } else { 0 } }
+fn truth(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(x) { x.as_bool() ?? false } else { false } }
+/// The objects in a list, or none when it is not one.
+fn entries(v: std.json.Value, key: str) -> Vec<std.json.Value> { if v.get_view(key) is .Some(x) && x is .List { items } { [items[i].clone() for i in 0..items.len() if items[i].is_object()] } else { [] } }
+
+/// The dead code lists of a report, by name. Two of its lists are not findings.
+fn dead_code(report: std.json.Value, section: str) -> Vec<(str, Vec<std.json.Value>)> {
+    let out: Vec<(str, Vec<std.json.Value>)> = []
+    let .Some(s) = report.get_view(section) else { return out }
+    if s is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let k = keys[i].clone()
+            if k == "workspace_diagnostics" || k == "entry_points" { continue }
+            let list = entries(s, k)
+            if list.len() > 0 { out.push((k.clone(), list)) }
+        }
+    }
+    out
+}
+
+/// How many findings of each kind a whole report has.
+fn categories(report: std.json.Value) -> Vec<(str, u64)> {
+    let all: Vec<str> = []
+    for (name, list) in dead_code(report, "check") { for _ in list { all.push(name.clone()) } }
+    if report.get_view("health") is .Some(h) { for _ in entries(h, "findings") { all.push("complexity") } }
+    if report.get_view("dupes") is .Some(d) { for _ in entries(d, "clone_groups") { all.push("duplication") } }
+    tally(all)
+}
+
+/// What the audited change brought in.
+fn introduced(report: std.json.Value) -> Vec<Found> {
+    let out: Vec<Found> = []
+    for (name, list) in dead_code(report, "dead_code") {
+        for f in list { if truth(f, "introduced") { out.push(Found { rule: name.clone(), path: words(f, "path"), line: std.num.max(count(f, "line"), 1), message: "${name.replace("_", " ")}: ${named(f)}" }) } }
+    }
+    if report.get_view("complexity") is .Some(c) {
+        for f in entries(c, "findings") {
+            if !truth(f, "introduced") && words(f, "attribution") != "worsened" { continue }
+            let name = words(f, "name")
+            out.push(Found { rule: "complexity", path: words(f, "path"), line: std.num.max(count(f, "line"), 1), message: "`${if name.is_empty() { "function" } else { name }}` is too complex (cyclomatic ${count(f, "cyclomatic")}, cognitive ${count(f, "cognitive")})" })
+        }
+    }
+    if report.get_view("duplication") is .Some(d) {
+        for r in entries(d, "clone_regions") {
+            if !truth(r, "introduced") { continue }
+            for i in entries(r, "instances") {
+                if truth(i, "added") { out.push(Found { rule: "duplication", path: words(i, "file"), line: std.num.max(count(i, "start_line"), 1), message: "duplicated code (${words(i, "file")}:${count(i, "start_line")}-${count(i, "end_line")})" }) }
+            }
+        }
+    }
+    [Found { rule: f.rule.clone(), path: f.path.clone(), line: f.line, message: f.message.clone() } for f in out if f.path.len() > 0]
+}
+/// The best name a finding has for itself.
+fn named(f: std.json.Value) -> str {
+    for key in ["message", "export_name", "name", "package_name", "specifier", "member_name", "binary_name", "path"] { let w = words(f, key); if w.len() > 0 { return w } }
+    ""
+}

@@ -1,0 +1,131 @@
+// The checked-out repository, through `git`.
+namespace checks
+
+/// Git gave no answer.
+struct GitFailed { why: str }
+
+/// How long git may take over one question about a local repository.
+const GIT_SECONDS: u64 = 60
+
+/// Asks git something. No prompt, no diff program and no text converter, so nothing the repository says can start a program.
+fn git(folder: str, args: Vec<str>, input: str) -> Vec<u8> needs { Programs } fails { GitFailed } {
+    let all: Vec<str> = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false"]
+    for a in args { all.push(a.clone()) }
+    let r = Programs.run(Call { program: "git", args: all, folder: folder.clone(), input: input.clone(), with: ["GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0"], seconds: GIT_SECONDS }) catch { NoStart { why } => fail GitFailed { why } }
+    if !r.is_ok() { fail GitFailed { why: if r.end == .TimeOut { "git ${args[0]} took over $GIT_SECONDS seconds" } else { "git ${args[0]} failed${if r.err.is_empty() { "" } else { ": ${r.err.split("\n")[0]}" }}" } } }
+    r.out.clone()
+}
+
+/// The parts of an answer that git ends with zero bytes, so that no name can break it.
+fn fields(bytes: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..bytes.len() { if bytes[i] == 0 { out.push(source.text(bytes, from, i)); from = i + 1 } }
+    out
+}
+
+/// A tracked file. `runs` says it may be run as a program.
+struct Tracked { path: str, runs: bool }
+
+/// Every tracked file that is an ordinary file, in git's order.
+fn tracked(folder: str) -> Vec<Tracked> needs { Programs } fails { GitFailed } {
+    let out: Vec<Tracked> = []
+    // `100644 <id> 0<tab>path`. A link, 120000, and a submodule, 160000, are other people's files.
+    for f in fields(git(folder, ["ls-files", "-z", "-s"], "")?) {
+        let tab = f.find("\t") ?? f.len()
+        if tab == f.len() || !f.starts_with("100") { continue }
+        let path = f[tab + 1..f.len()].clone()
+        if out.len() == 0 || out[out.len() - 1].path != path { out.push(Tracked { path, runs: f.starts_with("100755") }) }
+    }
+    out
+}
+
+fn has_commit(folder: str, name: str) -> bool needs { Programs } { !name.is_empty() && !name.starts_with("-") && (try git(folder, ["rev-parse", "--verify", "--quiet", "$name^{commit}"], "")).is_ok() }
+
+/// A file that a change adds or edits, and its path before.
+struct Touched { path: str, before: Option<str> }
+
+/// What changed from `base` to the files here. A file that moved keeps its old name in `before`.
+fn touched(folder: str, base: str) -> Vec<Touched> needs { Programs } fails { GitFailed } {
+    let f = fields(git(folder, ["diff", "--no-ext-diff", "--no-textconv", "--name-status", "-z", "-M", "--diff-filter=ACMRT", "--ignore-submodules", base.clone(), "--"], "")?)
+    let out: Vec<Touched> = []
+    let i: u64 = 0
+    while i + 1 < f.len() {
+        let kind = f[i].clone()
+        if kind.starts_with("R") || kind.starts_with("C") {
+            if i + 2 >= f.len() { fail GitFailed { why: "git diff stopped short" } }
+            out.push(Touched { path: f[i + 2].clone(), before: .Some(f[i + 1].clone()) })
+            i += 3
+        } else {
+            out.push(Touched { path: f[i + 1].clone(), before: if kind == "A" { .None } else { .Some(f[i + 1].clone()) } })
+            i += 2
+        }
+    }
+    out
+}
+
+/// How many names git is given at a time: well within what a pipe holds.
+const NAMES_AT_ONCE: u64 = 400
+
+/// The files at these paths in `base`, or `.None` for each that is not there.
+fn at_base(folder: str, base: str, files: Vec<str>) -> Vec<Option<Vec<u8>>> needs { Programs } fails { GitFailed } {
+    let out: Vec<Option<Vec<u8>>> = []
+    let from: u64 = 0
+    while from < files.len() {
+        let to = from
+        let asked = ""
+        while to < files.len() && to - from < NAMES_AT_ONCE && asked.len() < 50_000 { asked = "$asked$base:${files[to].replace("\n", "")}\n"; to += 1 }
+        let answer = git(folder, ["cat-file", "--batch"], asked)?
+        let i: u64 = 0
+        for k in from..to {
+            // `<id> blob <size>`, the bytes and a line break; or `<name> missing`.
+            let end = source.line_end(answer, i)
+            let head = source.text(answer, i, end)
+            i = end + 1
+            let words = head.split(" ")
+            if head.ends_with(" missing") || head.ends_with(" ambiguous") { out.push(.None); continue }
+            if words.len() != 3 { fail GitFailed { why: "git cat-file gave an answer nobody can read" } }
+            let size = std.num.parse_u64(words[2]) catch { _ => fail GitFailed { why: "git cat-file gave no size" } }
+            if i + size > answer.len() { fail GitFailed { why: "git cat-file stopped short" } }
+            // A name with a line break cannot be asked for this way, so it has no base.
+            out.push(if words[1] == "blob" && !files[k].contains("\n") { .Some(answer[i..i + size].to_vec()) } else { .None })
+            i += size + 1
+        }
+        from = to
+    }
+    out
+}
+
+/// The lines each file gains between the point where `base` and this branch parted, and this commit.
+struct Gained { path: str, lines: Vec<(u64, u64)> }
+fn Gained.has(g: Gained, line: u64) -> bool { g.lines.any({ s => line >= s.0 && line < s.0 + s.1 }) }
+
+fn gained(folder: str, base: str) -> Vec<Gained> needs { Programs } fails { GitFailed } {
+    let out: Vec<Gained> = []
+    let diff = git(folder, ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "-U0", "--src-prefix=a/", "--dst-prefix=b/", "--diff-filter=ACMR", "$base...HEAD", "--"], "")?
+    let left: u64 = 0  // lines of the change still to pass over
+    for row in source.text(diff, 0, diff.len()).lines() {
+        if left > 0 && (row.starts_with("+") || row.starts_with("-")) { left -= 1; continue }
+        if row.starts_with("+++ ") {
+            // Git puts a tab after a name that has a space in it.
+            let shown = row[4..row.len()].clone()
+            let name = shown.split("\t")[0].clone()
+            out.push(Gained { path: if name.starts_with("b/") { name[2..name.len()].clone() } else { "" }, lines: [] })
+        }
+        if row.starts_with("@@ ") && out.len() > 0 {
+            let marks = row.split(" ")
+            if marks.len() < 3 { continue }
+            let (old, new) = (hunk(marks[1]), hunk(marks[2]))
+            left = old.1 + new.1
+            let g = out.len() - 1
+            if new.1 > 0 { out[g].lines.push(new) }
+        }
+    }
+    [Gained { path: g.path.clone(), lines: g.lines.clone() } for g in out if g.path.len() > 0 && g.lines.len() > 0]
+}
+/// `+12,3` is three lines from line 12; `+12` is one.
+fn hunk(mark: str) -> (u64, u64) {
+    let numbers = mark[1..mark.len()].clone()
+    let n = numbers.split(",")
+    (std.num.parse_u64(n[0]) ?? 0, if n.len() > 1 { std.num.parse_u64(n[1]) ?? 0 } else { 1 })
+}

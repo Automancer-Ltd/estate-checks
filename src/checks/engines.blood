@@ -1,0 +1,110 @@
+// Other people's analysers: fetched at one exact version, checked, limited, and shown nothing of the job.
+namespace checks
+
+/// One file of one release. Its sums are fixed here, so what runs is what was reviewed.
+struct Engine {
+    name: str
+    version: str
+    url: str
+    size: u64
+    /// Of the archive, and of the program in it.
+    archive: str
+    sum: str
+    member: str
+}
+
+/// oxlint and fallow for this kind of processor, or `.None` when there is no build of them for it.
+fn oxlint(arch: str) -> Option<Engine> {
+    let (target, size, archive, sum) = match arch {
+        "X64" => ("x86_64-unknown-linux-gnu", 6_982_487u64, "267b10565670f459d33fcb9978800e404f4a1e2393061a513d83e2bbe4e57978", "18bd1ebbbaa42456bef60d16ef6a9d87ed4e1894ca88c3a32c750c4fdb152cb9"),
+        "ARM64" => ("aarch64-unknown-linux-gnu", 6_457_960u64, "6671370b54984d174fc27f3f40c52db9a8d6710407276b344ca75ca63af05acc", "a32ae72f9b62deb0dd94ca1e3f5b028d7cc72a55eec3afcfa921df677001487f"),
+        _ => { return .None },
+    }
+    .Some(Engine { name: "oxlint", version: "1.96.0", url: "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.96.0/oxlint-$target.tar.gz", size, archive, sum, member: "oxlint-$target" })
+}
+fn fallow(arch: str) -> Option<Engine> {
+    let (target, size, archive, sum) = match arch {
+        "X64" => ("linux-x64-gnu", 32_343_598u64, "8f3e5d976fd05ca49a21481822552fe5c28a3f6f33ff348be25ec7de309968b5", "79a49da2bdc05ab81a49baed6c854ddbff15a4420a6cf89a4b530b89d9b112a5"),
+        "ARM64" => ("linux-arm64-gnu", 30_709_800u64, "45523775bb5a5d7fa562c371fdde7095d3dd417ebedc91478c369377611597d8", "53249bc725a36490a4780ee21cbcfba1ee6c05c77e49b05f97eceabe50f5b840"),
+        _ => { return .None },
+    }
+    .Some(Engine { name: "fallow", version: "3.59.1", url: "https://registry.npmjs.org/@fallow-cli/$target/-/$target-3.59.1.tgz", size, archive, sum, member: "package/fallow" })
+}
+/// What the runner calls this processor; off a runner, what the system calls it.
+fn processor() -> str needs { Programs, std.sys.Env } {
+    if std.sys.Env.var_non_empty("RUNNER_ARCH") is .Some(a) { return a }
+    let r = Programs.run(Call { program: "uname", args: ["-m"], folder: "/", sees: .Nothing, seconds: 5 }) catch { _ => { return "" } }
+    match r.text().trim() { "x86_64" => "X64", "aarch64" | "arm64" => "ARM64", _ => "" }
+}
+
+/// An engine that cannot be had, or did not finish.
+struct EngineFailed { why: str }
+
+const FETCH_SECONDS: u64 = 20
+const FETCH_TRIES: u64 = 2
+/// Limits on one run. They read hostile files too.
+const ENGINE_SECONDS: u64 = 60
+const ENGINE_MEGABYTES: u64 = 4_096
+
+/// The engine's program, ready to run: from this machine's tool cache when it is there and still itself, else fetched.
+fn ready(e: Engine) -> str needs { Programs, std.sys.Env, std.sys.Fs } fails { EngineFailed } {
+    let cache = std.sys.Env.var_non_empty("RUNNER_TOOL_CACHE") ?? scratch_folder()
+    let folder = "$cache/estate-checks/${e.name}-${e.version}-${e.sum[0..12]}"
+    let path = "$folder/${e.name}"
+    if (try std.sys.Fs.read(path)) is .Ok(b) && sum_of(b) == e.sum { return path }
+    let bytes = unpacked(fetched(e)?, e)?
+    if sum_of(bytes) != e.sum { fail EngineFailed { why: "the ${e.name} program is not the one that was reviewed" } }
+    let kept = try {
+        std.sys.Fs.make_dir_all(folder)?
+        // Given its name only once it is whole, since another job may be looking for it.
+        let f = std.sys.AtomicFile.create(path, 0o755)?
+        f.write_all(bytes) catch { x => { std.sys.AtomicFile.abort(move f); fail x } }
+        std.sys.AtomicFile.commit(move f)?
+    }
+    if kept.is_err() { fail EngineFailed { why: "${e.name} could not be saved in $folder" } }
+    path
+}
+fn sum_of(bytes: [u8]) -> str { std.enc.hex_32(std.crypto.sha256(bytes)) }
+
+/// The archive, checked against its size and sum. A wrong one is not tried again: it is not the archive.
+fn fetched(e: Engine) -> Vec<u8> needs { Programs } fails { EngineFailed } {
+    let why = ""
+    for _ in 0..FETCH_TRIES {
+        let r = Programs.run(Call { program: "curl", args: ["--silent", "--show-error", "--fail", "--location", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "10", "--max-time", "$FETCH_SECONDS", "--max-filesize", "${e.size}", e.url.clone()], folder: "/", sees: .Network, seconds: FETCH_SECONDS + 5 }) catch { NoStart { why } => fail EngineFailed { why: "${e.name} could not be fetched: $why" } }
+        if r.is_ok() {
+            if r.out.len() != e.size || sum_of(r.out) != e.archive { fail EngineFailed { why: "what was fetched for ${e.name} is not the release that was reviewed, so it was not run" } }
+            return r.out.clone()
+        }
+        why = if r.end == .TimeOut { "no answer in $FETCH_SECONDS seconds" } else { r.err.split("\n")[0].clone() }
+    }
+    fail EngineFailed { why: "${e.name} ${e.version} could not be fetched in $FETCH_TRIES tries ($why)" }
+}
+
+fn unpacked(archive: [u8], e: Engine) -> Vec<u8> fails { EngineFailed } {
+    let raw = std.compress.gzip.decompress(archive, 200_000_000) catch { _ => fail EngineFailed { why: "the ${e.name} archive cannot be unpacked" } }
+    let r = tar.Reader.with_options(tar.Options.extract())
+    r.push(raw)
+    r.finish()
+    let out = std.bytes.Bytes.new()
+    let wanted = false
+    loop {
+        match r.next() catch { _ => fail EngineFailed { why: "the ${e.name} archive is damaged" } } {
+            .Entry { header } => wanted = header.path == e.member,
+            .Data { at, len } => if wanted { out.push_bytes(r.buffer()[at..at + len]) },
+            .EntryEnd => if wanted { return out.into_vec() },
+            .End | .NeedMore => fail EngineFailed { why: "the ${e.name} archive holds no program" },
+        }
+    }
+}
+
+/// Runs an engine over the repository. Exit 0 and 1 are both answers. Past a limit there is no answer, since part of a list looks
+/// like all of it.
+fn ask(e: Engine, program: str, folder: str, args: Vec<str>) -> Vec<u8> needs { Programs } fails { EngineFailed } {
+    let r = Programs.run(Call { program: program.clone(), args: args.clone(), folder: folder.clone(), sees: .Nothing, with: ["FALLOW_TELEMETRY=off", "NO_COLOR=1", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0"], seconds: ENGINE_SECONDS, megabytes: .Some(ENGINE_MEGABYTES) }) catch { NoStart { why } => fail EngineFailed { why } }
+    match r.end {
+        .Code { code } if code < 2 => r.out.clone(),
+        .Code { code } => { let said = if r.err.is_empty() { r.text() } else { r.err.clone() }; fail EngineFailed { why: "${e.name} exited $code: ${said[0..said.floor_char_boundary(std.num.min(said.len(), 300))]}" } },
+        .TimeOut => fail EngineFailed { why: "${e.name} took over $ENGINE_SECONDS seconds, so its findings are not shown" },
+        .Killed => fail EngineFailed { why: "${e.name} was stopped, perhaps at its limit of $ENGINE_MEGABYTES MB, so its findings are not shown" },
+    }
+}

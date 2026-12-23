@@ -1,0 +1,109 @@
+// How much testing a change needs: the two steps of `tier`, over GitHub's API and the checkout.
+namespace checks
+
+/// GitHub's API through `curl`. The token goes in on standard input, never on a command line.
+layer Api(move server: str, move repository: str, move token: str): tier.GitHub needs { Programs } {
+    fn get(path: str) -> tier.Page fails { tier.NoAnswer } {
+        let settings = "url = \"$server/repos/$repository/$path\"\nheader = \"Authorization: Bearer $token\"\nheader = \"Accept: application/vnd.github+json\"\nheader = \"X-GitHub-Api-Version: 2022-11-28\"\n"
+        // Each line is one setting. A quote or a line break inside a value would start another.
+        if settings.lines().len() != 4 || settings.contains("\\") || settings.split("\"").len() != 9 { fail tier.NoAnswer { why: "a request that cannot be written" } }
+        let r = Programs.run(Call { program: "curl", args: ["--config", "-", "--silent", "--globoff", "--proto", "=https,http", "--max-time", "$API_SECONDS", "--dump-header", "-", "--suppress-connect-headers"], folder: "/", input: settings, sees: .Network, seconds: API_SECONDS + 5 }) catch { NoStart { why } => fail tier.NoAnswer { why } }
+        if !r.is_ok() { fail tier.NoAnswer { why: "no answer from GitHub" } }
+        answer_in(r.text()) catch { Refused { status } => fail tier.NoAnswer { why: "GitHub answered $status" } }
+    }
+}
+const API_SECONDS: u64 = 15
+
+/// GitHub answered, but not with what was asked for.
+struct Refused { status: str }
+
+/// The body of an answer that says it succeeded, and whether GitHub has another page.
+fn answer_in(said: str) -> tier.Page fails { Refused } {
+    let split = said.find("\r\n\r\n") ?? said.len()
+    let head = said[0..split].clone()
+    let words = head.lines()[0].split(" ")
+    let status = if words.len() > 1 { words[1].trim().clone() } else { "nothing" }
+    if status != "200" || split == said.len() { fail Refused { status } }
+    let more = head.lines().any({ l => is_link(l) && l.contains("rel=\"next\"") })
+    tier.Page { body: said[split + 4..said.len()].clone(), more }
+}
+fn is_link(line: str) -> bool { line.starts_with("link:") || line.starts_with("Link:") }
+
+/// Files over this are not searched.
+const MAX_SEARCHED: u64 = 2_000_000
+
+/// The checkout, by git's list and by reading.
+layer InFolder(move root: str): tier.Checkout needs { Programs, std.sys.Fs } {
+    fn tracked() -> Vec<str> fails { tier.Lost } { fields(git(root, ["ls-files", "-z"], "") catch { GitFailed { why } => fail tier.Lost { why } }) }
+    fn read(path: str) -> Result<Vec<u8>, tier.Unread> {
+        // A link may lead anywhere, even to a file with no end.
+        let s = std.sys.Fs.lstat("$root/$path") catch { _ => { return .Err(.Missing) } }
+        if s.kind != .File { return .Err(.Missing) }
+        if s.len > MAX_SEARCHED { return .Err(.TooLarge) }
+        (try std.sys.Fs.read("$root/$path")).map_err({ move _ => tier.Unread.Missing })
+    }
+}
+
+fn tier_rules() -> tier.Rules needs { std.sys.Env } fails { tier.BadInput } {
+    tier.Rules.of(tier.Inputs {
+        docs: variable("INPUT_DOCS_PATHS"), docs_exclude: variable("INPUT_DOCS_EXCLUDE"), docs_include: variable("INPUT_DOCS_INCLUDE"), full: variable("INPUT_FULL_PATHS"), tests: variable("INPUT_TEST_GLOBS")
+        small_files: variable("INPUT_SMALL_MAX_FILES"), small_lines: variable("INPUT_SMALL_MAX_LINES"), core_tests: variable("INPUT_CORE_MAX_TESTS")
+    })?
+}
+
+/// Where the first step leaves what the second needs.
+fn pending_file() -> str needs { std.sys.Env } { "${scratch_folder()}-tier.json" }
+
+/// The first step: from the event and the API alone. It decides, or asks for a checkout.
+fn tier_plan_step(token: str) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let planned = try { first_look(token)? } catch { tier.NoAnswer { why } => { publish_doubt(why); return 0 }, tier.BadInput { why } => { publish_doubt(why); return 0 } }
+    match move planned {
+        .Decided { d } => publish_tier(d),
+        .Search { p } => {
+            if (try std.sys.write_text(pending_file(), std.json.encode(p))).is_err() { publish_doubt("the first look could not be saved"); return 0 }
+            say("Checking the code for doc readers and tests.")
+            output("needs-scan", "true")
+        },
+    }
+    0
+}
+fn first_look(token: str) -> tier.Plan needs { Programs, std.sys.Env, std.sys.Fs } fails { tier.NoAnswer, tier.BadInput } {
+    let event = std.sys.Fs.read_text(variable("GITHUB_EVENT_PATH")) catch { _ => fail tier.NoAnswer { why: "the event could not be read" } }
+    let repository = variable("GITHUB_REPOSITORY")
+    let o = tier.Occasion { event_name: variable("GITHUB_EVENT_NAME"), event, repository: repository.clone(), sha: variable("GITHUB_SHA"), ci_full: std.sys.Env.var_non_empty("INPUT_CI_FULL") ?? variable("CI_FULL") }
+    let rules = tier_rules()?
+    provide { Api(std.sys.Env.var_non_empty("GITHUB_API_URL") ?? "https://api.github.com", repository, token.clone()) } { tier.plan(rules, o)? }
+}
+
+/// The second step: with the code at hand.
+fn tier_scan_step(root: str) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let decided = try { second_look(root)? } catch { tier.Lost { why } => { publish_doubt(why); return 0 }, tier.BadInput { why } => { publish_doubt(why); return 0 } }
+    publish_tier(decided)
+    0
+}
+fn second_look(root: str) -> tier.Decision needs { Programs, std.sys.Env, std.sys.Fs } fails { tier.Lost, tier.BadInput } {
+    let text = std.sys.Fs.read_text(pending_file()) catch { _ => fail tier.Lost { why: "the first look was not saved" } }
+    let p = std.json.decode<tier.Pending>(text) catch { _ => fail tier.Lost { why: "the first look cannot be read" } }
+    let rules = tier_rules()?
+    provide { InFolder(root.clone()) } { tier.finish(rules, p)? }
+}
+
+/// Whatever went wrong, the full suite runs.
+fn publish_doubt(why: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let d = tier.Decision { tier: .Standard, reason: "could not classify ($why); running the full suite" }
+    warn(tier.NOTICE, tier.plain(d.reason))
+    publish_tier(d)
+}
+
+fn publish_tier(d: tier.Decision) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let (name, reason) = (d.tier.name(), tier.plain(d.reason))
+    say("Tier: $name — $reason")
+    annotate(.Notice, "", 0, tier.NOTICE, "${tier.notice(name, d.tested_tree)}${if d.reused() is .Some(run) { " reused-pr-run=$run" } else { "" }}")
+    // All at once, so that a program stopped half way leaves no answer and not half of one.
+    add_to("GITHUB_OUTPUT", "needs-scan=false\ntier=$name\nreason=$reason\nchanged-files=${json_list(d.changed())}\ntouched-files=${json_list(d.touched())}\ndirect-tests=${json_list(d.tests())}\n")
+    let p = Page.titled("CI tier: `$name`")
+    p.line(reason)
+    p.publish()
+}
+/// `["a", "b"]`. JSON writes a line break inside a name as two characters, so this is always one line.
+fn json_list(names: Vec<str>) -> str { "[${std.text.join([std.json.encode(n) for n in names], ", ")}]" }

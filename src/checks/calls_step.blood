@@ -1,0 +1,128 @@
+// Calls with no time limit: the step that warns about them.
+namespace checks
+
+/// The files that count for a finding, and those left out for their size.
+struct Selection { jobs: Vec<Job>, large: u64 }
+
+/// Joins jobs with what the base had, by writing each old text to a file for the workers.
+fn with_old_texts(r: Run, move jobs: Vec<Job>) -> Vec<Job> needs { Programs, std.sys.Env, std.sys.Fs } fails { GitFailed } {
+    let asked = [j.before_path.clone() for j in jobs if j.before_path.len() > 0]
+    if asked.is_empty() { return jobs }
+    let texts = at_base(r.root, r.base, asked)?
+    let folder = "${scratch_folder()}/base"
+    let made = try std.sys.Fs.make_dir_all(folder)
+    let k: u64 = 0
+    for j in mut jobs {
+        if j.before_path.is_empty() { continue }
+        // Git named this path in the base, so a missing text means this checkout holds only part of it.
+        let .Some(text) = texts[k] else { fail GitFailed { why: "the base's ${j.before_path} is not in this checkout" } }
+        j.before = "$folder/$k"
+        if made.is_err() || (try std.sys.Fs.write(j.before, text.clone())).is_err() { fail GitFailed { why: "the base's files could not be written to $folder" } }
+        k += 1
+    }
+    jobs
+}
+
+/// Folders of code nobody here wrote, or that only tests run. Skipped as they have always been.
+const SKIPPED: [str; 15] = ["node_modules/", "build/", "dist/", "vendor/", ".env/", ".venv/", ".tox/", "*.min.js", ".npm/", ".yarn/", "test/", "tests/", "testsuite/", "*_test.go", ".semgrep_logs/"]
+
+/// What the manifest leaves out when a caller does not say.
+const TEST_FILES: str = "*.test.*, *_test.py, tests/**, __tests__/**"
+
+const CALLS_TITLE: str = "Estate check could not run"
+const CALLS_HEADING: str = "Estate Checks: Unbounded Outside Calls"
+
+fn calls_step(move r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
+    let strict = variable("INPUT_FAIL_ON_FINDINGS") == "true"
+    let stop = if strict { 1u8 } else { 0 }
+    if !variable("INPUT_RULES_PATH").is_empty() { could_not_run(CALLS_TITLE, CALLS_HEADING, "rules-path names a Semgrep rules file, and this check no longer uses Semgrep. Remove the input."); return stop }
+    if r.is_pull() {
+        if r.base.is_empty() { could_not_run(CALLS_TITLE, CALLS_HEADING, "Pull request scanning requires a baseline commit SHA. To enable differential scanning, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0')."); return stop }
+        if !has_commit(r.root, r.base) { could_not_run(CALLS_TITLE, CALLS_HEADING, "Baseline commit ${r.base} could not be resolved in git history. To enable differential scanning on pull requests, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0')."); return stop }
+    }
+    let base = r.base.clone()
+    if !base.is_empty() && !has_commit(r.root, base) { say("::warning::Baseline commit ${escaped(base)} could not be resolved in git history; scanning whole working tree."); base = "" }
+    say(if base.is_empty() { "Running full repository scan (no baseline commit specified)." } else { "Running differential scan against baseline commit: ${escaped(base)}" })
+    let r = Run { base, ..r }
+    let excludes = paths.listed(variable("INPUT_EXCLUDE_PATHS"))
+    let picked = try { let s = pick_calls(r, excludes)?; Selection { jobs: with_old_texts(r, s.jobs)?, large: s.large } } catch { GitFailed { why } => { could_not_run(CALLS_TITLE, CALLS_HEADING, "$why. A pull request needs checkout with fetch-depth: 0."); return stop } }
+    let read = read_all(r.place(), picked.jobs, std.tasks.Tasks.width())
+    warn_of_hidden_servers(r, excludes)
+    for f in read.found { annotate(.Warning, f.path, f.line, "Unbounded outside call (${f.rule})", f.message) }
+    let count = read.found.len()
+    output("findings_count", "$count")
+    publish_calls(r, read, picked.large)
+    say("Total findings: $count")
+    tell_unread(CALLS_TITLE, read.unread)
+    if strict && (count > 0 || read.unread.len() > 0) {
+        if count > 0 { say("::error::Estate check failed: $count unbounded outside call(s) detected.") } else { say("::error::Estate check failed: ${read.unread.len()} file(s) could not be read.") }
+        return 1
+    }
+    if count > 0 { warn("Unbounded outside calls", "$count call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.") }
+    say("Estate check completed successfully.")
+    0
+}
+
+/// Which files to read for calls: every tracked file in a language we know, or on a comparison those that changed.
+fn pick_calls(r: Run, excludes: Vec<str>) -> Selection needs { Programs, std.sys.Env, std.sys.Fs } fails { GitFailed } {
+    let hidden = [s.clone() for s in SKIPPED]
+    hidden.append_move(paths.listed(std.sys.Env.var("INPUT_EXCLUDE_TEST_PATHS") ?? TEST_FILES))
+    for e in excludes { hidden.push(e.clone()) }
+    let changed = if r.base.is_empty() { [] } else { touched(r.root, r.base)? }
+    let before: Map<str, str> = Map.new()
+    for t in changed { before.insert(t.path.clone(), t.before.clone() ?? "") }
+    let out = Selection { jobs: [], large: 0 }
+    for t in tracked(r.root)? {
+        if !r.base.is_empty() && !before.contains(t.path) { continue }
+        let known = calls.language(t.path, false, "").is_some()
+        // A file with no ending may still be a program: its first line says.
+        if (!known && !(t.runs && paths.ending(t.path).is_empty())) || paths.ignored(t.path, hidden) { continue }
+        let s = std.sys.Fs.stat("${r.root}/${t.path}") catch { _ => { continue } }
+        if s.len > MAX_BYTES { if known { out.large += 1 }; continue }
+        out.jobs.push(Job { asks: .Calls, path: t.path.clone(), runs: t.runs, before_path: before.get_cloned(t.path) ?? "" })
+    }
+    out
+}
+
+/// Whether a path is recognisably server code. Every mark must mean it: a wrong warning gets ignored.
+fn is_server_path(path: str) -> bool {
+    let p = "/$path"
+    for mark in ["/app/api/", "/pages/api/", "/server/", "/workers/", "/functions/", "/convex/"] { if p.contains(mark) { return true } }
+    let name = paths.file_name(path)
+    (name == "route.ts" || name == "route.js") && p.contains("/app/")
+}
+/// Exclusions are for code that runs in a browser. One that hides server code is the mistake this looks for.
+fn warn_of_hidden_servers(r: Run, excludes: Vec<str>) needs { Programs, std.sys.Fs, std.sys.Stdio } {
+    if excludes.is_empty() { return }
+    let shown: u64 = 0
+    for t in tracked(r.root) ?? [] {
+        if shown == SHOWN { break }
+        if calls.language(t.path, false, "").is_none() || !paths.ignored(t.path, excludes) { continue }
+        let server = is_server_path(t.path) || {
+            let b = std.sys.Fs.read("${r.root}/${t.path}") ?? []
+            let start = source.text(b, 0, 400)
+            start.contains("\"use server\"") || start.contains("'use server'")
+        }
+        if !server { continue }
+        annotate(.Warning, t.path, 1, "exclude-paths hides server code", "This file looks server-side (API route, server action, worker or backend folder) but exclude-paths skips it. Narrow exclude-paths to browser-only code.")
+        shown += 1
+    }
+}
+
+fn publish_calls(r: Run, read: Readings, large: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let p = Page.titled(CALLS_HEADING)
+    let count = read.found.len()
+    if count == 0 && read.unread.is_empty() { p.line(":white_check_mark: **Passed:** No unbounded network or subprocess calls detected.") } else if r.is_pull() && count > 0 { p.line(":warning: **Warning:** this pull request adds **$count** call(s) without a time limit (relative to baseline ${code_cell(r.base[0..std.num.min(r.base.len(), 8)])}). Not blocking; please address.") } else if count > 0 { p.line(":warning: **Report:** Found **$count** unbounded call(s) on default branch (non-blocking).") }
+    if count > 0 {
+        p.line("")
+        p.table(["Rule", "Location", "Description & Fix"], [[code_cell(f.rule), code_cell("${f.path}:${f.line}"), cell(f.message)] for f in read.found])
+        p.line("")
+        p.line("> [!TIP]")
+        p.line("> If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:")
+        p.line("> `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.")
+    }
+    p.unread(read.unread)
+    if large > 0 { p.line(""); p.line("$large file(s) over 1 MB were not read."); say("$large file(s) over 1 MB were not read.") }
+    p.publish()
+}
+

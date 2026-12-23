@@ -1,0 +1,203 @@
+// The second look, in a checkout: who reads the changed documents, and which tests name the changed code.
+namespace tier
+
+/// The repository as it was checked out.
+pub service Checkout {
+    /// Every tracked path.
+    fn tracked() -> Vec<str> fails { Lost }
+    /// A file's bytes, or why it has none to give.
+    fn read(path: str) -> Result<Vec<u8>, Unread>
+}
+/// The checkout cannot be searched.
+pub struct Lost { pub why: str }
+@derive(Copy, Eq)
+pub enum Unread { Missing, TooLarge }
+
+/// What the first look hands to the second.
+@derive(std.Json)
+pub struct Pending { pub files: Vec<Changed>, pub labels: Vec<str>, pub tested_tree: str }
+
+/// Finishes a decision that hangs on what the code says.
+pub fn finish(r: Rules, p: Pending) -> Decision needs { Checkout } fails { Lost } {
+    let tracked = Checkout.tracked()?
+    let readers = document_readers(r.documents(p.files), tracked)
+    let read = [d.clone() for (d, _) in readers]
+    let said = if readers.is_empty() { "" } else { "; docs read by code: ${std.text.join(["$d ($by)" for (d, by) in readers], ", ")}" }
+    match r.lead(p.files, p.labels, read) {
+        .Full { why } => p.decided(.Standard, "$why$said"),
+        .Documents { why } => p.decided(.None { why: NoneNeeded { because: .OnlyDocuments } }, "$why$said"),
+        .Small { why } => {
+            let (tests, doubts) = name_tests(r, p.files, tracked)
+            if doubts.len() > 0 { p.decided(.Standard, "$why$said, but ${std.text.join(doubts, "; ")}; running the full suite") } else if tests.len() > r.core_tests { p.decided(.Standard, "$why$said, but ${tests.len()} test files name the changed code (quick limit ${r.core_tests}); running the full suite") } else {
+                let found = tests.len()
+                p.decided(.Core { tests: Named { tests } }, "$why$said; $found test file(s) name the changed code")
+            }
+        },
+    }
+}
+
+fn Pending.decided(p: Pending, move tier: Tier, move reason: str) -> Decision { Decision { tier, reason, tested_tree: p.tested_tree.clone(), files: p.files.clone() } }
+
+fn text_of(path: str) -> Option<str> needs { Checkout } { if Checkout.read(path) is .Ok(b) { .Some(std.text.from_utf8_lossy(b)) } else { .None } }
+
+// Which tests name the changed code
+
+/// Languages whose files say what they import. A changed one that no test names is a file nobody can place.
+fn is_code(path: str) -> bool {
+    match paths.ending(path) { ".py" | ".js" | ".mjs" | ".cjs" | ".jsx" | ".ts" | ".tsx" | ".mts" | ".cts" | ".go" | ".rs" | ".rb" | ".java" | ".kt" | ".swift" | ".cs" | ".php" | ".vue" | ".svelte" => true, _ => false }
+}
+
+/// Files that exist to serve tests: fixtures, helpers, mocks, factories, setup.
+fn serves_tests(path: str) -> bool {
+    let parts = lower(path).split("/")
+    for i in 0..parts.len() - 1 {
+        match parts[i] { "fixture" | "fixtures" | "__fixtures__" | "__mocks__" | "mock" | "mocks" | "testdata" | "test-data" | "test_data" | "testing" | "test-utils" | "testutils" | "test_utils" | "test-helpers" | "test_helpers" | "testhelpers" | "support" | "helper" | "helpers" | "factories" | "harness" | "e2e" => return true, _ => {} }
+    }
+    let name = parts[parts.len() - 1]
+    let ending = name.len() - paths.ending(name).len()
+    if ending == name.len() { return false }
+    for word in ["fixture", "helper", "setup", "teardown", "mock", "factory", "factories", "harness", "testutil", "test-util", "test_util", "test.util"] { if name[0..ending].contains(word) { return true } }
+    false
+}
+fn lower(text: str) -> str { let out = std.bytes.of_str(text); for c in mut out { if c >= 'A' && c <= 'Z' { c += 32 } }; std.text.from_utf8_lossy(out) }
+
+/// A module with one of these names is imported by its folder.
+fn is_folder_module(stem: str) -> bool { stem == "index" || stem == "__init__" || stem == "mod" || stem == "main" }
+fn stem_of(path: str) -> str { paths.file_name(path).split(".")[0].clone() }
+
+/// How a test may name a file: `folder/name` or `folder.name`; the folder for an index; a root file or dotfile by its whole name. A Convex
+/// module is also `api.name` and `internal.name`.
+fn reference_keys(path: str) -> Vec<str> {
+    let parts = path.split("/")
+    let n = parts.len()
+    let stem = stem_of(path)
+    if n == 1 { return [p.clone() for p in parts] }
+    if stem.is_empty() { let whole: Vec<str> = []; whole.push("${parts[n - 2]}/${parts[n - 1]}"); return whole }
+    let key: Vec<str> = []
+    if is_folder_module(stem) { for i in n.saturating_sub(3)..n - 1 { key.push(parts[i].clone()) } } else { key.push(parts[n - 2].clone()); key.push(stem) }
+    let out: Vec<str> = []
+    out.push(std.text.join(key, "/"))
+    if key.len() > 1 { out.push(std.text.join(key, ".")) }
+    if path.starts_with("convex/") && path.ends_with(".ts") {
+        let module = path[7..path.len() - 3].clone().replace("/", ".")
+        out.push("api.$module")
+        out.push("internal.$module")
+    }
+    out
+}
+
+/// Whether `text` holds `key` as a word of its own.
+fn holds_word(text: str, key: str) -> bool {
+    let from: u64 = 0
+    loop {
+        let i = text.find_from(key, from) ?? text.len()
+        if i == text.len() { return false }
+        let (before, after) = (if i > 0 { text.byte(i - 1) } else { 0 }, source.at(text, i + key.len()))
+        if !source.is_word(before) && before != '-' && !source.is_word(after) && after != '-' { return true }
+        from = i + 1
+        while from < text.len() && !text.is_char_boundary(from) { from += 1 }
+    }
+    false
+}
+
+/// Whether a test imports a file by a relative path: `./build`, `../lib/x.mjs`.
+fn imports(test_path: str, text: str, target: str) -> bool {
+    let folder_of_test = paths.folder(test_path)
+    for quote in ["\"", "'"] {
+        let parts = text.split(quote)
+        for i in 1..parts.len() {
+            if !(parts[i].starts_with("./") || parts[i].starts_with("../")) || parts[i].contains(" ") || parts[i].contains("\n") || i + 1 == parts.len() { continue }
+            let to = std.path.normalize(if folder_of_test.is_empty() { parts[i].clone() } else { "$folder_of_test/${parts[i]}" })
+            if to == target || to == paths.without_ending(target) || paths.without_ending(to) == paths.without_ending(target) || (is_folder_module(stem_of(target)) && to == paths.folder(target)) { return true }
+        }
+    }
+    false
+}
+
+/// Whether a test sits beside a file and shares its name: `lib/x.test.ts` or `lib/__tests__/x.test.ts` for `lib/x.ts`.
+fn sits_beside(test_path: str, path: str) -> bool {
+    let (t, d) = (paths.folder(test_path), paths.folder(path))
+    let stem = stem_of(path)
+    !stem.is_empty() && (t == d || t == (if d.is_empty() { "__tests__" } else { "$d/__tests__" })) && paths.file_name(test_path).starts_with("$stem.")
+}
+
+/// The tests that name any changed file, and every reason to doubt that the list is whole.
+fn name_tests(r: Rules, files: Vec<Changed>, tracked: Vec<str>) -> (Vec<str>, Vec<str>) needs { Checkout } {
+    let doubts = setup_changes(files, tracked)
+    let changed: Vec<str> = []
+    for f in files { for p in f.paths() { changed.push(p.clone()) } }
+    let sources = sorted([p.clone() for p in changed if !(r.is_test(p) && tracked.contains(p))])
+    let keys = [reference_keys(p) for p in sources]
+    let counts = std.Vec.filled(sources.len(), 0u64)
+    let out = [p.clone() for p in changed if r.is_test(p) && tracked.contains(p)]
+    let unread: Vec<str> = []
+    for t in tracked {
+        if !r.is_test(t) { continue }
+        let text = match Checkout.read(t) { .Ok(b) => std.text.from_utf8_lossy(b), .Err(_) => { unread.push(t.clone()); "" } }
+        let names = false
+        for i in 0..sources.len() {
+            if sits_beside(t, sources[i]) || keys[i].any({ k => holds_word(text, k) }) || imports(t, text, sources[i]) { names = true; counts[i] += 1 }
+        }
+        if names { out.push(t.clone()) }
+    }
+    for i in 0..sources.len() {
+        let p = sources[i]
+        if r.is_test(p) { continue }
+        if serves_tests(p) {
+            // One that several tests use moves them all, and no name says which.
+            if counts[i] != 1 { doubts.push("$p is a test fixture, helper or setup file used by ${if counts[i] == 0 { "unknown" } else { "${counts[i]}" }} test files") }
+        } else if counts[i] > 0 { continue } else if p.starts_with("convex/") { doubts.push("no test names Convex file $p") } else if is_code(p) { doubts.push("no test names $p, so the planner cannot say which tests it affects") }
+    }
+    if unread.len() > 0 { doubts.push("${unread.len()} test file(s) could not be read, such as ${unread[0]}") }
+    (sorted(out), doubts)
+}
+
+// Setup that every test runs, and that no test names
+
+fn is_runner_config(path: str) -> bool {
+    let name = paths.file_name(path)
+    if name == "package.json" { return true }
+    match paths.ending(name) { ".js" | ".ts" | ".mjs" | ".cjs" | ".mts" | ".cts" => {}, _ => return false }
+    let rest = paths.without_ending(name)
+    (rest.ends_with(".config") && rest.len() > 7) || rest == "vitest.workspace"
+}
+
+/// Changed files that a test runner's config runs before every test.
+fn setup_changes(files: Vec<Changed>, tracked: Vec<str>) -> Vec<str> needs { Checkout } {
+    let out: Vec<str> = []
+    for config in tracked {
+        if !is_runner_config(config) { continue }
+        let .Some(text) = text_of(config) else { continue }
+        for named in setup_files(text) {
+            let base = paths.folder(config)
+            let inside = if named.starts_with("<rootDir>/") { named[10..named.len()].clone() } else { named.clone() }
+            let path = std.path.normalize(if base.is_empty() { inside } else { "$base/$inside" })
+            for f in files { if f.status != .Removed && (path == f.path || path == paths.without_ending(f.path)) { out.push("${f.path} is test setup that $config runs before every test") } }
+        }
+    }
+    sorted(out)
+}
+/// The files a config names as setup: `setupFiles: ["./a.ts"]`, `"globalSetup": "b"`.
+fn setup_files(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for key in ["setupFiles", "setupFilesAfterEnv", "globalSetup", "globalTeardown"] {
+        let from: u64 = 0
+        loop {
+            let i = text.find_from(key, from) ?? text.len()
+            if i == text.len() { break }
+            from = i + key.len()
+            if source.is_word(source.at(text, from)) || (i > 0 && source.is_word(text.byte(i - 1))) { continue }
+            let a = from
+            while source.is_space(source.at(text, a)) || source.at(text, a) == '"' || source.at(text, a) == '\'' { a += 1 }
+            if source.at(text, a) != ':' { continue }
+            a += 1
+            while source.is_space(source.at(text, a)) { a += 1 }
+            let end = if source.at(text, a) == '[' { text.find_from("]", a) ?? text.len() } else { source.line_end(text, a) }
+            let value = text[a..end].clone().replace("'", "\"").replace("`", "\"")
+            let parts = value.split("\"")
+            // Every second part is inside quotes.
+            for k in 0..parts.len() { if k % 2 == 1 && k + 1 < parts.len() && parts[k].len() > 0 && !parts[k].contains(" ") { out.push(parts[k].clone()) } }
+        }
+    }
+    out
+}

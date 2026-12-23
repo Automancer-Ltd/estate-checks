@@ -1,0 +1,94 @@
+// Every other program this one starts goes through here, so a test can make any of them fail.
+namespace checks
+
+/// What a program may see of this one's environment. It never sees a token there: see `inherited`.
+enum Sees {
+    /// All but the tokens: only for `git`, which needs the runner's own settings.
+    Everything
+    /// A path, a home and a temporary folder. No token, and nothing the job set.
+    Nothing
+    /// The same, and how to get out of this network.
+    Network
+}
+
+/// One run of another program. It always has a time limit.
+struct Call {
+    program: str
+    args: Vec<str>
+    folder: str
+    /// Given on standard input, where no other process can read it. A program that answers before it has read it all gets at most 60 kB.
+    input: str = ""
+    sees: Sees = .Everything
+    /// Settings it gets on top: `NAME=value`.
+    with: Vec<str> = []
+    seconds: u64
+    megabytes: Option<u64> = .None
+}
+
+/// What came of a run that started.
+struct Ran { end: End, out: Vec<u8>, err: str = "" }
+@derive(Copy, Eq, Show)
+enum End { Code { code: u8 }, TimeOut, Killed }
+fn Ran.is_ok(r: Ran) -> bool { r.end == End.Code { code: 0 } }
+fn Ran.text(r: Ran) -> str { std.text.from_utf8_lossy(r.out) }
+
+/// The program is not there, or could not be started.
+struct NoStart { why: str }
+
+shareable service Programs {
+    fn run(c: Call) -> Ran fails { NoStart }
+}
+
+/// More output than any of these programs has a reason to write.
+const MAX_OUTPUT: u64 = 256_000_000
+
+/// Real programs. A limit on memory is set by the shell that becomes the program.
+layer Programs.Live(move env: Vec<(str, str)>): Programs needs { std.sys.Process, std.sys.Clock } {
+    fn run(c: Call) -> Ran fails { NoStart } {
+        let command = std.sys.command(if c.megabytes.is_some() { "/bin/sh" } else { c.program })
+        if c.megabytes is .Some(mb) { for a in ["-c", "ulimit -d ${mb * 1024} && exec \"$$@\"", "sh", c.program.clone()] { std.sys.arg(mut command, a) } }
+        for a in c.args { std.sys.arg(mut command, a) }
+        std.sys.in_dir(mut command, c.folder)
+        std.sys.timeout(mut command, c.seconds * 1_000_000_000)
+        let env: Vec<str> = match c.sees {
+            .Everything => ["$k=$v" for (k, v) in env],
+            .Nothing => chosen(env, OWN),
+            .Network => { let all = chosen(env, OWN); all.append_move(chosen(env, OUTWARD)); all },
+        }
+        for w in c.with { env.push(w.clone()) }
+        command.env = .Some(env)
+        try { if c.input.is_empty() { quiet_run(command)? } else { fed_run(command, c.input, c.seconds)? } } catch { std.sys.IoError { .. } => fail NoStart { why: "${paths.file_name(c.program)} could not be started" } }
+    }
+}
+
+const OWN: [str; 4] = ["PATH", "HOME", "TMPDIR", "LANG"]
+const OUTWARD: [str; 9] = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE"]
+
+fn chosen(env: Vec<(str, str)>, names: [str]) -> Vec<str> { ["$k=$v" for (k, v) in env if names.any({ n => n == k })] }
+
+/// This program's environment without the tokens it was given. Whoever needs one is handed it by name.
+fn inherited() -> Vec<(str, str)> needs { std.sys.Env } { [(k.clone(), v.clone()) for (k, v) in std.sys.Env.vars() if k != "FETCH_TOKEN" && k != "INPUT_TOKEN"] }
+
+fn end_of(exit: std.sys.Exit, timed_out: bool) -> End { if timed_out { .TimeOut } else if exit is .Code { code } { .Code { code } } else { .Killed } }
+
+fn quiet_run(command: std.sys.Command) -> Ran needs { std.sys.Process } fails { std.sys.IoError } {
+    let o = std.sys.run_bytes(command, MAX_OUTPUT)?
+    Ran { end: if o.truncated { .Killed } else { end_of(o.status, o.timed_out) }, out: o.stdout.clone(), err: std.text.from_utf8_lossy(o.stderr).trim().clone() }
+}
+
+/// Feeds a program its input, then reads all it says.
+fn fed_run(move command: std.sys.Command, input: str, seconds: u64) -> Ran needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    command.stderr = .Null
+    let limit = std.sys.Clock.now() + seconds * 1_000_000_000
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions.piped())?
+    let out = std.bytes.Bytes.new()
+    let fed = try { child.write_all(std.bytes.of_str(input))?; child.close_stdin(); true } catch { _ => false }
+    loop {
+        let now = std.sys.Clock.now()
+        if now >= limit || out.len() > MAX_OUTPUT { std.sys.IoChild.abort(move child); return Ran { end: if now >= limit { .TimeOut } else { .Killed }, out: out.into_vec() } }
+        let got = child.read_stdout_within(mut out, limit - now) catch { _ => { continue } }
+        if got == 0 { break }
+    }
+    let exit = std.sys.IoChild.close_exit(move child)?
+    Ran { end: if fed { end_of(exit, false) } else { .Killed }, out: out.into_vec() }
+}

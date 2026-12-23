@@ -1,0 +1,91 @@
+// Getting the commit that a pull request is compared with. The only step that is given the token for it, and it runs git alone.
+namespace checks
+
+const TOKEN_USER: str = "x-access-token"
+
+/// Fetches the base commit when a shallow checkout lacks it, and the old files that a partial clone left out. It never fails a job:
+/// each check says for itself what it could not compare.
+fn base_step(r: Run, token: str) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    if !r.is_pull() || r.base.is_empty() || r.base.starts_with("-") { return 0 }
+    // First as the checkout is set up, then with the token.
+    let ways: Vec<Vec<str>> = [[]]
+    if token.len() > 0 {
+        let basic = std.enc.base64_str(std.bytes.of_str("$TOKEN_USER:$token"), .Standard)
+        // The runner hides the token itself, but not this form of it.
+        if variable("GITHUB_ACTIONS").len() > 0 { say("::add-mask::$basic") }
+        let server = std.sys.Env.var_non_empty("GITHUB_SERVER_URL") ?? "https://github.com"
+        ways.push(["GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.${if server.ends_with("/") { server[0..server.len() - 1].clone() } else { server.clone() }}/.extraheader", "GIT_CONFIG_VALUE_0=AUTHORIZATION: basic $basic"])
+    }
+    if !has_commit(r.root, r.base) {
+        say("Fetching baseline commit ${escaped(r.base)}...")
+        for way in ways {
+            fetch(r.root, ["--no-tags", "--depth=1", "origin", r.base.clone()], "", way)
+            if has_commit(r.root, r.base) { break }
+            fetch(r.root, ["--no-tags", "--unshallow", "origin"], "", way)
+            if has_commit(r.root, r.base) { break }
+        }
+    }
+    if !is_partial(r.root) || !has_commit(r.root, r.base) { return 0 }
+    // fallow writes out the whole base. The others only read the files that changed.
+    let whole = is_on("INPUT_CHECK_FALLOW") && (std.sys.Fs.exists("${r.root}/$FALLOW_CONFIG") ?? false)
+    let missing = missing_files(r, whole) ?? []
+    if missing.is_empty() { return 0 }
+    for way in ways {
+        // One request for all of them. Left to itself, git would ask for each on its own.
+        fetch(r.root, ["origin", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "--filter=blob:none", "--stdin"], "${std.text.join(missing, "\n")}\n", way)
+        if (missing_files(r, whole) ?? missing).is_empty() { say("Fetched ${missing.len()} old file(s) that this partial clone left out."); return 0 }
+    }
+    say("Could not fetch ${missing.len()} old file(s) that this partial clone left out.")
+    0
+}
+
+fn fetch(folder: str, args: Vec<str>, input: str, way: Vec<str>) needs { Programs } {
+    // Asking for files by id needs no talk about which commits this clone has.
+    let all: Vec<str> = if input.is_empty() { ["fetch"] } else { ["-c", "fetch.negotiationAlgorithm=noop", "fetch"] }
+    for a in args { all.push(a.clone()) }
+    let with: Vec<str> = ["GIT_TERMINAL_PROMPT=0"]
+    for w in way { with.push(w.clone()) }
+    let _ = try Programs.run(Call { program: "git", args: all, folder: folder.clone(), input: input.clone(), with, seconds: GIT_SECONDS })
+}
+
+fn is_partial(folder: str) -> bool needs { Programs } {
+    let said = git(folder, ["config", "--get", "remote.origin.promisor"], "") catch { _ => { return false } }
+    source.text(said, 0, said.len()).trim() == "true"
+}
+
+/// The files, by their ids in git, that a comparison needs and this clone lacks.
+fn missing_files(r: Run, whole: bool) -> Vec<str> needs { Programs } fails { GitFailed } {
+    let ids: Vec<str> = []
+    let ranges: Vec<Vec<str>> = [[r.base.clone(), "HEAD"], ["${r.base}...HEAD"]]
+    for range in ranges {
+        let args: Vec<str> = ["diff", "--raw", "--no-renames", "--no-abbrev", "--no-ext-diff", "--ignore-submodules", "-z"]
+        for x in range { args.push(x.clone()) }
+        // With no history in common the second one has no answer, and the checks that want it say so.
+        for f in fields(git(r.root, args, "") catch { _ => { continue } }) {
+            // `:<mode> <mode> <id> <id> M`, then the path
+            let parts = f.split(" ")
+            if !f.starts_with(":") || parts.len() != 5 { continue }
+            for id in [parts[2].clone(), parts[3].clone()] { if !id.starts_with("0000000000") { ids.push(id.clone()) } }
+        }
+    }
+    if whole {
+        for f in fields(git(r.root, ["ls-tree", "-r", "-z", "--full-tree", r.base.clone()], "")?) {
+            // `<mode> blob <id><tab>path`
+            let parts = f.split("\t")[0].clone().split(" ")
+            if parts.len() == 3 && parts[1] == "blob" { ids.push(parts[2].clone()) }
+        }
+    }
+    ids.sort()
+    ids.dedup()
+    let out: Vec<str> = []
+    let from: u64 = 0
+    while from < ids.len() {
+        let to = std.num.min(from + IDS_AT_ONCE, ids.len())
+        let said = git(r.root, ["cat-file", "--batch-check=%(objectname)"], "${std.text.join([ids[i].clone() for i in from..to], "\n")}\n")?
+        for line in source.text(said, 0, said.len()).lines() { if line.ends_with(" missing") { out.push(line.split(" ")[0].clone()) } }
+        from = to
+    }
+    out
+}
+/// How many ids git is given at a time: well within what a pipe holds.
+const IDS_AT_ONCE: u64 = 1_000

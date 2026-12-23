@@ -1,0 +1,131 @@
+// Tokens and secrets, and the code they are handed to.
+namespace workflows
+
+/// Our own actions, which every repository follows at `@v1`.
+const OWN_ACTIONS: str = "Automancer-Ltd/estate-checks"
+
+/// Whether the job's token can write: said by the job, else by the workflow. `.None` when neither says.
+fn Workflow.token_writes(w: Workflow, j: Job) -> Option<bool> {
+    let said = if w.f.find(j.node, "permissions") is .Some(e) { Option<flow.Entry>.Some(e) } else { w.f.find(w.root, "permissions") }
+    let .Some(p) = said else { return .None }
+    if w.f.is_mapping(p.value) { .Some(w.f.entries(p.value).any({ e => w.f.text(e.value).trim() == "write" })) } else { .Some(w.f.text(p.value).trim() == "write-all") }
+}
+
+/// Whether a job holds something worth stealing: a secret, an environment, or a token that writes.
+fn Workflow.holds_credentials(w: Workflow, j: Job) -> bool {
+    if w.f.find(w.root, "env") is .Some(e) && reads_secret(w.f.every_text(e.value)) { return true }
+    w.f.has(j.node, "environment") || w.f.text_at(j.node, "secrets") == "inherit" || (w.token_writes(j) ?? false) || reads_secret(w.f.every_text(j.node))
+}
+
+/// Whether an action is named by something that can be moved to other code.
+fn is_movable(uses: str) -> bool {
+    if uses.starts_with("./") { return false }
+    if uses.starts_with("docker://") { return !uses.contains("@sha256:") }
+    let parts = uses.split("@")
+    let ref = parts[parts.len() - 1].trim()
+    if parts.len() < 2 || ref.len() != 40 { return true }
+    for i in 0..40u64 { let c = ref.byte(i); if !(source.is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) { return true } }
+    false
+}
+
+fn Workflow.actions_are_pinned(mut w: Workflow) {
+    for j in w.jobs() {
+        if !w.holds_credentials(j) { continue }
+        let used: Vec<(str, u64)> = []
+        let places = w.steps(j)
+        places.push(j.node)
+        for n in places { if w.f.find(n, "uses") is .Some(e) { for t in w.f.texts(e.value) { used.push((t.trim().clone(), e.line)) } } }
+        for (uses, line) in used {
+            let cut = uses.len()
+            for i in 0..uses.len() { if uses.byte(i) == '@' { cut = i } }
+            let (name, ref) = if cut < uses.len() { (uses[0..cut].clone(), uses[cut + 1..uses.len()].trim().clone()) } else { ("", uses.clone()) }
+            if name.starts_with(OWN_ACTIONS) {
+                if ref != "v1" { w.report("tag-pinned-action-in-secret-job", line, "job ${quoted(j.key)} runs ${quoted(uses)}. Every repository follows estate-checks by its v1 tag, so each release reaches it at once: use `uses: $name@v1`.") }
+                continue
+            }
+            if !is_movable(uses) { continue }
+            let owner = name.split("/")
+            let lookup = if !uses.starts_with("docker://") && owner.len() > 1 && ref.len() > 0 { " (`gh api repos/${owner[0]}/${owner[1]}/commits/$ref --jq .sha`)" } else { "" }
+            w.report("tag-pinned-action-in-secret-job", line, "job ${quoted(j.key)} holds a secret other than GITHUB_TOKEN, names an environment, or has a write permission, but runs ${quoted(uses)} by a tag or branch. Anyone who can write to that repository, or a leaked token of an app installed there, can move the name, and the next run executes the new code beside the key. Pin it by its 40-character commit SHA with the tag in a comment, `uses: ${if name.is_empty() { uses.clone() } else { name.clone() }}@<sha> # ${if ref.is_empty() { "tag" } else { ref.clone() }}`$lookup.")
+        }
+    }
+}
+
+fn Workflow.is_action(w: Workflow, step: yaml.NodeId, action: str) -> bool { lower(w.f.text_at(step, "uses").trim().split("@")[0].clone()) == action }
+/// An entry of a step's `with:`.
+fn Workflow.given(w: Workflow, step: yaml.NodeId, key: str) -> Option<flow.Entry> { if w.f.find(step, "with") is .Some(e) { w.f.find(e.value, key) } else { .None } }
+
+fn Workflow.checkouts_drop_credentials(mut w: Workflow) needs { Scripts } {
+    for j in w.jobs() {
+        let steps = w.steps(j)
+        for i in 0..steps.len() {
+            if !w.is_action(steps[i], "actions/checkout") { continue }
+            if w.given(steps[i], "persist-credentials") is .Some(e) { let v = lower(w.f.text(e.value).trim().clone()); if v == "false" || v.contains("$${{") { continue } }
+            // A partial clone fetches what it left out as it goes, and needs the token to do it.
+            if w.given(steps[i], "filter").is_some() { continue }
+            let later = std.text.join([w.f.text_at(steps[k], "run") for k in i + 1..steps.len()], "\n")
+            if reaches_remote(later) || runs_script_that_reaches(later) { continue }
+            let line = if w.f.find(steps[i], "uses") is .Some(e) { e.line } else { j.line }
+            if w.is_allowed("checkout-persists-credentials", line) { continue }
+            let power = if w.token_writes(j) ?? false { "This job's token can write to the repository, so any later step, a package's install script included, can push code, move tags or edit releases with it." } else { "Any later step, a package's install script included, can use it as this job, and it gains write access the day this job's `permissions:` does." }
+            w.report("checkout-persists-credentials", line, "job ${quoted(j.key)} checks out with the default persist-credentials: true, so actions/checkout leaves the job's token configured for git (in .git/config, or since checkout v6 a file under $$RUNNER_TEMP that .git/config points to) until the job ends. $power No later `run:` step in this job, nor a repository script one runs, pushes or fetches, so add `with: persist-credentials: false` to this checkout; Estate Checks fetches a pull request's base with its own token. A job whose scripts need git credentials later can justify it inline with `# estate-checks-allow: checkout-persists-credentials <reason>`.")
+        }
+    }
+}
+
+/// Whether a text runs a git command that talks to the remote.
+fn reaches_remote(text: str) -> bool {
+    let words: Vec<str> = []
+    let flat = text.replace("\n", " \n ").replace("\t", " ").replace("\"", " ").replace("'", " ").replace(",", " ").replace("[", " ").replace("]", " ").replace("(", " ").replace(")", " ").replace(";", " ").replace("`", " ")
+    for part in flat.split(" ") { if part.len() > 0 { words.push(part.clone()) } }
+    for i in 0..words.len() {
+        if words[i] != "git" && !words[i].ends_with("/git") { continue }
+        let n = if i + 2 < words.len() && words[i + 1] == "-C" { i + 3 } else { i + 1 }
+        if n >= words.len() { break }
+        match words[n] {
+            "push" | "fetch" | "pull" | "ls-remote" | "submodule" | "clone" | "sparse-checkout" => return true,
+            "remote" => if n + 1 < words.len() && words[n + 1] == "update" { return true },
+            _ => {},
+        }
+    }
+    false
+}
+/// Whether a repository file that a script runs talks to the remote. Read one level deep. `blood run a.b` starts the package in `a/`.
+fn runs_script_that_reaches(text: str) -> bool needs { Scripts } {
+    let words = text.replace("\n", " ").replace("\"", " ").replace("'", " ").replace(";", " ").split(" ")
+    for i in 0..words.len() {
+        let word = words[i].trim()
+        if word.is_empty() || word.contains("$") || word.starts_with("/") || word.starts_with("-") { continue }
+        let known = match paths.ending(word) { ".sh" | ".bash" | ".py" | ".mjs" | ".cjs" | ".js" | ".ts" | ".blood" => true, _ => false }
+        if !known && !word.starts_with("./") { continue }
+        if Scripts.text(if word.starts_with("./") { word[2..word.len()].clone() } else { word.clone() }) is .Some(t) && reaches_remote(t) { return true }
+    }
+    false
+}
+
+fn Workflow.scripts_hold_no_strangers(mut w: Workflow) {
+    for j in w.jobs() { for s in w.steps(j) {
+        let scripts: Vec<(str, flow.Entry)> = []
+        if w.f.find(s, "run") is .Some(e) { scripts.push(("run:", e)) }
+        if w.is_action(s, "actions/github-script") && w.given(s, "script") is .Some(e) { scripts.push(("script:", e)) }
+        for (where_, e) in scripts { for x in expressions(w.f.text(e.value)) {
+            let .Some(read) = stranger_in(x.inside) else { continue }
+            let line = w.f.line_in(e.value, x.at)
+            w.report("untrusted-input-in-script", line, "job ${quoted(j.key)} pastes `$${{ $read }}` into a `$where_` script. GitHub substitutes it before the script runs, so whoever writes that pull request, issue, comment, branch name or commit message can end the string and run their own commands with this job's token and secrets. Pass it through `env:` (for example `env: TITLE: $${{ github.event.pull_request.title }}`) and read `\"$$TITLE\"` in the script, or `process.env.TITLE` in github-script.")
+            // One finding a script is enough to fix it.
+            break
+        } }
+    } }
+}
+
+fn Workflow.heads_stay_unprivileged(mut w: Workflow) {
+    let privileged = [e.clone() for e in w.events() if e == "pull_request_target" || e == "workflow_run"]
+    if privileged.is_empty() { return }
+    for j in w.jobs() { for s in w.steps(j) {
+        if !w.is_action(s, "actions/checkout") { continue }
+        let .Some(e) = w.given(s, "ref") else { continue }
+        let ref = w.f.text(e.value)
+        if !names_head(ref) { continue }
+        w.report("pr-target-checks-out-head", e.line, "job ${quoted(j.key)} runs on ${std.text.join(privileged, " / ")}, which runs with a write token and the repository's secrets even for a pull request from a fork, and checks out the pull request's own code (`ref: ${ref.trim()}`). Any build, test or install step then runs the author's code with those rights. Run untrusted code under `on: pull_request` instead, and keep this workflow to steps that only read the event (labels, comments).")
+    } }
+}

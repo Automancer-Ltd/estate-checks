@@ -1,0 +1,67 @@
+// Workflow files: the step that warns, and the one that fails the job.
+namespace checks
+
+const WORKFLOWS: str = ".github/workflows"
+
+/// The repository's workflow files, in order, or why they could not be listed.
+fn workflow_jobs(r: Run, asks: Asks) -> Vec<Job> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = "${r.root}/$WORKFLOWS"
+    if !std.sys.Fs.exists(folder)? { return [] }
+    let names = [e.name.clone() for e in std.sys.Fs.list(folder)? if e.name.ends_with(".yml") || e.name.ends_with(".yaml")]
+    names.sort()
+    [Job { asks, path: "$WORKFLOWS/$n" } for n in names]
+}
+
+const WORKFLOWS_TITLE: str = "Workflow could not be checked"
+
+fn workflows_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
+    if !is_on("INPUT_CHECK_WORKFLOWS") { output("warnings_count", "0"); say("Workflow standards check skipped (check-workflows: false)."); return 0 }
+    // Only a comparison that shows no change to them may skip the workflows. With no history they are all checked.
+    if r.is_pull() && !r.base.is_empty() && (try git(r.root, ["diff", "--quiet", "--no-ext-diff", "${r.base}...HEAD", "--", "$WORKFLOWS/"], "")).is_ok() { output("warnings_count", "0"); return 0 }
+    let jobs = workflow_jobs(r, .Workflow) catch { _ => { output("warnings_count", "0"); could_not_run(WORKFLOWS_TITLE, "Workflow standards", "$WORKFLOWS could not be read"); return 0 } }
+    let read = read_all(r.place(), jobs, 1)
+    let found = read.found.len()
+    for f in read.found { annotate(.Warning, f.path, f.line, workflows.title(f.rule), f.message) }
+    let p = Page.titled("Workflow standards: ${if found > 0 { "$found warning(s)" } else if read.unread.is_empty() { "no warnings" } else { "not all checked" }}")
+    p.line("Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.")
+    p.line("")
+    if found > 0 { p.table(["Where", "Rule", "What to fix"], [[code_cell("${f.path}:${f.line}"), cell(workflows.title(f.rule)), cell(f.message)] for f in read.found]) } else if read.unread.is_empty() { p.line("Every workflow in this repository satisfies the mechanical rules.") }
+    p.unread(read.unread)
+    p.publish()
+    tell_unread(WORKFLOWS_TITLE, read.unread)
+    output("warnings_count", "$found")
+    say("Workflow standards: $found warning(s) across ${jobs.len()} workflow file(s).")
+    say("workflow-standards-count=$found")
+    if found > 0 { warn("Workflow standards", "$found ci-standards rule warning(s) in this repository's workflows — see the annotations and job summary. Warning only; this does not block the PR.") }
+    say("Workflow standards check completed successfully.")
+    0
+}
+
+const INSTALLS_TITLE: str = "Install timeout check could not run"
+
+/// The gate. Unlike the others it fails the job: for a finding, a file nobody could read, or a damaged allowlist.
+fn installs_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
+    if !is_on("INPUT_CHECK_INSTALLS") { output("count", "0"); say("Install timeout check skipped (check-installs: false)."); return 0 }
+    let blocked: Vec<str> = []
+    let allowlist = std.sys.Fs.read_text("${r.home}/install-timeout-allowlist.tsv") catch { _ => { blocked.push("the allowlist could not be read"); "" } }
+    if (try workflows.allowlist(allowlist)) is .Err(e) { blocked.push(e.why.clone()) }
+    let jobs = workflow_jobs(r, .Installs) catch { _ => { blocked.push("$WORKFLOWS could not be read"); [] } }
+    let read = read_all(Place { allowlist, ..r.place() }, jobs, 1)
+    let found = read.found.len()
+    for why in blocked { annotate(.Error, "", 0, INSTALLS_TITLE, why) }
+    for f in read.found { annotate(.Error, f.path, f.line, workflows.title(f.rule), f.message) }
+    for (path, why) in read.unread { annotate(.Error, path, 1, "Workflow could not be checked", "This workflow could not be read ($why), so its install steps are not proven bounded.") }
+    let p = Page.titled("Install timeouts: ${if found > 0 { "$found unbounded install step(s)" } else if read.unread.is_empty() && blocked.is_empty() { "no unbounded installs" } else { "not proven" }}")
+    p.line("Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.")
+    p.line("")
+    if found > 0 { p.table(["Where", "Rule", "What to fix"], [[code_cell("${f.path}:${f.line}"), cell(workflows.title(f.rule)), cell(f.message)] for f in read.found]) } else if read.unread.is_empty() && blocked.is_empty() { p.line("Every package install in this repository's workflows is bounded.") }
+    p.unread(read.unread)
+    p.publish()
+    output("count", "$found")
+    say("Install timeouts: $found unbounded install step(s) across ${jobs.len()} workflow file(s).")
+    say("install-timeout-count=$found")
+    if found == 0 && read.unread.is_empty() && blocked.is_empty() { return 0 }
+    annotate(.Error, "", 0, "Install timeouts", "the install-timeout check failed this run — see the annotations and job summary.")
+    1
+}
+

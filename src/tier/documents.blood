@@ -1,0 +1,145 @@
+// Who reads a document. One that code reads is code.
+namespace tier
+
+/// Names too common to mean one file wherever they appear.
+fn is_common(name: str) -> bool {
+    match lower(name) { "readme.md" | "changelog.md" | "license.md" | "contributing.md" | "security.md" | "code_of_conduct.md" | "index.md" | "agents.md" | "claude.md" | "spec.md" | "notes.md" | "todo.md" | "plan.md" | "summary.md" | "report.md" | "design.md" => true, _ => false }
+}
+/// Files that hold records, or list paths for a tool to skip. Neither reads a document.
+fn is_record(path: str) -> bool {
+    match paths.ending(path) { ".jsonl" | ".ndjson" | ".csv" | ".tsv" | ".log" | ".md" | ".rst" => return true, _ => {} }
+    match paths.file_name(path) { ".gitignore" | ".gitattributes" | ".dockerignore" | ".npmignore" | ".prettierignore" | ".eslintignore" | ".gitleaks.toml" | ".gitleaksignore" | "CODEOWNERS" => true, _ => false }
+}
+/// Whether unquoted words in a file can be paths: true in shell, YAML and plain lists.
+fn has_bare_paths(path: str, text: str) -> bool {
+    match paths.ending(path) { ".py" | ".js" | ".mjs" | ".cjs" | ".jsx" | ".ts" | ".tsx" | ".mts" | ".cts" | ".go" | ".rs" | ".rb" | ".java" | ".kt" | ".swift" | ".cs" | ".php" | ".html" | ".vue" | ".svelte" | ".json" | ".blood" => return false, _ => {} }
+    if !text.starts_with("#!") { return true }
+    let first = text[0..source.line_end(text, 0)]
+    !(first.contains("python") || first.contains("node") || first.contains("deno") || first.contains("bun") || first.contains("ruby"))
+}
+
+/// One way code may name a document.
+struct Mention { text: str, common: bool, folder: bool }
+
+/// Its path; its name, when the name is its own; and its folders, two levels deep or more, in quotes.
+fn mentions(document: str) -> Vec<Mention> {
+    let out: Vec<Mention> = []
+    out.push(Mention { text: document.clone(), common: is_common(document), folder: false })
+    let parts = document.split("/")
+    let name = parts[parts.len() - 1]
+    if parts.len() > 1 && !is_common(name) { out.push(Mention { text: name.clone(), common: false, folder: false }) }
+    for depth in 2..parts.len() { out.push(Mention { text: std.text.join([parts[i].clone() for i in 0..depth], "/"), common: false, folder: true }) }
+    out
+}
+
+/// Each document that some tracked file reads, with one such file.
+fn document_readers(documents: Vec<str>, tracked: Vec<str>) -> Vec<(str, str)> needs { Checkout } {
+    let out: Vec<(str, str)> = []
+    if documents.is_empty() { return out }
+    let wanted = [mentions(d) for d in documents]
+    for path in tracked {
+        if out.len() == documents.len() { break }
+        if is_record(path) { continue }
+        let .Ok(bytes) = Checkout.read(path) else { continue }
+        if bytes.contains(0) { continue }
+        let text = std.text.from_utf8_lossy(bytes)
+        let code = working_text(text)
+        let bare = has_bare_paths(path, text)
+        // A manifest may list a document, but only by its whole path.
+        let list = path.ends_with(".json") || path.ends_with(".txt")
+        for i in 0..documents.len() {
+            if out.any({ found => found.0 == documents[i] }) { continue }
+            for k in 0..(if list { 1u64 } else { wanted[i].len() }) { if is_mentioned(code, wanted[i][k], bare) { out.push((documents[i].clone(), path.clone())); break } }
+        }
+    }
+    out.sort_by({ a, b => a.0.cmp(b.0) })
+    out
+}
+
+/// The lines that do something: not comments, not `Documentation=` links, and without the arguments that make a tool skip a file.
+fn working_text(text: str) -> str {
+    let out: Vec<str> = []
+    for line in text.lines() {
+        let l = line.trim_start()
+        if l.starts_with("//") || l.starts_with("#") || l.starts_with("*") || l.starts_with("/*") || l.starts_with("<!--") || line.starts_with("Documentation=") { continue }
+        out.push(if line.contains("name") || line.contains("--exclude") { without_skipped(line) } else { line.clone() })
+    }
+    std.text.join(out, "\n")
+}
+/// `find . -not -name 'x.md'` and `--exclude x.md` read no `x.md`.
+fn without_skipped(line: str) -> str {
+    let words = line.split(" ")
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < words.len() {
+        let w = words[i]
+        if (w == "-not" || w == "!") && i + 1 < words.len() && (words[i + 1] == "-name" || words[i + 1] == "-iname") { i += 3; continue }
+        if w.starts_with("--exclude=") || w.starts_with("--exclude-dir=") { i += 1; continue }
+        if w == "--exclude" || w == "--exclude-dir" { i += 2; continue }
+        out.push(w.clone())
+        i += 1
+    }
+    std.text.join(out, " ")
+}
+
+fn is_quote(c: u8) -> bool { c == '"' || c == '\'' || c == '`' }
+
+/// Whether code uses this text as a path, and does not only talk about it.
+fn is_mentioned(text: str, m: Mention, bare: bool) -> bool {
+    let from: u64 = 0
+    loop {
+        let i = text.find_from(m.text, from) ?? text.len()
+        if i == text.len() { return false }
+        let end = i + m.text.len()
+        let after = source.at(text, end)
+        if m.folder { if is_quote(after) || (after == '/' && is_quote(source.at(text, end + 1))) { return true } } else {
+            if is_quote(after) && (if m.common { opens_common(text, i) || is_rooted(text, i) } else { opens_quoted(text, i) }) { return true }
+            if bare && ends_bare(text, end) && (if m.common { starts_word(text, i) || is_rooted(text, i) } else { opens_bare(text, i) }) { return true }
+        }
+        from = i + 1
+        while from < text.len() && !text.is_char_boundary(from) { from += 1 }
+    }
+    false
+}
+fn before(text: str, i: u64, back: u64) -> u8 { if i >= back { text.byte(i - back) } else { 0 } }
+/// `"docs/x.md"`, `root / 'x.md'`, `${dir}/x.md`
+fn opens_quoted(text: str, i: u64) -> bool { let c = before(text, i, 1); c == '"' || c == '\'' || c == '/' || c == '\\' }
+/// `grep x docs/x.md`, `FILE=x.md`, `a/x.md`, `${F:-x.md}`
+fn opens_bare(text: str, i: u64) -> bool { let c = before(text, i, 1); starts_word(text, i) || c == '/' || c == ':' || (c == '-' && before(text, i, 2) == ':') }
+fn starts_word(text: str, i: u64) -> bool { let c = before(text, i, 1); i == 0 || source.is_space(c) || c == '=' }
+/// `open("README.md")`, `join(root, "README.md")`: a common name alone in its quotes.
+fn opens_common(text: str, i: u64) -> bool {
+    let q = before(text, i, 1)
+    if q != '"' && q != '\'' { return false }
+    let c = if source.is_space(before(text, i, 2)) { before(text, i, 3) } else { before(text, i, 2) }
+    c == '(' || c == ',' || c == '/'
+}
+/// `$ROOT/README.md`, `${ROOT}/README.md`, `./README.md`: a common name at the root of something.
+fn is_rooted(text: str, i: u64) -> bool {
+    if before(text, i, 1) != '/' { return false }
+    let j = i - 1
+    let c = before(text, j, 1)
+    if c == '}' || c == ')' { return true }
+    let k = j
+    while k > 0 && source.is_word(text.byte(k - 1)) { k -= 1 }
+    if k < j && before(text, k, 1) == '$' { return true }
+    let start = if c == '.' { j - 1 } else { j }
+    let b = before(text, start, 1)
+    start == 0 || source.is_space(b) || is_quote(b) || b == '='
+}
+/// What may follow a path in a command: the end of the line, an operator, a flag or another path.
+fn ends_bare(text: str, end: u64) -> bool {
+    let c = source.at(text, end)
+    if c == '|' || c == ')' || c == '}' || c == '<' || c == '>' { return true }
+    let i = end
+    while source.at(text, i) == ' ' || source.at(text, i) == '\t' { i += 1 }
+    let n = source.at(text, i)
+    if n == 0 || n == '\n' { return true }
+    if i == end { return false }
+    if n == '-' || n == '|' || n == '&' || n == '<' || n == '>' || n == '\\' { return true }
+    let e = i
+    while e < text.len() && !source.is_space(text.byte(e)) { e += 1 }
+    // Another path has a dot or a slash inside it.
+    for k in i + 1..e { if (text.byte(k) == '.' || text.byte(k) == '/') && k + 1 < e { return true } }
+    false
+}

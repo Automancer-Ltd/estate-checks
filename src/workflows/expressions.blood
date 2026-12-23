@@ -1,0 +1,109 @@
+// What `${{ .. }}` reads.
+namespace workflows
+
+/// One `${{ .. }}`: what is inside, and where it starts in the text.
+struct Expression { inside: str, at: u64 }
+
+fn expressions(text: str) -> Vec<Expression> {
+    let out: Vec<Expression> = []
+    let from: u64 = 0
+    loop {
+        let at_ = text.find_from("$${{", from) ?? text.len()
+        if at_ == text.len() { break }
+        let end = text.find_from("}}", at_) ?? text.len()
+        if end == text.len() { break }
+        out.push(Expression { inside: text[at_ + 3..end].clone(), at: at_ })
+        from = end + 2
+    }
+    out
+}
+
+/// A chain read from a context: `github.event.pull_request.title`, `secrets['KEY']`. What is between brackets is not a name,
+/// but `key` keeps it when it is quoted.
+struct Reading { root: str, names: Vec<str>, key: Option<str>, text: str }
+
+fn is_name(c: u8) -> bool { source.is_word(c) || c == '-' }
+fn past_space(s: str, from: u64) -> u64 { let i = from; while i < s.len() && source.is_space(s.byte(i)) { i += 1 }; i }
+
+/// Every chain in an expression that starts at `root`.
+fn readings(inside: str, root: str) -> Vec<Reading> {
+    let out: Vec<Reading> = []
+    let i: u64 = 0
+    while i < inside.len() {
+        // A quoted text reads nothing.
+        if inside.byte(i) == '\'' { i += 1; while i < inside.len() && inside.byte(i) != '\'' { i += 1 }; i += 1; continue }
+        if !is_name(inside.byte(i)) { i += 1; continue }
+        let start = i
+        while i < inside.len() && is_name(inside.byte(i)) { i += 1 }
+        let before = if start > 0 { inside.byte(start - 1) } else { 0 }
+        if inside[start..i] != root || before == '.' { continue }
+        let r = Reading { root: root.clone(), names: [], key: .None, text: "" }
+        let end = i
+        loop {
+            let next = past_space(inside, end)
+            if next < inside.len() && inside.byte(next) == '.' {
+                let a = past_space(inside, next + 1)
+                let b = a
+                while b < inside.len() && is_name(inside.byte(b)) { b += 1 }
+                if b == a { break }
+                r.names.push(inside[a..b].clone())
+                end = b
+            } else if next < inside.len() && inside.byte(next) == '[' {
+                let close = inside.find_from("]", next) ?? inside.len()
+                if close == inside.len() { break }
+                let k = inside[next + 1..close].trim().clone()
+                if k.len() > 1 && (k.starts_with("'") || k.starts_with("\"")) { r.key = .Some(k[1..k.len() - 1].clone()) }
+                end = close + 1
+            } else { break }
+        }
+        r.text = inside[start..end].clone().replace(" ", "")
+        i = end
+        out.push(r)
+    }
+    out
+}
+
+/// Whether any text reads a secret other than the job's own token.
+fn reads_secret(texts: Vec<str>) -> bool {
+    for t in texts { for e in expressions(t) { for r in readings(e.inside, "secrets") {
+        let name = if r.names.len() > 0 { Option<str>.Some(r.names[0].clone()) } else { r.key.clone() }
+        // `toJSON(secrets)` names none, and so reads them all.
+        match name { .Some(n) => if lower(n) != "github_token" { return true }, .None => return true }
+    } } }
+    false
+}
+
+/// What an expression reads that a stranger chose: a title, a body, a branch name; or `.None`.
+fn stranger_in(inside: str) -> Option<str> {
+    let tight = inside.replace(" ", "")
+    let all = lower(tight).find("tojson(github") ?? tight.len()
+    if all < tight.len() {
+        // `toJSON(github)` and `toJSON(github.event...)` hold everything, strangers' words included.
+        let end = tight.find_from(")", all) ?? tight.len()
+        let what = tight[all + 7..std.num.max(end, all + 7)].clone()
+        if end < tight.len() && (what == "github" || what == "github.event" || (what.starts_with("github.event.") && !what.contains("["))) { return .Some(tight[all..end + 1].clone()) }
+    }
+    for r in readings(inside, "github") {
+        if r.names.is_empty() { continue }
+        if r.names[0] == "head_ref" { return .Some("github.head_ref") }
+        let n = r.names.len()
+        // Inputs come from somebody with write access; the repository's own names are its writers'.
+        if r.names[0] != "event" || n < 2 || r.names[1] == "inputs" { continue }
+        let always = match r.names[n - 1] { "title" | "body" | "message" | "email" | "label" | "page_name" | "head_ref" | "head_branch" | "display_title" => true, _ => false }
+        if always && r.names[1] != "repository" { return .Some(r.text.clone()) }
+        let on_head = match r.names[n - 1] { "ref" | "name" | "full_name" | "default_branch" | "login" => true, _ => false }
+        // A base branch is its writers' choice; a head branch is the author's.
+        let head = false
+        for i in 1..n - 1 { if r.names[i].starts_with("head") || r.names[i] == "commits" { head = true } }
+        if on_head && head { return .Some(r.text.clone()) }
+    }
+    .None
+}
+
+/// Whether a checkout's `ref:` names a pull request's own code.
+fn names_head(text: str) -> bool {
+    if text.contains("refs/pull/") { return true }
+    let t = lower(text).replace(" ", "")
+    for part in ["github.head_ref", "github.event.pull_request.head", "github.event.pull_request.merge_commit_sha", "github.event.workflow_run.head_sha", "github.event.workflow_run.head_branch", "github.event.workflow_run.head_commit"] { if t.contains(part) { return true } }
+    false
+}

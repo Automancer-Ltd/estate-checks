@@ -1,0 +1,2 @@
+/// How much testing a change needs. The full suite is the answer until something proves less is enough.
+Package { name: "tier", deps: [Dep { name: "source" }, Dep { name: "paths" }], caps: [] }

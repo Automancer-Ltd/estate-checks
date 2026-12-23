@@ -1,0 +1,36 @@
+// What every step is told, and what they share.
+namespace checks
+
+/// What a step was told, by its manifest and the runner.
+struct Run {
+    root: str
+    event: str
+    /// What to compare with, or "" to look at everything.
+    base: str
+    /// The folder of the action itself, with its settings.
+    home: str
+    owner: str
+    branch: str
+    repository: str
+}
+
+fn variable(name: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? "" }
+fn is_on(name: str) -> bool needs { std.sys.Env } { let v = variable(name); v == "" || v == "true" }
+
+fn Run.from_runner() -> Run needs { std.sys.Env } {
+    let event = variable("EVENT_NAME")
+    let asked = variable("INPUT_BASELINE_COMMIT")
+    let pull = event == "pull_request"
+    Run {
+        root: std.sys.Env.var_non_empty("GITHUB_WORKSPACE") ?? "."
+        base: if !asked.is_empty() { asked } else if pull { variable("PR_BASE") } else { "" }
+        event
+        home: variable("ACTION_HOME")
+        owner: variable("REPO_OWNER")
+        branch: variable("DEFAULT_BRANCH")
+        repository: variable("GITHUB_REPOSITORY")
+    }
+}
+fn Run.is_pull(r: Run) -> bool { r.event == "pull_request" }
+fn Run.place(r: Run) -> Place { Place { root: r.root.clone(), owner: r.owner.clone(), branch: r.branch.clone(), repository: r.repository.clone() } }
+

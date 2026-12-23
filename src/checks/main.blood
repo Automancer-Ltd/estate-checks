@@ -1,0 +1,35 @@
+// The commands. Each is one step of an action, and `check` is all of them at once, for a person at a keyboard.
+namespace checks
+
+const USAGE: str = "estate-checks check [folder] [base commit]"
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.sys.Random } {
+    let command = std.sys.Env.arg(0) ?? ""
+    let (first, second) = (std.sys.Env.arg(1) ?? "", std.sys.Env.arg(2) ?? "")
+    if command == "read" { return work(first) }
+    if command == "disk" { return disk_step(first, second, std.sys.Env.arg(3) ?? "0") }
+    provide { std.tasks.PoolTasks, Programs.Live(inherited()) } {
+        let r = Run.from_runner()
+        match command {
+            "base" => base_step(r, variable("FETCH_TOKEN")),
+            "calls" => calls_step(r),
+            "workflows" => workflows_step(r),
+            "lint" => lint_step(r),
+            "fallow" => fallow_step(r),
+            "installs" => installs_step(r),
+            "tier-plan" => tier_plan_step(variable("INPUT_TOKEN")),
+            "tier-scan" => tier_scan_step(r.root),
+            "check" => check_folder(first, second),
+            _ => { say(USAGE); 2 },
+        }
+    }
+}
+
+/// Every check on a folder, before a push. The exit code is what the steps would have given.
+fn check_folder(folder: str, base: str) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
+    let here = std.sys.Env.var_non_empty("PWD") ?? "."
+    let root = if folder.is_empty() || folder == "." { here } else if folder.starts_with("/") { folder.clone() } else { "$here/$folder" }
+    let r = Run { root, event: if base.is_empty() { "" } else { "pull_request" }, base: base.clone(), home: variable("ACTION_HOME"), owner: "", branch: "", repository: "" }
+    let failed = [workflows_step(r), lint_step(r), fallow_step(r), installs_step(r), calls_step(r)]
+    if failed.any({ code => code != 0 }) { 1 } else { 0 }
+}

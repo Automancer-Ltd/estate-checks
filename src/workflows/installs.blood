@@ -1,0 +1,114 @@
+// The gate: a step that installs packages must have a time limit.
+namespace workflows
+
+/// A row of the allowlist. `*` stands for anything.
+pub struct Allowed { pub repository: str, pub workflow: str, pub job: str }
+
+/// A row of the allowlist cannot be read, so nothing in it can be trusted.
+pub struct Damaged { pub why: str }
+
+/// Reads `repo TAB workflow TAB job TAB reason` rows. A row with no reason is damaged, not ignored.
+pub fn allowlist(text: str) -> Vec<Allowed> fails { Damaged } {
+    let out: Vec<Allowed> = []
+    let n: u64 = 0
+    for line in text.lines() {
+        n += 1
+        if line.trim().is_empty() || line.trim().starts_with("#") { continue }
+        let c = [x.trim().clone() for x in line.split("\t")]
+        if c.len() != 4 || c.any({ x => x.is_empty() }) { fail Damaged { why: "allowlist row $n is not `repo<TAB>workflow<TAB>job<TAB>reason`" } }
+        out.push(Allowed { repository: lower(c[0]), workflow: c[1].clone(), job: c[2].clone() })
+    }
+    out
+}
+
+/// Every install with no limit on its step or its job.
+pub fn installs(move bytes: Vec<u8>, path: str, where_: Setting, allowed: Vec<Allowed>) -> Vec<Finding> {
+    each_workflow(move bytes, "its install steps are not proven bounded") { mut w => w.installs_are_bounded(path, lower(where_.repository), allowed) }
+}
+
+fn Workflow.is_bounded(w: Workflow, n: yaml.NodeId) -> bool { if w.f.find(n, "timeout-minutes") is .Some(e) { w.f.text(e.value).trim().len() > 0 } else { false } }
+
+fn Workflow.installs_are_bounded(mut w: Workflow, path: str, repository: str, allowed: Vec<Allowed>) {
+    for j in w.jobs() {
+        if w.calls_workflow(j) || w.is_bounded(j.node) { continue }
+        if allowed.any({ a => (a.repository == "*" || (repository != "" && a.repository == repository)) && (a.workflow == "*" || a.workflow == path) && (a.job == "*" || a.job == j.key) }) { continue }
+        let .Some(steps) = w.f.find(j.node, "steps") else { continue }
+        let index: u64 = 0
+        for s in w.f.items(steps.value) {
+            index += 1
+            if w.is_bounded(s) { continue }
+            let .Some(run) = w.f.find(s, "run") else { continue }
+            let name = w.f.text_at(s, "name").trim().clone()
+            let step = if name.is_empty() { "step #$index" } else { "step ${quoted(name)}" }
+            for (offset, tool) in unbounded_installs(w.f.text(run.value)) {
+                let line = w.f.line(run.value) + offset + if w.f.is_block(run.value) { 1u64 } else { 0 }
+                w.report("install-unbounded", line, "job ${quoted(j.key)} $step runs `$tool` with no timeout-minutes on the step or the job. An install that stalls holds the job until its limit (360 minutes with none declared). Add the job's `timeout-minutes:` (20 or more; it bounds every step). A step limit, if any, sits at several times the install's slowest honest time, never near its normal time. A deliberate exception is a row in install-timeout-allowlist.tsv in Automancer-Ltd/estate-checks.")
+            }
+        }
+    }
+}
+
+/// Each install in a script: how many lines down it is, and what it runs. A command joined over lines by `\` is on its first.
+fn unbounded_installs(script: str) -> Vec<(u64, str)> {
+    let out: Vec<(u64, str)> = []
+    let lines = [l.clone() for l in script.lines()]
+    let i: u64 = 0
+    while i < lines.len() {
+        let first = i
+        let command = lines[i].clone()
+        while command.trim_end().ends_with("\\") && !command.trim_start().starts_with("#") && i + 1 < lines.len() { i += 1; let t = command.trim_end(); command = "${t[0..t.len() - 1]} ${lines[i]}" }
+        i += 1
+        let start = command.trim_start()
+        if start.starts_with("#") || (start.starts_with("echo") && !(start.len() > 4 && source.is_word(start.byte(4)))) { continue }
+        let words = shell_words(command)
+        if has_timeout(words) { continue }
+        for tool in tools_run(words) { out.push((first, tool.clone())) }
+    }
+    out
+}
+
+/// The words of a command. What joins commands is a word of its own.
+fn shell_words(command: str) -> Vec<str> {
+    let spaced = command.clone()
+    for mark in [";", "&", "|", "(", ")", "`", "\"", "'"] { spaced = spaced.replace(mark, " $mark ") }
+    [w.clone() for w in spaced.replace("\t", " ").split(" ") if w.len() > 0]
+}
+/// `timeout 300 npm ci` and `timeout -k 5 --signal=KILL 5m npm ci` bound themselves.
+fn has_timeout(words: Vec<str>) -> bool {
+    for i in 0..words.len() {
+        if words[i] != "timeout" { continue }
+        let n = i + 1
+        while n < words.len() && words[n].starts_with("-") { n += if words[n] == "-k" || words[n] == "-s" || words[n] == "--kill-after" || words[n] == "--signal" { 2u64 } else { 1 } }
+        if n < words.len() && is_duration(words[n]) { return true }
+    }
+    false
+}
+fn is_duration(word: str) -> bool {
+    let digits = if word.ends_with("s") || word.ends_with("m") || word.ends_with("h") || word.ends_with("d") { word[0..word.len() - 1].clone() } else { word.clone() }
+    let parts = digits.split(".")
+    parts.len() < 3 && parts.all({ p => whole(p).is_some() })
+}
+/// Which package installs a command runs, each named once.
+fn tools_run(words: Vec<str>) -> Vec<str> {
+    let (pip, uv, npm, apt, go) = (false, false, false, false, false)
+    for i in 0..words.len() {
+        if i + 1 >= words.len() { break }
+        // `/usr/bin/pip3` is `pip3`.
+        let (word, next) = (paths.file_name(words[i]), words[i + 1].clone())
+        let before = if i > 0 { paths.file_name(words[i - 1]) } else { "" }
+        if next == "install" {
+            if word == "pip" || word == "pip3" { if before == "uv" { uv = true } else { pip = true } }
+            if word == "npm" { npm = true }
+            if word == "apt" || word == "apt-get" { apt = true }
+            if word == "go" { go = true }
+        }
+        if word == "npm" && next == "ci" { npm = true }
+    }
+    let out: Vec<str> = []
+    if pip { out.push("pip install") }
+    if uv { out.push("uv pip install") }
+    if npm { out.push("npm ci / npm install") }
+    if apt { out.push("apt-get install") }
+    if go { out.push("go install") }
+    out
+}

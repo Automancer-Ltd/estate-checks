@@ -1,0 +1,92 @@
+// The only code that writes to the log, the summary or an output. All of it may hold text a stranger wrote.
+namespace checks
+
+@derive(Copy, Eq)
+enum Level { Error, Warning, Notice }
+
+/// GitHub shows ten of each kind for a step.
+const SHOWN: u64 = 10
+/// GitHub refuses a summary over 1 MiB for a step.
+const MAX_ROWS: u64 = 1_000
+
+fn say(line: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out(std.bytes.of_str("$line\n")) }
+
+/// Text that stays one line and cannot start a command of its own.
+fn escaped(text: str) -> str { text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A") }
+/// The same for a setting of an annotation, which `:` and `,` would end.
+fn escaped_setting(text: str) -> str { escaped(text).replace(":", "%3A").replace(",", "%2C") }
+
+/// One annotation. With no file, it is on the run and not on a line.
+fn annotate(level: Level, file: str, line: u64, title: str, message: str) needs { std.sys.Stdio } {
+    let kind = match level { .Error => "error", .Warning => "warning", .Notice => "notice" }
+    let place = if file.is_empty() { "" } else { "file=${escaped_setting(file)},line=$line," }
+    say("::$kind ${place}title=${escaped_setting(title)}::${escaped(message.trim())}")
+}
+fn warn(title: str, message: str) needs { std.sys.Stdio } { annotate(.Warning, "", 0, title, message) }
+
+/// Adds to the file a variable names, when the runner gave one.
+fn add_to(variable: str, text: str) needs { std.sys.Env, std.sys.Fs } {
+    let .Some(path) = std.sys.Env.var_non_empty(variable) else { return }
+    let _ = try {
+        let f = std.sys.Fs.open(path, .Append)?
+        defer std.sys.Fs.close_quiet(move f)
+        std.sys.Fs.write_all(f, text)?
+    }
+}
+/// Sets an output. A line break would start another, so none is let through.
+fn output(name: str, value: str) needs { std.sys.Env, std.sys.Fs } { add_to("GITHUB_OUTPUT", "$name=${value.replace("\r", " ").replace("\n", " ")}\n") }
+
+/// Markdown for the job's summary.
+struct Page { lines: Vec<str> }
+fn Page.titled(title: str) -> Page { let p = Page { lines: [] }; p.line("## $title"); p.line(""); p }
+fn Page.line(mut p: Page, text: str) { p.lines.push(text.clone()) }
+fn Page.publish(p: Page) needs { std.sys.Env, std.sys.Fs } { add_to("GITHUB_STEP_SUMMARY", "${std.text.join(p.lines, "\n")}\n") }
+
+/// A table cell that cannot end early, or bring markup of its own.
+fn cell(text: str) -> str { text.replace("\r", " ").replace("\n", " ").replace("&", "&amp;").replace("<", "&lt;").replace("|", "\\|") }
+/// The same, shown as code.
+fn code_cell(text: str) -> str { "`${text.replace("\r", " ").replace("\n", " ").replace("`", "'").replace("|", "\\|")}`" }
+
+fn Page.table(mut p: Page, head: [str], rows: Vec<Vec<str>>) {
+    p.line("| ${std.text.join([h.clone() for h in head], " | ")} |")
+    p.line("|${std.text.join(["---" for _ in head], "|")}|")
+    for i in 0..std.num.min(rows.len(), MAX_ROWS) { p.line("| ${std.text.join(rows[i], " | ")} |") }
+    if rows.len() > MAX_ROWS { p.line(""); p.line("${rows.len() - MAX_ROWS} more are not shown.") }
+}
+
+/// A count, in six columns.
+fn padded(n: u64) -> str { let out = ""; std.text.push_pad_start(mut out, "$n", 6, std.text.Char(' ')); out }
+
+/// How many times each name comes up, most first.
+fn tally(names: Vec<str>) -> Vec<(str, u64)> {
+    let counts: Map<str, u64> = Map.new()
+    for n in names { counts.insert(n.clone(), (counts.get_cloned(n) ?? 0) + 1) }
+    let out: Vec<(str, u64)> = []
+    counts.for_each({ k, v => out.push((k.clone(), v)) })
+    out.sort_by({ a, b => if a.1 == b.1 { a.0.cmp(b.0) } else { b.1.cmp(a.1) } })
+    out
+}
+fn Page.counts(mut p: Page, what: str, counts: Vec<(str, u64)>) { if counts.len() > 0 { p.table([what.clone(), "Findings"], [[code_cell(n), "$c"] for (n, c) in counts]) } }
+
+/// A check that could not do its work. It is always loud, and never looks like a clean result.
+fn could_not_run(title: str, heading: str, why: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    warn(title, why)
+    let p = Page.titled(heading)
+    p.line(":warning: **The check could not run:** ${cell(why)}")
+    p.publish()
+}
+
+/// Names every file that nobody could read, in the summary.
+fn Page.unread(mut p: Page, unread: Vec<(str, str)>) {
+    if unread.is_empty() { return }
+    p.line("")
+    p.line(":warning: **${unread.len()} file(s) could not be read**, so nothing is known about them:")
+    p.line("")
+    p.table(["File", "Why"], [[code_cell(path), cell(why)] for (path, why) in unread])
+}
+/// And in the log, as one warning.
+fn tell_unread(title: str, unread: Vec<(str, str)>) needs { std.sys.Stdio } {
+    if unread.is_empty() { return }
+    let named = ["${unread[i].0} (${unread[i].1})" for i in 0..std.num.min(unread.len(), 5)]
+    warn(title, "${unread.len()} file(s) could not be read, so nothing is known about them: ${std.text.join(named, "; ")}${if unread.len() > 5 { "; and more" } else { "" }}")
+}

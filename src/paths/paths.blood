@@ -1,0 +1,173 @@
+namespace paths
+
+/// The last part of a path.
+pub fn file_name(path: str) -> str { let parts = path.split("/"); parts[parts.len() - 1].clone() }
+/// Everything before the last part, or "".
+pub fn folder(path: str) -> str { let parts = path.split("/"); std.text.join([parts[i].clone() for i in 0..parts.len() - 1], "/") }
+/// `.ts` for `a/b.test.ts`, or "" when the name has no ending. A leading dot is part of the name.
+pub fn ending(path: str) -> str { let name = file_name(path); let i = name.len(); while i > 1 { i -= 1; if name.byte(i) == '.' { return name[i..name.len()].clone() } }; "" }
+pub fn without_ending(path: str) -> str { path[0..path.len() - ending(path).len()].clone() }
+
+/// The entries of an input: split at commas and line ends.
+pub fn listed(input: str) -> Vec<str> { [p.trim().clone() for p in input.replace("\n", ",").split(",") if p.trim().len() > 0] }
+
+/// Shell wildcards: `*` for any run of characters, `?` for one, `[ab]`, `[a-z]` and `[!a]` for a set. `*` crosses `/`.
+pub fn wild(pattern: str, text: str) -> bool {
+    let (p, t) = (0u64, 0u64)
+    let star: Option<(u64, u64)> = .None
+    while t < text.len() {
+        if p < pattern.len() && pattern.byte(p) == '*' { star = .Some((p, t)); p += 1; continue }
+        let step = one_matches(pattern, p, text.byte(t))
+        if step > 0 { p += step; t += 1; continue }
+        // Let the last star take one more character, and try again from there.
+        let .Some((at, taken)) = star else { return false }
+        star = .Some((at, taken + 1))
+        p = at + 1
+        t = taken + 1
+    }
+    while p < pattern.len() && pattern.byte(p) == '*' { p += 1 }
+    p == pattern.len()
+}
+/// How much of the pattern at `p` matches this one character: 0 when it does not.
+fn one_matches(pattern: str, p: u64, c: u8) -> u64 {
+    if p >= pattern.len() { return 0 }
+    let b = pattern.byte(p)
+    if b == '?' { return 1 }
+    if b != '[' { return if b == c { 1 } else { 0 } }
+    let not = p + 1 < pattern.len() && pattern.byte(p + 1) == '!'
+    let first = p + if not { 2u64 } else { 1 }
+    let end = first + 1
+    while end < pattern.len() && pattern.byte(end) != ']' { end += 1 }
+    // A bracket that never closes is only a bracket.
+    if end >= pattern.len() { return if c == '[' { 1 } else { 0 } }
+    let found = false
+    let i = first
+    while i < end {
+        if i + 2 < end && pattern.byte(i + 1) == '-' { if c >= pattern.byte(i) && c <= pattern.byte(i + 2) { found = true }; i += 3 } else { if pattern.byte(i) == c { found = true }; i += 1 }
+    }
+    if found != not { end + 1 - p } else { 0 }
+}
+
+/// Whether `.gitignore` rules would hide a path. A pattern with a slash inside starts at the root; one without matches at any depth; one that
+/// ends in a slash means only folders. A hidden folder hides all that is in it.
+pub fn ignored(path: str, patterns: Vec<str>) -> bool {
+    let parts = path.split("/")
+    for written in patterns {
+        let folders_only = written.ends_with("/")
+        let p = written.clone()
+        while p.ends_with("/") { p = p[0..p.len() - 1].clone() }
+        let rooted = p.contains("/")
+        if p.starts_with("/") { p = p[1..p.len()].clone() }
+        if p.is_empty() { continue }
+        let want = [s.clone() for s in (if rooted { p.clone() } else { "**/$p" }).split("/")]
+        for n in 1..parts.len() + 1 { if (n < parts.len() || !folders_only) && segments_match(want, 0, parts, 0, n) { return true } }
+    }
+    false
+}
+/// Whether pattern segments from `w` match path segments `p` to `end`. `**` takes any number, but at the end at least one.
+fn segments_match(want: Vec<str>, w: u64, parts: Vec<str>, p: u64, end: u64) -> bool {
+    if w == want.len() { return p == end }
+    if want[w] == "**" {
+        if w + 1 == want.len() { return p < end }
+        for i in p..end + 1 { if segments_match(want, w + 1, parts, i, end) { return true } }
+        return false
+    }
+    p < end && wild(want[w], parts[p]) && segments_match(want, w + 1, parts, p + 1, end)
+}
+
+// Globs with `**` and `{a,b}`, matched from the root
+
+@derive(Copy, Eq)
+enum Piece {
+    Byte { c: u8 }
+    /// `?`: one character that is not a slash.
+    One
+    /// `*`: any run without a slash.
+    Run
+    /// `**`: any run.
+    Any
+    /// `**/`: nothing, or any run that ends in a slash.
+    Folders
+}
+
+/// How many plain patterns one with braces may stand for.
+const MAX_FORMS: u64 = 1024
+
+pub struct Glob { priv forms: Vec<Vec<Piece>> }
+
+/// `docs/**/*.md` or `tests/**/*.test.{ts,tsx}`. A brace that never closes, and a stray one, are plain characters.
+pub fn Glob.of(pattern: str) -> Glob { Glob { forms: [pieces(f) for f in braces(pattern)] } }
+
+fn pieces(pattern: str) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let i: u64 = 0
+    while i < pattern.len() {
+        let rest = pattern[i..pattern.len()]
+        if rest.starts_with("**/") { out.push(.Folders); i += 3 } else if rest.starts_with("**") { out.push(.Any); i += 2 } else {
+            out.push(match pattern.byte(i) { '*' => .Run, '?' => .One, _ => .Byte { c: pattern.byte(i) } })
+            i += 1
+        }
+    }
+    out
+}
+/// Every pattern that `{a,b}` stands for.
+fn braces(pattern: str) -> Vec<str> {
+    let (open, depth) = (pattern.len(), 0u64)
+    let cuts: Vec<u64> = []
+    for i in 0..pattern.len() {
+        let c = pattern.byte(i)
+        if c == '{' { if depth == 0 { open = i; cuts = [i] }; depth += 1 }
+        if c == ',' && depth == 1 { cuts.push(i) }
+        if c == '}' && depth > 0 {
+            depth -= 1
+            if depth > 0 { continue }
+            cuts.push(i)
+            let out: Vec<str> = []
+            let tails = braces(pattern[i + 1..pattern.len()].clone())
+            for k in 0..cuts.len() - 1 { for middle in braces(pattern[cuts[k] + 1..cuts[k + 1]].clone()) { for tail in tails { if out.len() < MAX_FORMS { out.push("${pattern[0..open]}$middle$tail") } } } }
+            return out
+        }
+    }
+    let out: Vec<str> = []
+    out.push(pattern.clone())
+    out
+}
+
+pub fn Glob.matches(g: Glob, path: str) -> bool { g.forms.any({ f => pieces_match(f, path) }) }
+/// Follows every way the pattern could match at once, so no pattern is slow.
+fn pieces_match(form: Vec<Piece>, path: str) -> bool {
+    let size = path.len() + 1
+    let here = std.Vec.filled(size, false)
+    here[0] = true
+    for p in form {
+        let next = std.Vec.filled(size, false)
+        let running = false
+        for i in 0..size {
+            match p {
+                .Byte { c } => if here[i] && i < path.len() && path.byte(i) == c { next[i + 1] = true },
+                .One => if here[i] && i < path.len() && path.byte(i) != '/' { next[i + 1] = true },
+                .Run => { if i > 0 && path.byte(i - 1) == '/' { running = false }; if here[i] { running = true }; next[i] = running },
+                .Any => { if here[i] { running = true }; next[i] = running },
+                .Folders => { if here[i] { next[i] = true }; if running && i > 0 && path.byte(i - 1) == '/' { next[i] = true }; if here[i] { running = true } },
+            }
+        }
+        here = move next
+    }
+    here[path.len()]
+}
+
+/// The patterns in an input, split at commas and line ends but not inside `{a,b}`. A line that starts with `#` is a note.
+pub fn patterns(input: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let (depth, from) = (0u64, 0u64)
+    for i in 0..input.len() + 1 {
+        let c = if i < input.len() { input.byte(i) } else { '\n' }
+        if c == '{' { depth += 1 }
+        if c == '}' { depth = depth.saturating_sub(1) }
+        if i < input.len() && (depth > 0 || (c != ',' && c != '\n')) { continue }
+        let one = input[from..i].trim().clone()
+        if one.len() > 0 && !one.starts_with("#") { out.push(one) }
+        from = i + 1
+    }
+    out
+}
