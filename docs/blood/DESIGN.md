@@ -27,8 +27,8 @@ Status: designed, and the risky parts tried on 84 real repositories. Nothing her
 | `checks.tier` | How much testing a change needs, as one decision with its proof | No |
 | `checks.report` | Findings to annotations, summary, outputs and log lines. The only code that writes them | No |
 | `checks.Repo` | Service: tracked files, added lines, a file at the base | Git |
-| `checks.GitHub` | Service: the few API reads `tier` makes | Network |
-| `checks.Engine` | Service: fetch, check and run oxlint and fallow | Network, processes |
+| `checks.GitHub` | Service: the few API reads `tier` makes | Network, through `curl` |
+| `checks.Engine` | Service: fetch, check and run oxlint and fallow | Network, through `curl`; processes |
 | `checks.Reader` | Service: read files in a worker process | Processes |
 | `checks.main` | One command for each step, and the real layers | Everything |
 
@@ -52,8 +52,11 @@ rules, not 263, and drops 153,376 of 359,922 findings: 43%. Swapping the file in
 So our 44 rules are rebuilt first, and the program compares the number of rules oxlint says it ran with the number it
 expects. A mismatch is "could not run".
 
-If some of the 44 cannot reach the same findings, the fallback is to fetch oxlint's two npm files by checksum and run
-them with the runner's own Node. That needs no npm, but it does need Node, so it is second best.
+**No finding is lost on the way.** A rule moves to Blood when it gives the same findings as today's rule on the 84
+repositories, or every difference has a written reason. [RULES.md](RULES.md) has a row for each. Until then the old route
+stays for that rule: oxlint's npm package, fetched by checksum, run by the runner's own Node 20.19 or newer. While any
+rule needs it, a caller needs Node for the shared lint, as today, and pays for it: 4.5 s instead of 0.5 s for a median
+repository scanned whole. When the last rule has moved, the route and that need go together.
 
 ## Same findings as Semgrep
 
@@ -120,23 +123,33 @@ step starts. The program is in that download, so there is no second one.
 | Runner | What happens |
 |---|---|
 | Linux x86-64 | Works. Tried on Ubuntu |
-| Linux Arm | Works. Built; not yet run on an Arm machine |
+| Linux Arm | Works. Tried on Debian on an Arm machine: the same output as x86-64 for 436 files, crafted ones included |
 | Self-hosted | Works. Engines are kept in the tool cache by checksum, and checked again before each use |
 | No internet, only GitHub | Our own checks all work. oxlint and fallow say "could not run" unless they are already in the cache |
-| Only through a proxy | The same, because Blood's HTTP client has no proxy support. `tier` still works: `curl` does |
+| Only through a proxy | Works. `curl` reads the usual proxy variables, as npm and pip do today |
 | macOS, Windows | No caller uses one. Warning checks say "could not run", `tier` answers `standard`, `disk-ready` has nothing to wait for, and the install check fails, since it is a gate |
 
 ### oxlint and fallow
 
 Fetched only when needed: oxlint when there are JavaScript or TypeScript files to check, fallow under its existing rule. The program
-downloads one file, checks its size and sum, unpacks it and runs it. With Blood's own HTTPS, on our server:
+downloads one file with `curl`, checks its size and sum, unpacks it and runs it. On our server oxlint (7.0 MB) is ready in about
+0.2 s and fallow (32 MB) in 0.8 s. A wrong sum is refused. Each try has 20 seconds, there are two tries, then "could not run".
 
-| | Download | All of it, ready to run |
-|---|---:|---:|
-| oxlint, 7.0 MB | 0.13 s | 0.21 s |
-| fallow, 32 MB | 0.34 s | 0.8 s |
+They read hostile files too, so they get limits: 60 s and 4 GB each, as whole process groups. Past either, that check says it could
+not run, names the limit, and reports none of its findings, because part of a list looks like all of it.
 
-A wrong sum was refused. Each try has 20 seconds, there are two tries, then "could not run".
+### Proving a release before `v1` moves
+
+Nobody can review a program by eye. One command does it for any release, old ones included:
+
+```text
+tools/verify-release v2.0.0
+```
+
+It reads the source commit's name from the release commit, checks that commit out clean, builds both programs with the compiler that
+commit pins, and compares every byte. It then checks that the release commit's parent is that source, and that it holds the
+expected files and no others, each manifest and document the same as the source's. The release job runs it on a second machine
+before the tag exists. A person runs it again before moving `v1`.
 
 ## Next to the caller's token
 
@@ -146,9 +159,9 @@ A wrong sum was refused. Each try has 20 seconds, there are two tries, then "cou
 - oxlint and fallow start with a clean environment: a path, a home, a temporary folder and nothing else. Today they inherit the
   job's.
 - Git runs with no external diff, no text conversion and no prompts, so a repository's settings cannot start a program.
-- **Calls that carry a token use the runner's `curl`**, given the header on standard input. Blood's TLS has had no outside
-  review, and this program runs inside jobs that can read private code. Downloads without a token use Blood's own HTTPS,
-  because the checksum decides, not the connection.
+- **Every call to the network goes through the runner's `curl`**, and a token is given to it on standard input. Blood's TLS has had
+  no outside review, and this program runs inside jobs that can read private code. Downloads do not need that care, since the
+  checksum decides, but a second way out would double the program (3.6 MB, not 1.8) and cannot use a proxy.
 
 ## Hostile files
 
@@ -181,8 +194,20 @@ That is why the limits belong to a shared base that every reader is built on, an
 The manifest line that starts each command covers the third row, so even a missing program is loud. Installing an engine can no
 longer fail a job.
 
-`disk-ready` runs before checkout, on a disk that may still be arriving. It is one static file: it reads itself into memory
-first, and then needs no other program. Today it starts `bash`, `findmnt` and `stat` from that same disk.
+### `disk-ready` on a disk that is being swapped
+
+The program lies on the disk it is waiting for. So the manifest's shell asks the one question that needs no program first: is
+`/var/lib/ascii-lazy` there? On nearly every runner it is not, and the step ends. Otherwise:
+
+| The program | What happens |
+|---|---|
+| Is missing, or cannot be started | The shell tries again every half second, within the caller's own time limit |
+| Is half there | It cannot be started, or it dies. Both count as "try again" |
+| Vanishes while running | It holds all of itself in memory before it looks at anything. If it dies all the same, the shell tries again |
+| Runs out of time | It says so and fails the job. So does the shell, at the same moment, if the program never ran |
+
+Only the program's own "ready" ends the wait early, and only the time limit ends it in failure. A slow disk that passes today passes
+here.
 
 ## Tier
 
@@ -242,7 +267,9 @@ Nothing they write, and no name they read. These differ:
 |---|---|
 | `rules-path` | Dropped. It takes a Semgrep file, and nobody sets it. Setting it gives "could not run" and says why |
 | `semgrep-version` | Accepted and ignored, with one log line |
-| Findings | The differences listed [above](#same-findings-as-semgrep) |
+| Findings | The differences listed [above](#same-findings-as-semgrep) and in [RULES.md](RULES.md) |
+| `fail-on-findings: true` | A file that could not be read now fails the job. Semgrep passed it in silence. None of the 84 repositories sets this |
+| Files over 1 MB | Still not read, but counted in the summary and the log. The 84 repositories hold 5 |
 | Message text | Titles stay. Some messages name people and past incidents; a public tool should not, so those say only the rule and the fix |
 | Python, `uv`, PyYAML, Semgrep | No longer appear on the runner. A job that used our copy by accident would notice. None was found |
 
@@ -258,9 +285,20 @@ Nothing they write, and no name they read. These differ:
 
 ## CI for this repository
 
-One job: `blood check`, `blood lint`, `blood test`, both release builds, then the four actions run from the checkout against made-up
-repositories. Target: one minute. That is about today's 59 s median, but it stops needing Semgrep, uv, Python type
-checks, Node and actionlint. Moving `v1` stays a person's step.
+One required job, `check`, at most a minute on a pull request. It always reports. Blood's cache is kept between runs, and there is one
+release build, used by everything after it.
+
+| Proof | Protects | Runs |
+|---|---|---|
+| Check, lint, tests | Every rule, the tier, the report, failures of each service | Every pull request; Blood skips tests whose result cannot have changed |
+| The four actions, from their manifests, on made-up repositories | The contract with callers | Every pull request |
+| Hostile files, long run | Readers and limits | When a reader, a limit or its tests change |
+| Two clean builds compared | That a release can be rebuilt | When the build, the toolchain or packages change |
+| Release check on a second machine | `v1` | Every release |
+| Old against new on the 84 repositories | The same findings | By hand: it needs private code |
+
+The program picks the slow proofs itself, from the changed files. If it cannot tell, it runs them. A skipped proof says which and why.
+`tools/check` runs everything above the last two lines before a push.
 
 ## Moving over, and back
 
@@ -277,14 +315,10 @@ Going back is moving `v1` to the previous commit, which still holds everything i
 | Four `action.yml` files, with one line of shell for each step | GitHub starts actions this way |
 | `actions/checkout`, `actions/upload-artifact` | Only they can use the runner's checkout and artifact services in the ways we need |
 | `git` | Fetching, partial clones and sparse checkouts. `pkg/git` reads local repositories only |
-| `curl`, for calls that carry a token | A choice, not a limit: see [the token](#next-to-the-callers-token) |
+| `curl`, for every call to the network | A choice, not a limit: see [the token](#next-to-the-callers-token) |
 | oxlint and fallow | Other people's software that we take updates for |
 
 ## Not yet known
 
 - The new times on a real runner. The figures here come from a busy server, and the 3 s is a target.
-- 39 of the 44 lint rules. Several need to know which declaration a name refers to, which the trial reader does not work out.
-- The Arm program has been built but not run.
-- Pull request comparison was designed from how Semgrep does it, and not tried.
-- Whether Blood's HTTPS refuses a bad certificate for the right reason. Connections to three such test sites failed, but those
-  sites may offer only an older TLS that Blood does not speak.
+- 39 of the 44 lint rules, and comparing a pull request with its base. Both are built and proved before anything else.
