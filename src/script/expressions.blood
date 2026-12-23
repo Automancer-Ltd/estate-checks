@@ -1,0 +1,435 @@
+namespace script
+
+fn Reader.expression(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let e = r.assignment()?
+    if !r.is(",") { return e }
+    let n = r.wrap(.Sequence, e, .Item)
+    while r.eat(",")? { let x = r.assignment()?; r.adopt(n, x, .Item) }
+    r.close(n)
+}
+
+fn Reader.assignment(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    r.deeper()?
+    let e = r.assignment_here()?
+    r.may.shallower()
+    e
+}
+
+priv fn Reader.assignment_here(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let start = r.t.start
+    if r.t.kind == .Word {
+        let next = r.peek()?
+        if r.token_is(next, "=>") && !next.fresh_line { return r.arrow(start)? }
+        if r.is("async") && !next.fresh_line && (next.kind == .Word || r.token_is(next, "(") || r.token_is(next, "<")) && !r.token_is(next, "function") {
+            if r.try_arrow(start, true)? is .Some(a) { return a }
+        }
+        if r.is("yield") {
+            let n = r.open(.Yield, start)
+            r.step()?
+            if r.eat("*")? { r.nodes[n.at.to_u64()].flags.generator = true }
+            if !(r.t.fresh_line || r.is(")") || r.is("]") || r.is("}") || r.is(",") || r.is(";") || r.is(":") || r.t.kind == .End) { let e = r.assignment()?; r.adopt(n, e, .Value) }
+            return r.close(n)
+        }
+    }
+    if (r.is("(") && r.may_be_arrow()?) || r.is("<") { if r.try_arrow(start, false)? is .Some(a) { return a } }
+    let left = r.conditional()?
+    // `>>=` and `>>>=` arrive one `>` at a time.
+    if r.is(">") {
+        let e = r.t.end
+        while source.at(r.source, e) == '>' && e - r.t.start < 3 { e += 1 }
+        if source.at(r.source, e) == '=' && e - r.t.start > 1 { r.t.end = e + 1 }
+    }
+    let assigns = r.t.kind == .Punct && source.at(r.source, r.t.end - 1) == '=' && !r.is("==") && !r.is("===") && !r.is("!=") && !r.is("!==") && !r.is("<=")
+    if !assigns { return left }
+    let n = r.wrap(.Assign, left, .Left)
+    r.nodes[n.at.to_u64()].mark = r.t.start
+    r.step()?
+    let e = r.assignment()?
+    r.adopt(n, e, .Right)
+    r.close(n)
+}
+
+// Arrow functions look like parentheses until `=>`, so they are tried first and forgotten if they fail.
+
+/// Whether the two tokens after `(` could open a parameter list. This spares most parentheses the attempt.
+priv fn Reader.may_be_arrow(mut r: Reader) -> bool fails { Syntax, source.TooMuch } {
+    let next = r.peek()?
+    if r.token_is(next, ")") || r.token_is(next, "{") || r.token_is(next, "[") || r.token_is(next, "...") || r.token_is(next, "@") { return true }
+    if next.kind != .Word { return false }
+    let after = r.after(next)?
+    r.token_is(after, ",") || r.token_is(after, ":") || r.token_is(after, "=") || r.token_is(after, "?") || r.token_is(after, ")")
+}
+
+priv fn Reader.try_arrow(mut r: Reader, start: u64, waits: bool) -> Option<Id> fails { Syntax, source.TooMuch } {
+    let m = r.mark()
+    let (head, middle) = (r.head, r.middle)
+    let a: Option<Id> = try { if waits { r.step()? }; .Some(r.arrow(start)?) } catch { Syntax { .. } => .None, _ => ? }
+    if a.is_none() { r.back(m); r.head = head; r.middle = middle }
+    a
+}
+
+priv fn Reader.arrow(mut r: Reader, start: u64) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Arrow, start)
+    if r.t.kind == .Word {
+        let p = r.open(.Slot, r.t.start)
+        let a = r.name()?
+        r.adopt(p, a, .Name)
+        let _ = r.close(p)
+        r.adopt(n, p, .Param)
+    } else {
+        r.type_parameters(n)?
+        r.parameters(n)?
+        if r.eat(":")? { let t = r.return_type()?; r.adopt(n, t, .Returns) }
+    }
+    if !r.is("=>") || r.t.fresh_line { fail r.want("=>") }
+    r.step()?
+    let middle = std.mem.replace(mut r.middle, false)
+    if r.is("{") { r.body(n)? } else { let e = r.assignment()?; r.adopt(n, e, .Body) }
+    r.middle = middle
+    // `a ? (b) : c => d`: an arrow between `?` and `:` must leave a colon behind.
+    if middle && !r.is(":") { fail r.want(":") }
+    r.close(n)
+}
+
+priv fn Reader.conditional(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let question = r.binary(0)?
+    if !r.is("?") { return question }
+    let n = r.wrap(.Cond, question, .Test)
+    r.step()?
+    let (head, middle) = (std.mem.replace(mut r.head, false), r.middle)
+    let m = r.mark()
+    r.middle = true
+    let yes: Option<Id> = try { let e = r.assignment()?; if !r.is(":") { fail r.want(":") }; .Some(e) } catch { Syntax { .. } => .None, _ => ? }
+    r.middle = middle
+    let taken = match yes { .Some(e) => e, .None => { r.back(m); r.head = false; r.middle = false; let e = r.assignment()?; r.middle = middle; e } }
+    r.adopt(n, taken, .Yes)
+    r.need(":")?
+    r.head = head
+    let no = r.assignment()?
+    r.adopt(n, no, .No)
+    r.close(n)
+}
+
+/// How tightly the operator here binds and where it ends, or 0 when there is none.
+priv fn Reader.operator(r: Reader) -> (u64, u64) {
+    let t = r.t
+    if t.kind == .Word {
+        if r.is("instanceof") || (r.is("in") && !r.head) || ((r.is("as") || r.is("satisfies")) && !t.fresh_line) { return (7, t.end) }
+        return (0, 0)
+    }
+    if t.kind != .Punct { return (0, 0) }
+    let c = r.source[t.start]
+    if c == '>' {
+        let e = t.end
+        while source.at(r.source, e) == '>' && e - t.start < 3 { e += 1 }
+        let shifts = e - t.start > 1
+        if source.at(r.source, e) == '=' { return if shifts { (0, 0) } else { (7, e + 1) } }
+        return (if shifts { 8 } else { 7 }, e)
+    }
+    let power: u64 = match t.end - t.start {
+        1 => match c { '|' => 3, '^' => 4, '&' => 5, '<' => 7, '+' | '-' => 9, '*' | '/' | '%' => 10, _ => 0 },
+        2 => if r.is("??") || r.is("||") { 1 } else if r.is("&&") { 2 } else if r.is("==") || r.is("!=") { 6 } else if r.is("<=") { 7 } else if r.is("<<") { 8 } else if r.is("**") { 11 } else { 0 },
+        _ => if r.is("===") || r.is("!==") { 6 } else { 0 },
+    }
+    (power, t.end)
+}
+
+priv fn Reader.binary(mut r: Reader, above: u64) -> Id fails { Syntax, source.TooMuch } {
+    let left = r.unary()?
+    loop {
+        let (power, end) = r.operator()
+        if power == 0 || power <= above { return left }
+        if r.is("as") || r.is("satisfies") {
+            left = r.wrap(if r.is("as") { Kind.As } else { Kind.Satisfies }, left, .Value)
+            r.step()?
+            let t = r.read_type()?
+            r.adopt(left, t, .Type)
+            let _ = r.close(left)
+            continue
+        }
+        left = r.wrap(.Binary, left, .Left)
+        r.nodes[left.at.to_u64()].mark = r.t.start
+        r.t.end = end
+        r.step()?
+        let right = r.binary(if power == 11 { 10 } else { power })?
+        r.adopt(left, right, .Right)
+        let _ = r.close(left)
+    }
+    left
+}
+
+priv fn Reader.unary(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let start = r.t.start
+    let prefix = r.is("!") || r.is("~") || r.is("+") || r.is("-") || r.is("void") || r.is("delete") || r.is("typeof")
+    let update = r.is("++") || r.is("--")
+    if prefix || update || r.is("await") {
+        r.deeper()?
+        let n = r.open(if prefix { Kind.Unary } else if update { Kind.Update } else { Kind.Await }, start)
+        r.nodes[n.at.to_u64()].mark = start
+        r.step()?
+        let e = r.unary()?
+        r.adopt(n, e, .Value)
+        r.may.shallower()
+        return r.close(n)
+    }
+    if r.is("<") && !r.jsx {
+        let n = r.open(.Assertion, start)
+        r.step()?
+        let t = r.read_type()?
+        r.adopt(n, t, .Type)
+        r.need(">")?
+        let e = r.unary()?
+        r.adopt(n, e, .Value)
+        return r.close(n)
+    }
+    let e = r.postfix()?
+    if !(r.is("++") || r.is("--")) || r.t.fresh_line { return e }
+    let n = r.wrap(.Update, e, .Value)
+    r.step()?
+    r.close(n)
+}
+
+/// `(a, ...b)`, as children of the call `n`.
+priv fn Reader.arguments(mut r: Reader, n: Id) fails { Syntax, source.TooMuch } {
+    r.need("(")?
+    let (head, middle) = (std.mem.replace(mut r.head, false), std.mem.replace(mut r.middle, false))
+    while !r.is(")") { let a = r.item()?; r.adopt(n, a, .Param); if !r.eat(",")? { break } }
+    r.head = head
+    r.middle = middle
+    r.need(")")?
+}
+
+/// An argument or a list item, which may be spread.
+fn Reader.item(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    if !r.is("...") { return r.assignment()? }
+    let n = r.open(.Spread, r.t.start)
+    r.step()?
+    let e = r.assignment()?
+    r.adopt(n, e, .Value)
+    r.close(n)
+}
+
+fn Reader.postfix(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let start = r.t.start
+    if !r.is("new") { let p = r.primary()?; return r.tail(p, true)? }
+    let n = r.open(.New, start)
+    r.step()?
+    if r.is(".") { r.step()?; r.step()?; r.nodes[n.at.to_u64()].kind = .Meta; let _ = r.close(n); return r.tail(n, true)? }
+    r.deeper()?
+    let callee = if r.is("new") { r.postfix()? } else { let p = r.primary()?; r.tail(p, false)? }
+    r.may.shallower()
+    r.adopt(n, callee, .Callee)
+    if r.is("<") { if r.try_type_args()? is .Some(g) { r.adopt(n, g, .TypeArgs) } }
+    if r.is("(") { r.arguments(n)? }
+    let _ = r.close(n)
+    r.tail(n, true)?
+}
+
+/// Type arguments, or `.None` when `<` turns out to compare.
+priv fn Reader.try_type_args(mut r: Reader) -> Option<Id> fails { Syntax, source.TooMuch } {
+    let m = r.mark()
+    let g: Option<Id> = try { .Some(r.type_args()?) } catch { Syntax { .. } => .None, _ => ? }
+    if g.is_none() { r.back(m) }
+    g
+}
+
+/// Everything that can follow a value: `.a`, `[b]`, `(c)`, `!`, `<T>` and templates.
+priv fn Reader.tail(mut r: Reader, from: Id, calls: bool) -> Id fails { Syntax, source.TooMuch } {
+    let e = from
+    loop {
+        if r.t.kind == .Tick { e = r.wrap(.Tagged, e, .Callee); let t = r.template(false)?; r.adopt(e, t, .Value); let _ = r.close(e); continue }
+        if r.t.kind != .Punct { return e }
+        let optional = r.is("?.")
+        if optional && !calls { return e }
+        if r.is(".") || optional {
+            r.step()?
+            if !optional || !(r.is("(") || r.is("[") || r.is("<")) {
+                e = r.wrap(.Dot, e, .Value)
+                r.nodes[e.at.to_u64()].flags.optional = optional
+                let k = r.name()?
+                r.adopt(e, k, .Key)
+                let _ = r.close(e)
+                continue
+            }
+        }
+        if r.is("[") {
+            e = r.wrap(.Index, e, .Value)
+            r.nodes[e.at.to_u64()].flags.optional = optional
+            r.step()?
+            let head = std.mem.replace(mut r.head, false)
+            let i = r.expression()?
+            r.adopt(e, i, .Key)
+            r.head = head
+            r.need("]")?
+            let _ = r.close(e)
+            continue
+        }
+        if r.is("(") && calls {
+            e = r.wrap(.Call, e, .Callee)
+            r.nodes[e.at.to_u64()].flags.optional = optional
+            r.arguments(e)?
+            let _ = r.close(e)
+            continue
+        }
+        if r.is("!") && !r.t.fresh_line { e = r.wrap(.NonNull, e, .Value); r.step()?; let _ = r.close(e); continue }
+        if !(r.is("<") || r.is("<<")) || !calls { return e }
+        // `f<T>(x)`, or `f<T>` on its own: only when the brackets close and nothing after them would compare.
+        let m = r.mark()
+        let .Some(g) = r.try_type_args()? else { return e }
+        if r.is("(") {
+            e = r.wrap(.Call, e, .Callee)
+            r.nodes[e.at.to_u64()].flags.optional = optional
+            r.adopt(e, g, .TypeArgs)
+            r.arguments(e)?
+            let _ = r.close(e)
+        } else if r.t.kind == .Tick || r.ends_value() { e = r.wrap(.Instantiate, e, .Value); r.adopt(e, g, .TypeArgs); let _ = r.close(e) } else { r.back(m); return e }
+    }
+    e
+}
+priv fn Reader.ends_value(r: Reader) -> bool {
+    r.t.kind == .End || r.t.fresh_line || r.is(")") || r.is("]") || r.is(":") || r.is(";") || r.is(",") || r.is(".") || r.is("?.") || r.is("}") || r.is("==") || r.is("===") || r.is("&&") || r.is("||") || r.is("??")
+}
+
+fn Reader.primary(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let start = r.t.start
+    match r.t.kind {
+        .End => fail r.want("an expression"),
+        .Number => r.leaf(.Number)?,
+        .Text => r.leaf(.Text)?,
+        .Tick => r.template(false)?,
+        .Private => r.name()?,
+        .Word => {
+            if r.is("function") { return r.function()? }
+            if r.is("class") { return r.class()? }
+            if r.is("async") { let next = r.peek()?; if r.token_is(next, "function") && !next.fresh_line { return r.function()? } }
+            if r.is("import") { return r.import_value()? }
+            let kind = if r.is("this") { Kind.This } else if r.is("super") { Kind.Super } else if r.is("true") || r.is("false") || r.is("null") { Kind.Constant } else { Kind.Name }
+            r.leaf(kind)?
+        },
+        .Punct => {
+            if r.is("{") { return r.object()? }
+            if r.is("/") || r.is("/=") { return r.regex()? }
+            if r.is("<") && r.jsx { return r.element()? }
+            if r.is("@") {
+                let decorators: Vec<Id> = []
+                while r.is("@") { decorators.push(r.decorator()?) }
+                let c = r.class()?
+                for d in decorators { r.adopt(c, d, .Decorator) }
+                return c
+            }
+            if r.is("[") { return r.array()? }
+            if !r.eat("(")? { fail r.want("an expression") }
+            let (head, middle) = (std.mem.replace(mut r.head, false), std.mem.replace(mut r.middle, false))
+            let e = r.expression()?
+            r.head = head
+            r.middle = middle
+            r.need(")")?
+            r.unwrapped(e, start)
+        },
+    }
+}
+
+priv fn Reader.array(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Array, r.t.start)
+    r.step()?
+    let (head, middle) = (std.mem.replace(mut r.head, false), std.mem.replace(mut r.middle, false))
+    while !r.is("]") { if r.eat(",")? { continue }; let e = r.item()?; r.adopt(n, e, .Item); if !r.is("]") { r.need(",")? } }
+    r.head = head
+    r.middle = middle
+    r.step()?
+    r.close(n)
+}
+
+/// `import("a")` or `import.meta`.
+priv fn Reader.import_value(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.ImportCall, r.t.start)
+    r.step()?
+    if r.eat(".")? {
+        r.nodes[n.at.to_u64()].kind = .Meta
+        let phase = !r.is("meta")
+        r.step()?
+        if !phase { return r.close(n) }
+        r.nodes[n.at.to_u64()].kind = .ImportCall
+    }
+    r.arguments(n)?
+    r.close(n)
+}
+
+fn Reader.object(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Object, r.t.start)
+    r.need("{")?
+    let (head, middle) = (std.mem.replace(mut r.head, false), std.mem.replace(mut r.middle, false))
+    while !r.is("}") {
+        let p = if r.is("...") { r.item()? } else { r.property()? }
+        r.adopt(n, p, .Item)
+        if !r.eat(",")? { break }
+    }
+    r.head = head
+    r.middle = middle
+    r.need("}")?
+    r.close(n)
+}
+
+priv fn Reader.property(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Property, r.t.start)
+    while (r.is("async") || r.is("get") || r.is("set")) && r.qualifies()? { r.step()? }
+    let generator = r.eat("*")?
+    r.key(n)?
+    if r.is("(") || r.is("<") {
+        // A method is a property whose value is a function.
+        let f = r.open(.Function, r.t.start)
+        r.nodes[f.at.to_u64()].flags.generator = generator
+        r.signature(f)?
+        r.body(f)?
+        let _ = r.close(f)
+        r.adopt(n, f, .Value)
+    } else if r.eat(":")? { let e = r.assignment()?; r.adopt(n, e, .Value) } else {
+        r.nodes[n.at.to_u64()].flags.shorthand = true
+        if r.eat("=")? { let e = r.assignment()?; r.adopt(n, e, .Value) }
+    }
+    r.close(n)
+}
+
+priv fn Reader.regex(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Regex, r.t.start)
+    let i = r.t.start + 1
+    let class = false
+    loop {
+        let c = source.at(r.source, i)
+        if i >= r.source.len() || c == '\n' { fail r.want("the end of a regular expression") }
+        if c == '\\' { i += 2; continue }
+        if c == '[' { class = true }
+        if c == ']' { class = false }
+        i += 1
+        if c == '/' && !class { break }
+    }
+    while is_word(source.at(r.source, i)) { i += 1 }
+    r.t.end = i
+    r.step()?
+    r.close(n)
+}
+
+/// A template, whose holes hold expressions, or types when it is itself a type.
+fn Reader.template(mut r: Reader, types: bool) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Template, r.t.start)
+    let i = r.t.end
+    loop {
+        let c = source.at(r.source, i)
+        if i >= r.source.len() { fail r.want("a closing backtick") }
+        if c == '`' { break }
+        if c == '\\' { i += 2 } else if c == '$' && source.at(r.source, i + 1) == '{' {
+            r.t.end = i + 2
+            r.step()?
+            let (head, middle) = (std.mem.replace(mut r.head, false), std.mem.replace(mut r.middle, false))
+            let e = if types { r.read_type()? } else { r.expression()? }
+            r.head = head
+            r.middle = middle
+            r.adopt(n, e, .Item)
+            if !r.is("}") { fail r.want("}") }
+            i = r.t.end
+        } else { i += 1 }
+    }
+    r.t.end = i + 1
+    r.step()?
+    r.close(n)
+}

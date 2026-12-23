@@ -1,0 +1,208 @@
+// What a written type means, as far as one file can say: aliases followed, their parameters filled in.
+namespace lint
+
+/// What stands for each type parameter of the aliases being followed, newest last.
+@derive(Copy)
+struct Filled { parameter: script.Id, type_: script.Id }
+
+/// How many aliases may be followed from one type. A real chain has three or four.
+const MAX_ALIASES: u64 = 64
+
+/// The type inside `readonly`.
+fn plain_type(t: script.Tree, id: script.Id) -> script.Id {
+    let n = id
+    while t.kind(n) == .TypeOperator && t.op(n, "readonly") { n = t.child(n, .Type) }
+    n
+}
+
+/// Whether a type is one plain name: `unknown`, `Owner`, `Record<..>`, but not `A.B`.
+fn is_type_name(t: script.Tree, id: script.Id, name: str) -> bool { t.kind(id) == .TypeRef && !t.child(id, .Key).is_some() && t.is(t.child(id, .Name), name) }
+fn is_keyword(t: script.Tree, id: script.Id, name: str) -> bool { is_type_name(t, id, name) && !t.child(id, .TypeArgs).is_some() }
+fn type_arguments(t: script.Tree, id: script.Id) -> Vec<script.Id> { let g = t.child(id, .TypeArgs); if g.is_some() { t.children(g, .Item) } else { [] } }
+/// Whether `{ .. }` is a type of its own, and not the body of an interface.
+fn is_object_type(t: script.Tree, id: script.Id) -> bool { t.kind(id) == .TypeObject && t.node(id).role != .Body }
+
+/// What a type's name is declared as here: the definitions that make types, in the nearest scope that has any.
+fn Linter.type_definitions(l: Linter, reference: script.Id) -> Vec<script.Definition> {
+    let .Some(v) = l.n.variable(l.t.child(reference, .Name)) else { return [] }
+    [d for d in l.n.variables[v].definitions if d.means != .Variable && d.means != .Parameter && d.means != .Function && d.means != .Caught && d.means != .Namespace]
+}
+/// The alias a type's name stands for, when it is the only thing it can stand for.
+fn Linter.alias_of(l: Linter, reference: script.Id) -> script.Id {
+    if l.t.child(reference, .Key).is_some() { return script.NONE }
+    let found = l.type_definitions(reference)
+    if found.len() == 1 && l.t.kind(found[0].node) == .Alias { found[0].node } else { script.NONE }
+}
+/// Whether a type is TypeScript's own `name`, and not something here with the same name.
+fn Linter.is_built_in(l: Linter, id: script.Id, name: str) -> bool { is_type_name(l.t, id, name) && l.type_definitions(id).is_empty() }
+fn Linter.is_wrapper(l: Linter, id: script.Id) -> bool { l.is_built_in(id, "Readonly") || l.is_built_in(id, "Partial") || l.is_built_in(id, "Required") || l.is_built_in(id, "NonNullable") }
+
+/// What fills the parameter this type names, or `NONE`.
+fn filling(t: script.Tree, filled: Vec<Filled>, id: script.Id) -> script.Id {
+    if t.kind(id) != .TypeRef || t.child(id, .Key).is_some() { return script.NONE }
+    let name = t.bytes(t.child(id, .Name))
+    let i = filled.len()
+    while i > 0 { i -= 1; if t.bytes(filled[i].parameter).eq(name) { return filled[i].type_ } }
+    script.NONE
+}
+/// Whether a parameter is filled with itself, which says nothing about it.
+fn fills_itself(t: script.Tree, id: script.Id, with: script.Id) -> bool {
+    let w = plain_type(t, with)
+    t.kind(w) == .TypeRef && type_arguments(t, w).is_empty() && t.bytes(t.child(w, .Name)).eq(t.bytes(t.child(id, .Name)))
+}
+
+/// The alias's parameters filled from a use of it, or `.None` when one has nothing to fill it.
+fn Linter.fill(l: Linter, alias: script.Id, use_: script.Id, filled: Vec<Filled>) -> Option<Vec<Filled>> {
+    let out = filled.clone()
+    let parameters = l.t.child(alias, .TypeParams)
+    if !parameters.is_some() { return .Some(out) }
+    let given = type_arguments(l.t, use_)
+    let i: u64 = 0
+    for p in l.t.children(parameters, .Item) {
+        let a = if i < given.len() { given[i] } else { l.t.child(p, .Value) }
+        if !a.is_some() { return .None }
+        // An argument that is itself a parameter outside means what fills that one.
+        for _ in 0..MAX_ALIASES { let f = filling(l.t, out, plain_type(l.t, a)); if !f.is_some() || f == a { break }; a = f }
+        out.push(Filled { parameter: l.t.child(p, .Name), type_: a })
+        i += 1
+    }
+    .Some(out)
+}
+
+/// Whether a type is, or can be, the one a question is about. `through` follows `Promise<T>` too.
+@derive(Copy, Eq)
+enum Sought { Unknown, UnknownOrPromised, Object }
+
+fn Linter.comes_to(mut l: Linter, id: script.Id, sought: Sought, filled: Vec<Filled>, followed: Vec<script.Id>) -> bool fails { source.TooMuch } {
+    l.step()?
+    match l.t.kind(id) {
+        .Union => { for m in l.t.children(id, .Item) { if l.comes_to(m, sought, filled, followed)? { return true } }; false },
+        .TypeRef => {
+            let given = type_arguments(l.t, id)
+            let f = if given.is_empty() { filling(l.t, filled, id) } else { script.NONE }
+            if f.is_some() && f != id && filled.len() > 0 { return l.comes_to(f, sought, [Filled { parameter: x.parameter, type_: x.type_ } for x in filled if x.type_ != f], followed)? }
+            let alias = l.alias_of(id)
+            if alias.is_some() && !followed.contains(alias) && followed.len() < MAX_ALIASES {
+                if l.fill(alias, id, filled) is .Some(next) { return l.comes_to(l.t.child(alias, .Type), sought, next, plus(followed, alias))? }
+            }
+            if is_keyword(l.t, id, if sought == .Object { "object" } else { "unknown" }) { return true }
+            sought == .UnknownOrPromised && (is_type_name(l.t, id, "Promise") || is_type_name(l.t, id, "PromiseLike")) && given.len() > 0 && l.comes_to(given[0], sought, filled, followed)?
+        },
+        _ => false,
+    }
+}
+
+// Dictionaries: `{ [key: string]: T }` and `Record<string, T>`
+
+/// Why a value type tells a reader nothing.
+@derive(Copy, Eq)
+enum Loose { Unknown, Any, Object, Empty, Union }
+fn Loose.name(x: Loose) -> str { match x { .Unknown => "unknown", .Any => "any", .Object => "object", .Empty => "empty-object", .Union => "union" } }
+
+/// Whether every member is `name?: never`, so that the type holds nothing.
+fn holds_nothing(t: script.Tree, body: script.Id) -> bool {
+    for m in t.children(body, .Item) {
+        let a = t.child(m, .Type)
+        if t.kind(m) != .PropertySignature || !t.node(m).flags.optional || !a.is_some() || !is_keyword(t, plain_type(t, a), "never") { return false }
+    }
+    true
+}
+
+fn Linter.looseness(mut l: Linter, id: script.Id, filled: Vec<Filled>, followed: Vec<script.Id>) -> Option<Loose> fails { source.TooMuch } {
+    l.step()?
+    let n = plain_type(l.t, id)
+    if is_keyword(l.t, n, "unknown") { return .Some(.Unknown) }
+    if is_keyword(l.t, n, "any") { return .Some(.Any) }
+    if is_keyword(l.t, n, "object") { return .Some(.Object) }
+    if is_object_type(l.t, n) { return if holds_nothing(l.t, n) { .Some(.Empty) } else { .None } }
+    if l.t.kind(n) == .Union { for m in l.t.children(n, .Item) { if l.looseness(m, filled, followed)? is .Some(_) { return .Some(.Union) } }; return .None }
+    if l.t.kind(n) == .Intersection {
+        let first: Option<Loose> = .None
+        let all = true
+        for m in l.t.children(n, .Item) { match l.looseness(m, filled, followed)? { .Some(.Any) => return .Some(.Any), .Some(x) => if first.is_none() { first = .Some(x) }, .None => all = false } }
+        return if all { first } else { .None }
+    }
+    if l.t.kind(n) != .TypeRef || l.t.child(n, .Key).is_some() { return .None }
+    if l.is_wrapper(n) { let g = type_arguments(l.t, n); return if g.len() > 0 { l.looseness(g[0], filled, followed)? } else { .None } }
+    let f = filling(l.t, filled, n)
+    if f.is_some() { return if fills_itself(l.t, n, f) { .None } else { l.looseness(f, filled, followed)? } }
+    let interfaces = [d.node for d in l.type_definitions(n) if l.t.kind(d.node) == .Interface]
+    if interfaces.len() > 0 {
+        let empty = interfaces.len() == 1 && !l.t.child(interfaces[0], .Super).is_some() && holds_nothing(l.t, l.t.child(interfaces[0], .Body))
+        return if empty { .Some(.Empty) } else { .None }
+    }
+    let alias = l.alias_of(n)
+    if !alias.is_some() || followed.contains(alias) || followed.len() >= MAX_ALIASES { return .None }
+    let .Some(next) = l.fill(alias, n, filled) else { return .None }
+    l.looseness(l.t.child(alias, .Type), next, plus(followed, alias))?
+}
+
+/// What a dictionary's values come to, when they tell a reader nothing.
+fn Linter.loose_values(mut l: Linter, id: script.Id, filled: Vec<Filled>, followed: Vec<script.Id>) -> Option<Loose> fails { source.TooMuch } {
+    l.step()?
+    let n = plain_type(l.t, id)
+    if is_object_type(l.t, n) {
+        for m in l.t.children(n, .Item) { if l.t.kind(m) == .IndexSignature && l.t.child(m, .Type).is_some() { if l.looseness(l.t.child(m, .Type), filled, [])? is .Some(x) { return .Some(x) } } }
+        return .None
+    }
+    if l.t.kind(n) == .Mapped { let v = l.t.child(n, .Type); return if v.is_some() { l.looseness(v, filled, [])? } else { .None } }
+    if l.t.kind(n) != .TypeRef || l.t.child(n, .Key).is_some() { return .None }
+    let given = type_arguments(l.t, n)
+    let f = filling(l.t, filled, n)
+    if f.is_some() { return if fills_itself(l.t, n, f) { .None } else { l.loose_values(f, filled, followed)? } }
+    if l.is_wrapper(n) || l.is_built_in(n, "Pick") || l.is_built_in(n, "Omit") { return if given.len() > 0 { l.loose_values(given[0], filled, followed)? } else { .None } }
+    if l.is_built_in(n, "Record") { return if given.len() > 1 { l.looseness(given[1], filled, [])? } else { .None } }
+    let alias = l.alias_of(n)
+    if !alias.is_some() || followed.contains(alias) || followed.len() >= MAX_ALIASES { return .None }
+    let .Some(next) = l.fill(alias, n, filled) else { return .None }
+    l.loose_values(l.t.child(alias, .Type), next, plus(followed, alias))?
+}
+
+// Broad targets: types that forget what is put in them
+
+@derive(Copy, Eq)
+enum Broad { Unknown, Object, Dictionary, Anonymous, Generic }
+fn Broad.name(b: Broad) -> str { match b { .Unknown => "unknown", .Object => "object", .Dictionary => "open dictionary", .Anonymous => "anonymous object", .Generic => "generic container" } }
+
+fn Linter.is_broad_key(mut l: Linter, id: script.Id, filled: Vec<Filled>, followed: Vec<script.Id>) -> bool fails { source.TooMuch } {
+    l.step()?
+    let n = plain_type(l.t, id)
+    if is_keyword(l.t, n, "string") || is_keyword(l.t, n, "number") || is_keyword(l.t, n, "symbol") { return true }
+    if l.t.kind(n) == .Union { for m in l.t.children(n, .Item) { if l.is_broad_key(m, filled, followed)? { return true } }; return false }
+    if l.t.kind(n) != .TypeRef || l.t.child(n, .Key).is_some() { return false }
+    let f = filling(l.t, filled, n)
+    if f.is_some() && !fills_itself(l.t, n, f) { return l.is_broad_key(f, filled, followed)? }
+    if l.is_built_in(n, "PropertyKey") { return true }
+    let alias = l.alias_of(n)
+    if !alias.is_some() || l.t.child(alias, .TypeParams).is_some() || followed.contains(alias) || followed.len() >= MAX_ALIASES { return false }
+    l.is_broad_key(l.t.child(alias, .Type), filled, plus(followed, alias))?
+}
+fn Linter.is_broad_record(mut l: Linter, id: script.Id, filled: Vec<Filled>) -> bool fails { source.TooMuch } { let g = type_arguments(l.t, id); g.is_empty() || l.is_broad_key(g[0], filled, [])? }
+
+/// How a written type forgets what is put in it, or `.None` when it does not. `inside` is true within an alias, where a named set of
+/// members is a contract and not an anonymous object.
+fn Linter.breadth(mut l: Linter, id: script.Id, filled: Vec<Filled>, followed: Vec<script.Id>) -> Option<Broad> fails { source.TooMuch } {
+    l.step()?
+    let inside = followed.len() > 0
+    let n = plain_type(l.t, id)
+    if is_keyword(l.t, n, "unknown") { return .Some(.Unknown) }
+    if is_keyword(l.t, n, "object") { return .Some(.Object) }
+    if is_object_type(l.t, n) {
+        for m in l.t.children(n, .Item) { if l.t.kind(m) == .IndexSignature { return .Some(.Dictionary) } }
+        return if !inside && l.t.node(n).first.is_some() { .Some(.Anonymous) } else { .None }
+    }
+    if l.t.kind(n) == .Mapped { return if !inside || l.is_broad_key(l.t.child(n, .Constraint), filled, [])? { .Some(.Dictionary) } else { .None } }
+    if l.t.kind(n) != .TypeRef || l.t.child(n, .Key).is_some() { return .None }
+    let f = filling(l.t, filled, n)
+    if f.is_some() { return if fills_itself(l.t, n, f) { .None } else { l.breadth(f, filled, followed)? } }
+    if l.is_wrapper(n) { let g = type_arguments(l.t, n); return if g.len() > 0 { l.breadth(g[0], filled, followed)? } else { .None } }
+    if l.is_built_in(n, "Record") { return if l.is_broad_record(n, filled)? { .Some(.Dictionary) } else { .None } }
+    let alias = l.alias_of(n)
+    if !alias.is_some() || followed.contains(alias) || followed.len() >= MAX_ALIASES { return .None }
+    let .Some(next) = l.fill(alias, n, filled) else { return .None }
+    let found = l.breadth(l.t.child(alias, .Type), next, plus(followed, alias))?
+    if inside || !l.t.child(alias, .TypeParams).is_some() { return found }
+    // A generic alias over a dictionary is a container someone named.
+    if found is .Some(.Dictionary) { .Some(.Generic) } else { .None }
+}
+fn plus(list: Vec<script.Id>, one: script.Id) -> Vec<script.Id> { let out = list.clone(); out.push(one); out }

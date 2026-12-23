@@ -1,0 +1,253 @@
+// Rules about ordinary expressions: assertions, `typeof`, ternaries, arrays and names.
+namespace lint
+
+fn ternary_depth(t: script.Tree, id: script.Id) -> u64 {
+    let n = bare(t, id)
+    if t.kind(n) != .Cond { return 0 }
+    let most: u64 = 0
+    for part in [t.child(n, .Test), t.child(n, .Yes), t.child(n, .No)] { most = std.num.max(most, ternary_depth(t, part)) }
+    most + 1
+}
+
+fn Linter.deep_ternary(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    let up = l.t.parent(id)
+    loop { match l.t.kind(up) { .As | .Satisfies | .Assertion | .NonNull => up = l.t.parent(up), _ => break } }
+    if l.t.kind(up) == .Cond { return }
+    let depth = ternary_depth(l.t, id)
+    if depth > 2 { l.report("anti-slop/max-ternary-depth", id, "This ternary has depth $depth, above the configured maximum of 2. Nested selections obscure the decision branches. Fix: use a lookup table, `switch`, or named decision function.") }
+}
+
+/// What a chained ternary's test compares with a literal: the source of the other side.
+fn compared_with_literal(t: script.Tree, id: script.Id) -> Option<str> {
+    if !is_equality(t, id) { return .None }
+    let (a, b) = (t.child(id, .Left), t.child(id, .Right))
+    if plain_literal(t, a) { .Some(t.text(b)) } else if plain_literal(t, b) { .Some(t.text(a)) } else { .None }
+}
+fn plain_literal(t: script.Tree, id: script.Id) -> bool { is_literal(t.kind(id)) || (t.kind(id) == .Template && !t.node(id).first.is_some()) }
+
+fn Linter.literal_ternary(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    if l.t.kind(l.t.parent(id)) == .Cond { return }
+    let .Some(subject) = compared_with_literal(l.t, l.t.child(id, .Test)) else { return }
+    let checks: u64 = 1
+    let next = l.t.child(id, .No)
+    while l.t.kind(next) == .Cond {
+        l.step()?
+        if (compared_with_literal(l.t, l.t.child(next, .Test)) ?? "") != subject { return }
+        checks += 1
+        next = l.t.child(next, .No)
+    }
+    if checks > 1 { l.report("anti-slop-effect/prefer-effect-match", id, "This chained ternary compares a value against literals. Nested ternaries hide the case they forgot. Fix: use `Match.value(value).pipe(Match.when(...), Match.exhaustive)` from Effect.") }
+}
+
+fn Linter.runtime_typeof(mut l: Linter, id: script.Id) {
+    if !l.t.op(id, "typeof") { return }
+    let p = l.t.parent(id)
+    if is_equality(l.t, p) {
+        // `typeof x === "undefined"` only asks whether a name exists.
+        let other = l.t.child(p, if l.t.node(id).role == .Left { script.Role.Right } else { script.Role.Left })
+        if l.t.says(other, "undefined") { return }
+    }
+    l.report("anti-slop/no-runtime-typeof", id, "A `typeof` check narrows a representation without establishing its contract. The value's real shape stays unchecked past the branch. Fix: parse input at its I/O boundary with an Effect `Schema`, then branch on the domain value.")
+}
+
+// Assertions: `x as T` and `<T>x`
+
+fn is_assertion(t: script.Tree, id: script.Id) -> bool { t.kind(id) == .As || t.kind(id) == .Assertion }
+fn is_const_assertion(t: script.Tree, id: script.Id) -> bool { let a = t.child(id, .Type); t.kind(a) == .TypeRef && t.is(a, "const") }
+
+fn Linter.assertion_chain(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    if is_assertion(l.t, l.t.parent(id)) && l.t.node(id).role == .Value { return }
+    let links: u64 = 0
+    let loose = false
+    let n = id
+    while is_assertion(l.t, n) {
+        l.step()?
+        links += 1
+        if !is_const_assertion(l.t, n) { loose = true }
+        n = l.t.child(n, .Value)
+    }
+    if links > 1 && loose { l.report("anti-slop/no-chained-type-assertions", id, "This assertion chain discards type evidence. The compiler stops checking the value the chain claims to know. Fix: keep the original precise type, or parse untrusted input at its boundary with `Schema.decodeUnknownSync(Owner)` before narrowing it.") }
+}
+
+fn Linter.unexplained_assertion(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    if is_const_assertion(l.t, id) { return }
+    let limit = l.t.start(id)
+    let n = id
+    while n.is_some() {
+        l.step()?
+        if explained_before(l.t, l.t.start(n), limit) { return }
+        match l.t.kind(n) {
+            .Expression | .Field | .Return | .Throw | .Var => {
+                let p = l.t.parent(n)
+                if l.t.kind(p) == .Export && explained_before(l.t, l.t.start(p), limit) { return }
+                break
+            },
+            _ => n = l.t.parent(n),
+        }
+    }
+    l.report("anti-slop/require-safety-comment-for-type-assertion", id, "This type assertion has no `SAFETY:` justification. An unexplained assertion trusts a type nobody checked. Fix: state the checked invariant on the line before the assertion or its statement, as `// SAFETY: <invariant>`.")
+}
+
+/// Whether a `SAFETY: reason` comment ends directly before `place`, with nothing but comments between.
+fn explained_before(t: script.Tree, place: u64, limit: u64) -> bool {
+    let (low, high) = (0u64, t.comments.len())
+    while low < high { let m = (low + high) / 2; if t.comments[m].end <= place { low = m + 1 } else { high = m } }
+    let edge = place
+    while low > 0 {
+        let c = t.comments[low - 1]
+        for i in c.end..edge { if !source.is_space(t.source[i]) { return false } }
+        if c.end <= limit && gives_safety(t.source, c) { return true }
+        edge = c.start
+        low -= 1
+    }
+    false
+}
+fn gives_safety(s: [u8], c: script.Span) -> bool {
+    let end = if s[c.start + 1] == '*' { std.num.max(c.end - 2, c.start + 2) } else { c.end }
+    for i in c.start + 2..end {
+        if i + 6 > end || !source.same(s, i, i + 6, "SAFETY") || (i > c.start + 2 && script.is_word(s[i - 1]) && s[i - 1] != '$') { continue }
+        let j = i + 6
+        while j < end && source.is_space(s[j]) { j += 1 }
+        if j >= end || s[j] != ':' { continue }
+        for k in j + 1..end { if !source.is_space(s[k]) { return true } }
+    }
+    false
+}
+
+// Arrays
+
+fn Linter.conditional_spread(mut l: Linter, id: script.Id) {
+    if l.t.kind(l.t.parent(id)) != .Object { return }
+    let c = l.t.child(id, .Value)
+    if l.t.kind(c) != .Cond { return }
+    for branch in [l.t.child(c, .Yes), l.t.child(c, .No)] {
+        if l.t.kind(branch) == .Object && !l.t.node(branch).first.is_some() {
+            l.report("anti-slop/no-conditional-empty-object-spread", id, "This conditional spread hides property omission behind an empty object. A reader cannot tell when the property exists. Fix: branch on the whole object, for example `value === undefined ? base : { ...base, key: value }`, or add the property in a separate statement.")
+            return
+        }
+    }
+}
+
+/// `object` and `name` of a call to `object.name(...)`.
+fn method_call(t: script.Tree, call: script.Id) -> Option<(script.Id, str)> {
+    if t.kind(call) != .Call { return .None }
+    let callee = bare(t, t.child(call, .Callee))
+    if member(t, callee) is .Some(name) { .Some((t.child(callee, .Value), name)) } else { .None }
+}
+
+fn is_array_type(t: script.Tree, id: script.Id) -> bool {
+    let n = id
+    loop {
+        match t.kind(n) {
+            .ArrayType | .Tuple => return true,
+            .TypeOperator => { if !t.op(n, "readonly") { return false }; n = t.child(n, .Type) },
+            .TypeRef => { let a = t.child(n, .Name); return !t.child(n, .Key).is_some() && (t.is(a, "Array") || t.is(a, "ReadonlyArray")) },
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// Whether a value is certainly an array, from what this file says about it.
+fn Linter.is_array(mut l: Linter, id: script.Id) -> bool fails { source.TooMuch } {
+    let n = id
+    let seen: Vec<u64> = []
+    loop {
+        l.step()?
+        n = bare(l.t, n)
+        if l.t.kind(n) == .Array { return true }
+        if method_call(l.t, n) is .Some((object, name)) {
+            if !one_of(name, ["map", "filter", "flatMap", "slice", "concat", "toSorted", "toReversed", "toSpliced"]) { return false }
+            n = object
+            continue
+        }
+        let .Some(v) = l.n.variable(n) else { return false }
+        if l.t.kind(n) != .Name || seen.contains(v) || l.n.variables[v].writes > 0 { return false }
+        seen.push(v)
+        for d in l.n.variables[v].definitions { let a = l.annotation(d.name); if a.is_some() { return is_array_type(l.t, a) } }
+        n = l.constant(n)
+        if !n.is_some() { return false }
+    }
+    false
+}
+
+fn Linter.array_pairs(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    let .Some((object, second)) = method_call(l.t, id) else { return }
+    if second != "map" && second != "filter" { return }
+    let .Some((source, first)) = method_call(l.t, bare(l.t, object)) else { return }
+    if first != (if second == "map" { "filter" } else { "map" }) || !l.is_array(source)? { return }
+    l.report("anti-slop/no-array-filter-map", id, "Consecutive array `$first` and `$second` passes build an intermediate array. The extra pass allocates a copy and walks the data twice. Fix: use `.values().$first(...).$second(...).toArray()` where iterator helpers exist, or one `flatMap`, and keep callback order, indexes, and filtering semantics.")
+}
+
+/// The function whose first parameter gathers the result of the `reduce` around `id`: its name, and the first value.
+fn Linter.reducer_around(l: Linter, id: script.Id) -> Option<(script.Id, script.Id)> {
+    let f = function_around(l.t, id)
+    if !f.is_some() || !is_function_value(l.t, f) { return .None }
+    let (inner, up) = (f, l.t.parent(f))
+    loop { match l.t.kind(up) { .As | .Satisfies | .Assertion | .NonNull => { inner = up; up = l.t.parent(up) }, _ => break } }
+    let .Some((_, name)) = method_call(l.t, up) else { return .None }
+    let given = l.t.children(up, .Param)
+    if (name != "reduce" && name != "reduceRight") || given.len() > 2 || given.len() == 0 || given[0] != inner { return .None }
+    let gathers = l.t.child(l.t.child(f, .Param), .Name)
+    if l.t.kind(gathers) != .Name { return .None }
+    .Some((gathers, if given.len() > 1 { given[1] } else { script.NONE }))
+}
+
+/// Whether a value is the variable declared at `name`, perhaps through constants.
+fn Linter.stands_for(mut l: Linter, id: script.Id, name: script.Id) -> bool fails { source.TooMuch } {
+    let n = id
+    let seen: Vec<u64> = []
+    loop {
+        l.step()?
+        n = bare(l.t, n)
+        let .Some(v) = l.n.variable(n) else { return false }
+        if l.n.variables[v].definitions.any({ d => d.name == name }) { return true }
+        if seen.contains(v) { return false }
+        seen.push(v)
+        n = l.constant(n)
+        if !n.is_some() { return false }
+    }
+    false
+}
+fn Linter.is_global(l: Linter, id: script.Id, name: str) -> bool { let n = bare(l.t, id); l.t.kind(n) == .Name && l.t.is(n, name) && l.n.variable(n).is_none() }
+
+fn Linter.reducer_copies(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    let .Some((object, name)) = method_call(l.t, id) else { return }
+    if !one_of(name, ["assign", "from", "concat", "slice", "toSpliced", "toSorted", "toReversed", "with"]) { return }
+    let .Some((gathers, first)) = l.reducer_around(id) else { return }
+    let given = l.t.children(id, .Param)
+    let copies = false
+    if name == "assign" {
+        if l.is_global(object, "Object") && given.len() > 1 && l.t.kind(bare(l.t, given[0])) == .Object { for i in 1..given.len() { if l.stands_for(given[i], gathers)? { copies = true } } }
+    } else if name == "from" {
+        copies = l.is_global(object, "Array") && given.len() > 0 && l.stands_for(given[0], gathers)?
+    } else { copies = first.is_some() && l.is_array(first)? && l.stands_for(object, gathers)? }
+    if copies { l.report("anti-slop/no-reduce-accumulator-copy", id, "This reducer copies its accumulator on every iteration. Growing copies make the reduce quadratic. Fix: mutate a fresh, locally owned accumulator and return it, or use an iterator pipeline or `flatMap`.") }
+}
+
+fn Linter.reflection(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    let callee = l.t.child(id, .Callee)
+    let .Some(name) = member(l.t, callee) else { return }
+    let o = l.t.child(callee, .Value)
+    if (name != "get" && name != "apply") || l.t.kind(o) != .Name || !l.is_global(o, "Reflect") { return }
+    if name == "get" { l.report("anti-slop/no-reflect-get", id, "`Reflect.get` reads a property without type evidence. The result is unchecked wherever it flows. Fix: use typed property access such as `value.key`, after parsing dynamic input into a named domain type.") } else {
+        l.report("anti-slop/no-reflect-apply", id, "`Reflect.apply` calls a function without a typed signature. Its arguments and result escape type checking. Fix: call the function directly as `fn(...args)`, and model dynamic dispatch behind a named interface.")
+    }
+}
+
+// Names
+
+/// `anti-slop/no-shape-in-symbol-names`: a name that says "shape" says nothing.
+fn Linter.shaped_name(mut l: Linter, id: script.Id) {
+    let x = l.t.node(id)
+    if x.role == .Key && l.t.kind(x.parent) == .Dot { return }
+    if x.end - x.start < 5 { return }
+    let p = l.t.node(x.parent)
+    // One written name can be two: `import { shape }` names the module's and ours.
+    let twice = (p.kind == .ImportName && !l.t.child(x.parent, .Name).is_some()) || (p.kind == .Property && p.flags.shorthand && x.role == .Key) || (p.kind == .ExportName && !l.t.child(x.parent, .Name).is_some())
+    for name in l.t.text(id).split(if x.kind == .JsxName { "." } else { " " }) {
+        if !lower(name).contains("shape") { continue }
+        for _ in 0..(if twice { 2u64 } else { 1 }) { l.report("anti-slop/no-shape-in-symbol-names", id, "Symbol \"$name\" is named for its structure. The word \"shape\" says nothing about what the value owns or does. Fix: rename it for its domain role, for example `userShape` to `user` or `UserRecord`.") }
+    }
+}
+fn lower(text: str) -> str { let out = std.bytes.of_str(text); for c in mut out { if c >= 'A' && c <= 'Z' { c += 32 } }; std.text.from_utf8_lossy(out) }

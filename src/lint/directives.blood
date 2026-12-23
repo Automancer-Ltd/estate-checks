@@ -1,0 +1,83 @@
+namespace lint
+
+/// A comment that turns rules off for part of a file.
+struct Directive { from: u64, to: u64, rules: Vec<str> }
+
+/// Whether this directive silences a finding: it covers its place and names its rule, or names none.
+fn Directive.hushes(d: Directive, f: Finding) -> bool {
+    if f.at < d.from || f.at >= d.to { return false }
+    d.rules.is_empty() || d.rules.contains(f.rule)
+}
+
+/// What is between a comment's marks. Lint tools read directives here, so a `*` at the start hides one.
+fn comment_body(s: [u8], c: script.Span) -> str {
+    let end = if s[c.start + 1] == '*' { std.num.max(c.end - 2, c.start + 2) } else { c.end }
+    std.text.from_utf8_lossy(s[c.start + 2..end]).trim().clone()
+}
+/// What a comment says to a reader: lines joined, and the `*` that opens each one dropped.
+fn comment_text(s: [u8], c: script.Span) -> str {
+    if s[c.start + 1] == '/' { return comment_body(s, c) }
+    let words: Vec<str> = []
+    for line in comment_body(s, c).lines() {
+        let l = line.trim().clone()
+        if l.starts_with("*") { l = l[1..l.len()].trim().clone() }
+        if l.len() > 0 { words.push(l) }
+    }
+    std.text.join(words, " ")
+}
+
+/// Which lint tool's directive a comment is, and what follows its first word: `-next-line a, b -- why`.
+fn directive_after(text: str, verb: str) -> Option<str> {
+    for tool in ["oxlint", "eslint"] {
+        let word = "$tool-$verb"
+        if text.starts_with(word) && !script.is_word(source.at(text, word.len())) { return .Some(text[word.len()..text.len()].clone()) }
+    }
+    .None
+}
+
+/// Every stretch of the file in which some rules are off.
+fn directives(t: script.Tree) -> Vec<Directive> {
+    let out: Vec<Directive> = []
+    let s = t.source
+    for i in 0..t.comments.len() {
+        let c = t.comments[i]
+        let text = comment_body(s, c)
+        let .Some(rest) = directive_after(text, "disable") else { continue }
+        let reason = rest.find(" --") ?? rest.len()
+        let said = rest[0..reason].clone()
+        let from = c.start
+        let to = s.len()
+        if said.starts_with("-next-line") {
+            said = said[10..said.len()].clone()
+            from = c.end
+            while from < s.len() && s[from] != '\n' { from += 1 }
+            to = std.num.min(from + 1, s.len())
+            while to < s.len() && s[to] != '\n' { to += 1 }
+        } else if said.starts_with("-line") {
+            said = said[5..said.len()].clone()
+            while from > 0 && s[from - 1] != '\n' { from -= 1 }
+            to = c.end
+            while to < s.len() && s[to] != '\n' { to += 1 }
+        } else {
+            for j in i + 1..t.comments.len() { if directive_after(comment_body(s, t.comments[j]), "enable") is .Some(_) { to = t.comments[j].start; break } }
+        }
+        out.push(Directive { from, to, rules: [r.trim().clone() for r in said.split(",") if r.trim().len() > 0] })
+    }
+    out
+}
+
+/// `no-comments/directive-reason`: a directive that does not say why it is there.
+fn Linter.reasons(mut l: Linter) {
+    let found: Vec<Finding> = []
+    for c in l.t.comments {
+        let text = comment_text(l.t.source, c)
+        let reason = text.find(" --") ?? text.len()
+        if reason < text.len() && source.is_space(source.at(text, reason + 3)) && text[reason + 3..text.len()].trim().len() > 0 { continue }
+        if directive_after(text, "disable") is .Some(_) {
+            found.push(Finding { rule: "no-comments/directive-reason", at: c.start, message: "This lint override has no reason after --. An unexplained override hides the invariant that makes it safe. Fix: write `// oxlint-disable-next-line <rule> -- <reason>` and name the invariant or boundary." })
+        } else if text.starts_with("@effect-diagnostics") && !script.is_word(source.at(text, 19)) {
+            found.push(Finding { rule: "no-comments/directive-reason", at: c.start, message: "This Effect diagnostic override has no reason after --. An unexplained override hides the invariant that makes it safe, and agents copy it to places where it is not. Fix: write `// @effect-diagnostics-next-line <rule>:off -- <reason>` and name the invariant or boundary." })
+        }
+    }
+    l.out.append_move(move found)
+}

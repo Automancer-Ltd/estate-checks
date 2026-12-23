@@ -1,0 +1,232 @@
+namespace script
+
+/// Where names live. A block, loop, `switch` and `catch` are all `Block`.
+@derive(Copy, Eq, Show)
+pub enum ScopeKind { Module, Function, Block, Class, Namespace, Types }
+
+@derive(Copy)
+pub struct Scope { pub kind: ScopeKind, pub node: Id, pub up: u32 }
+
+/// How a name came to mean something.
+@derive(Copy, Eq, Show)
+pub enum Means { Import, Variable, Parameter, Function, Class, Caught, Type, TypeParameter, Enum, Namespace }
+
+/// One declaration of a name. `node` is the import, declarator, function, class or type; for a parameter, its function.
+@derive(Copy)
+pub struct Definition { pub means: Means, pub node: Id, pub name: Id }
+
+/// A name in one scope, with everything that declares it and every place that uses it.
+pub struct Variable {
+    pub scope: u32
+    pub definitions: Vec<Definition>
+    /// Every use, in the order they are written. Declaring a name is not a use of it.
+    pub uses: Vec<Id> = []
+    /// How many uses put a new value in it.
+    pub writes: u64 = 0
+}
+
+pub struct Names {
+    pub scopes: Vec<Scope>
+    pub variables: Vec<Variable>
+    /// For each node, the scope inside it.
+    priv inside: Vec<u32>
+    /// For each node that uses a name, one more than its variable; 0 for anything else, and for names declared nowhere.
+    priv meaning: Vec<u32>
+}
+
+pub fn Names.scope(n: Names, id: Id) -> Scope { n.scopes[n.inside[id.at.to_u64()].to_u64()] }
+pub fn Names.outer(n: Names, s: Scope) -> Scope { n.scopes[s.up.to_u64()] }
+
+/// What the name at `id` refers to, or `.None` for a global.
+pub fn Names.variable(n: Names, id: Id) -> Option<u64> {
+    let v = n.meaning[id.at.to_u64()]
+    if v == 0 { .None } else { .Some((v - 1).to_u64()) }
+}
+/// The one declaration of the name at `id`, or `.None` when there is none, or more than one.
+pub fn Names.only(n: Names, id: Id) -> Option<Definition> {
+    let .Some(v) = n.variable(id) else { return .None }
+    if n.variables[v].definitions.len() == 1 { .Some(n.variables[v].definitions[0]) } else { .None }
+}
+/// The first declaration of the name at `id`.
+pub fn Names.first(n: Names, id: Id) -> Option<Definition> {
+    let .Some(v) = n.variable(id) else { return .None }
+    if n.variables[v].definitions.len() > 0 { .Some(n.variables[v].definitions[0]) } else { .None }
+}
+/// Whether the variable belongs to the module itself, not to a function, class or namespace in it.
+pub fn Names.lasts(n: Names, v: u64) -> bool {
+    let s = n.scopes[n.variables[v].scope.to_u64()]
+    while s.kind == .Block || s.kind == .Types || s.kind == .Class { s = n.outer(s) }
+    s.kind == .Module
+}
+
+/// The node after `n` when a tree is read from the top, staying under `top`; `NONE` at the end.
+pub fn Tree.following(t: Tree, n: Id, top: Id) -> Id {
+    let first = t.node(n).first
+    if first.is_some() { first } else { t.passing(n, top) }
+}
+/// The node after everything under `n`, staying under `top`.
+pub fn Tree.passing(t: Tree, n: Id, top: Id) -> Id {
+    let c = n
+    while c != top && c.is_some() {
+        let x = t.node(c)
+        if x.next.is_some() { return x.next }
+        c = x.parent
+    }
+    NONE
+}
+
+/// Whether a function or class is a statement of its own, not a value.
+pub fn Tree.declares(t: Tree, id: Id) -> bool {
+    let n = t.node(id)
+    match t.kind(n.parent) {
+        .Program | .Block | .Case | .If | .Label | .StaticBlock => true,
+        .Export => !n.flags.wrapped,
+        _ => false,
+    }
+}
+/// The first letter of what a `var`, `let`, `const` or `using` statement declares with.
+pub fn Tree.keyword(t: Tree, id: Id) -> u8 {
+    let i = t.start(id)
+    for skipped in ["declare", "await"] {
+        if source.same(t.source, i, std.num.min(i + skipped.len(), t.source.len()), skipped) { i += skipped.len(); while source.is_space(source.at(t.source, i)) { i += 1 } }
+    }
+    source.at(t.source, i)
+}
+/// Whether a node is a function of any form: a declaration, value, method or arrow.
+pub fn Tree.is_function(t: Tree, id: Id) -> bool { let k = t.kind(id); k == .Function || k == .Arrow || k == .Method }
+
+/// Whether the name at `id` stands for a value or type declared somewhere, and is not a declaration or a property.
+fn Tree.uses_name(t: Tree, id: Id) -> bool {
+    let n = t.node(id)
+    if n.kind == .JsxName { return n.role == .Name && !(t.source[n.start] >= 'a' && t.source[n.start] <= 'z') }
+    if n.kind != .Name { return false }
+    let p = t.node(n.parent)
+    match n.role {
+        .Name => p.kind == .TypeRef || p.kind == .Predicate,
+        .Key => p.flags.computed || (p.kind == .Property && p.flags.shorthand && t.kind(p.parent) == .Object) || p.kind == .Index || p.kind == .Indexed || (p.kind == .ExportName && !t.child(p.parent, .Source).is_some()),
+        _ => p.kind != .ImportName,
+    }
+}
+
+struct Naming { n: Names, table: std.SecureMap<Vec<u8>, Vec<u32>> }
+
+/// Works out every scope, declaration and use in a file. `key` keeps a hostile file from choosing names that collide.
+pub fn Tree.names(t: Tree, key: std.crypto.SipKey) -> Names {
+    let size = t.nodes.len()
+    let w = Naming {
+        n: Names { scopes: [Scope { kind: .Module, node: NONE, up: 0 }], variables: [], inside: std.Vec.filled(size, 0u32), meaning: std.Vec.filled(size, 0u32) },
+        table: std.SecureMap.with_key<Vec<u8>, Vec<u32>>(key),
+    }
+    let at_ = t.following(NONE, NONE)
+    while at_.is_some() { w.enter(t, at_); w.declare(t, at_); at_ = t.following(at_, NONE) }
+    at_ = t.following(NONE, NONE)
+    while at_.is_some() { if t.uses_name(at_) { w.connect(t, at_) }; at_ = t.following(at_, NONE) }
+    std.mem.take(mut w.n)
+}
+impl std.Default for Names { fn default() -> Names { Names { scopes: [], variables: [], inside: [], meaning: [] } } }
+
+/// Gives a node the scope around it, or a new one.
+fn Naming.enter(mut w: Naming, t: Tree, id: Id) {
+    let x = t.node(id)
+    let around = w.n.inside[x.parent.at.to_u64()]
+    let kind: Option<ScopeKind> = match x.kind {
+        .Function | .Arrow | .Method | .StaticBlock => .Some(.Function),
+        .Block => if t.is_function(x.parent) || t.kind(x.parent) == .Namespace || t.kind(x.parent) == .StaticBlock { .None } else { .Some(.Block) },
+        .For | .ForEach | .Switch | .Catch => .Some(.Block),
+        .Class => .Some(.Class),
+        .Namespace => .Some(.Namespace),
+        .Alias | .Interface | .FunctionType | .NewType | .CallSignature | .NewSignature | .MethodSignature | .Mapped | .Conditional => .Some(.Types),
+        _ => .None,
+    }
+    if kind is .Some(k) {
+        w.n.scopes.push(Scope { kind: k, node: id, up: around })
+        around = (w.n.scopes.len() - 1).to_u32()
+    }
+    w.n.inside[id.at.to_u64()] = around
+}
+
+fn Naming.declare(mut w: Naming, t: Tree, id: Id) {
+    let x = t.node(id)
+    let here = w.n.inside[id.at.to_u64()]
+    let outside = w.n.inside[x.parent.at.to_u64()]
+    let name = t.child(id, .Name)
+    match x.kind {
+        .ImportDefault | .ImportStar => w.bind(t, here, Definition { means: .Import, node: id, name }),
+        .ImportName => w.bind(t, here, Definition { means: .Import, node: id, name: if name.is_some() { name } else { t.child(id, .Key) } }),
+        .Function | .Class => if name.is_some() { w.bind(t, if t.declares(id) { outside } else { here }, Definition { means: if x.kind == .Class { Means.Class } else { Means.Function }, node: id, name }) },
+        .Alias | .Interface => w.bind(t, outside, Definition { means: .Type, node: id, name }),
+        .Enum => w.bind(t, outside, Definition { means: .Enum, node: id, name }),
+        .Namespace => if name.is_some() { w.bind(t, outside, Definition { means: .Namespace, node: id, name }) },
+        .TypeParam | .Infer | .Mapped => w.bind(t, here, Definition { means: .TypeParameter, node: id, name }),
+        .Slot | .Declarator => if t.kind(name) == .Name { w.bind_pattern(t, id, name) },
+        .Property => if x.flags.shorthand && t.kind(x.parent) == .ObjectPattern { w.bind_pattern(t, id, t.child(id, .Key)) },
+        _ => {},
+    }
+}
+
+/// Binds a name found in a declarator, a parameter or a pattern inside one.
+fn Naming.bind_pattern(mut w: Naming, t: Tree, from: Id, name: Id) {
+    let owner = from
+    loop {
+        let k = t.kind(owner)
+        if k == .Declarator || k == .Catch || t.is_function(owner) { break }
+        // A parameter of a type, such as `(x: T) => U`, declares nothing anyone can use.
+        if !(k == .Slot || k == .Property || k == .ObjectPattern || k == .ArrayPattern) { return }
+        owner = t.parent(owner)
+    }
+    let scope = w.n.inside[owner.at.to_u64()]
+    let means = if t.kind(owner) == .Declarator { Means.Variable } else if t.kind(owner) == .Catch { Means.Caught } else { Means.Parameter }
+    if means == .Variable && t.keyword(t.parent(owner)) == 'v' {
+        loop { let s = w.n.scopes[scope.to_u64()]; if s.kind == .Module || s.kind == .Function || s.kind == .Namespace { break }; scope = s.up }
+    }
+    w.bind(t, scope, Definition { means, node: owner, name })
+}
+
+fn Naming.bind(mut w: Naming, t: Tree, scope: u32, d: Definition) {
+    let name = t.bytes(d.name)
+    let place = w.table.index_of_slice_opt(name) ?? w.table.put(name.to_vec(), [])
+    for v in w.table.values_view()[place] {
+        if w.n.variables[v.to_u64()].scope == scope { w.n.variables[v.to_u64()].definitions.push(d); return }
+    }
+    w.n.variables.push(Variable { scope, definitions: [d] })
+    w.table.push_at(place, (w.n.variables.len() - 1).to_u32())
+}
+
+/// Finds what a use refers to: the nearest scope outwards that declares the name.
+fn Naming.connect(mut w: Naming, t: Tree, id: Id) {
+    let x = t.node(id)
+    let end = x.start
+    while end < x.end && t.source[end] != '.' { end += 1 }
+    let .Some(place) = w.table.index_of_slice_opt(t.source[x.start..end]) else { return }
+    let scope = w.n.inside[id.at.to_u64()]
+    loop {
+        for v in w.table.values_view()[place] {
+            if w.n.variables[v.to_u64()].scope == scope {
+                w.n.meaning[id.at.to_u64()] = v + 1
+                w.n.variables[v.to_u64()].uses.push(id)
+                if t.writes(id) { w.n.variables[v.to_u64()].writes += 1 }
+                return
+            }
+        }
+        if scope == 0 { return }
+        scope = w.n.scopes[scope.to_u64()].up
+    }
+}
+
+/// Whether this use of a name puts a new value in it: `x = 1`, `x++`, `[x] = y`, `for (x of y)`.
+fn Tree.writes(t: Tree, id: Id) -> bool {
+    let n = id
+    loop {
+        let x = t.node(n)
+        match t.kind(x.parent) {
+            .Update => return true,
+            .Assign => return x.role == .Left,
+            .ForEach => return x.role == .Left,
+            .NonNull | .Array | .Object | .Spread => {},
+            .As | .Assertion | .Satisfies => if x.role != .Value { return false },
+            .Property => if !(x.role == .Value || t.node(x.parent).flags.shorthand) { return false },
+            _ => return false,
+        }
+        n = x.parent
+    }
+}

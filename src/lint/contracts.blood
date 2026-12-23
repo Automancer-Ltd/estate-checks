@@ -1,0 +1,312 @@
+// Rules about what types promise: inputs, results, dictionaries and values put into broader types.
+namespace lint
+
+/// A parameter's name as written, without its type or default.
+fn parameter_name(t: script.Tree, slot: script.Id) -> str { t.text(t.child(slot, .Name)) }
+
+fn is_or_holds_unknown(t: script.Tree, id: script.Id) -> bool {
+    let n = id
+    if t.kind(n) == .Union { return t.children(n, .Item).any({ m => is_or_holds_unknown(t, m) }) }
+    is_keyword(t, n, "unknown")
+}
+
+/// Whether a function is what a promise calls when it fails: `.catch(f)` or `.then(_, f)`.
+fn handles_rejection(t: script.Tree, f: script.Id) -> bool {
+    let call = t.parent(f)
+    if !is_function_value(t, f) || !is_argument(t, call, f) { return false }
+    let callee = t.child(call, .Callee)
+    if t.kind(callee) != .Dot { return false }
+    let name = member(t, callee) ?? ""
+    let given = t.children(call, .Param)
+    (name == "catch" && given[0] == f) || (name == "then" && given.len() > 1 && given[1] == f)
+}
+
+/// Inputs and results that promise nothing.
+fn Linter.contracts(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    let returns = l.t.child(id, .Returns)
+    let subject = if l.t.kind(returns) == .Predicate { l.t.text(l.t.child(returns, .Name)) } else { "" }
+    let first = true
+    for p in l.t.children(id, .Param) {
+        let a = l.t.child(p, .Type)
+        let leads = std.mem.replace(mut first, false)
+        if !a.is_some() { continue }
+        let name = parameter_name(l.t, p)
+        if l.comes_to(a, .Object, [], [])? { l.report("anti-slop/no-object-parameters", a, "Parameter `$name` uses the broad `object` type. Any value passes, so the function has no input contract. Fix: accept a named owner type, and parse external input at its boundary with an Effect `Schema` before calling this function.") }
+        if is_or_holds_unknown(l.t, a) && name != "cause" && name != subject && !(leads && handles_rejection(l.t, id)) {
+            l.report("anti-slop/no-unknown-parameters", a, "Parameter `$name` leaves input unparsed. The function body has to guess the value's type. Fix: accept a named domain type, and run the schema at the I/O boundary, for example `Schema.decodeUnknownSync(Owner)(input)`, before calling this function.")
+        }
+    }
+    if returns.is_some() && l.comes_to(returns, .UnknownOrPromised, [], [])? {
+        l.report("anti-slop/no-unknown-returns", returns, "This function exposes `unknown` to its caller. Every caller then has to check the value again. Fix: parse the value at its boundary, for example with `Schema.decodeUnknownSync(Owner)`, and return the named domain type.")
+    }
+}
+
+fn Linter.hidden_unknown(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    if !l.comes_to(l.t.child(id, .Type), .Unknown, [], [])? { return }
+    let name = l.t.child(id, .Name)
+    l.report("anti-slop/no-unknown-type-aliases", name, "Type alias `${l.t.text(name)}` hides `unknown`. The alias makes unparsed data look like a domain type. Fix: write `unknown` explicitly at the parsing boundary or on an allowed `cause` field, and use the parsed owner type everywhere else.")
+}
+
+fn Linter.report_dictionary(mut l: Linter, id: script.Id, loose: Loose) {
+    l.report("anti-slop/no-unsafe-dictionary-type", id, "This dictionary's ${loose.name()} value type gives callers no concrete value contract. Every read returns a value the compiler cannot check. Fix: use an owner or schema-derived value type such as `Record<string, Owner>`, and parse external payloads before insertion.")
+}
+
+/// Whether a node is a type, and not something that merely holds one.
+fn is_type(t: script.Tree, id: script.Id) -> bool {
+    let n = t.node(id)
+    match n.kind {
+        .TypeRef => n.role != .Super && n.role != .Implements,
+        .TypeObject => n.role != .Body,
+        .Mapped | .Union | .Intersection | .ArrayType | .Tuple | .Indexed | .Conditional | .FunctionType | .NewType | .TypeQuery | .TypeOperator | .Infer | .Predicate | .ImportType => true,
+        _ => false,
+    }
+}
+
+fn Linter.loose_dictionary(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    if !is_type(l.t, id) { return }
+    let .Some(loose) = l.loose_values(id, [], [])? else { return }
+    // Only the outermost type is reported, and never a limit on a type parameter.
+    let within_alias = false
+    let n = id
+    while l.t.parent(n).is_some() {
+        l.step()?
+        let p = l.t.parent(n)
+        if l.t.kind(p) == .TypeParam && l.t.node(n).role == .Constraint { return }
+        if l.t.kind(p) == .Alias { within_alias = true }
+        if is_type(l.t, p) && l.loose_values(p, [], [])? is .Some(_) { return }
+        n = p
+    }
+    // Using a named alias is fine: the alias itself is reported where it is written.
+    if l.t.kind(id) == .TypeRef && type_arguments(l.t, id).is_empty() && !within_alias && l.alias_of(id).is_some() { return }
+    l.report_dictionary(id, loose)
+}
+
+/// An index signature in an interface or class. In a type of its own, the type is reported instead.
+fn Linter.loose_index(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    if is_object_type(l.t, l.t.parent(id)) || !l.t.child(id, .Type).is_some() { return }
+    if l.looseness(l.t.child(id, .Type), [], [])? is .Some(loose) { l.report_dictionary(id, loose) }
+}
+
+// Values whose type is plain to see, put where it is forgotten
+
+fn is_plain_evidence(t: script.Tree, id: script.Id) -> bool {
+    let n = bare(t, id)
+    match t.kind(n) {
+        .Object | .Array | .New | .Template | .Text | .Number | .Constant | .Regex | .Unary => true,
+        .Arrow | .Function | .Class => true,
+        _ => false,
+    }
+}
+/// Whether a value's type is plain, from itself or through constants.
+fn Linter.is_evident(mut l: Linter, id: script.Id) -> bool fails { source.TooMuch } {
+    let n = id
+    let seen: Vec<u64> = []
+    loop {
+        l.step()?
+        if is_plain_evidence(l.t, n) { return true }
+        n = bare(l.t, n)
+        let .Some(v) = l.n.variable(n) else { return false }
+        if seen.contains(v) || l.n.variables[v].definitions.len() != 1 { return false }
+        seen.push(v)
+        n = l.constant_any(n)
+        if !n.is_some() { return false }
+    }
+    false
+}
+/// As `constant`, whatever pattern the declarator has.
+fn Linter.constant_any(l: Linter, id: script.Id) -> script.Id {
+    let .Some(d) = l.n.only(id) else { return script.NONE }
+    let .Some(v) = l.n.variable(id) else { return script.NONE }
+    if d.means == .Variable && l.n.variables[v].writes == 0 && l.declared_with(d.node, 'c') { l.t.child(d.node, .Value) } else { script.NONE }
+}
+
+fn Linter.widens(mut l: Linter, value: script.Id, type_: script.Id, subject: str) fails { source.TooMuch } {
+    if !value.is_some() || !type_.is_some() { return }
+    let .Some(target) = l.breadth(type_, [], [])? else { return }
+    let b = bare(l.t, value)
+    // An empty object that will be filled is how a dictionary begins.
+    if (target == .Dictionary || target == .Generic) && l.t.kind(b) == .Object && !l.t.node(b).first.is_some() { return }
+    if l.is_evident(value)? { l.report_widening(value, target.name(), subject) }
+}
+fn Linter.report_widening(mut l: Linter, id: script.Id, target: str, subject: str) {
+    l.report("anti-slop/no-known-value-widening", id, "The explicit $target type on $subject discards known type evidence. Callers lose the precise type the compiler already had. Fix: drop the annotation and keep inference, check the value with `satisfies`, or use a named owner contract.")
+}
+
+fn Linter.widening_declaration(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    let (value, type_) = (l.t.child(id, .Value), l.t.child(id, .Type))
+    if l.t.kind(id) == .Field { l.widens(value, type_, "property `${member_key(l.t, id)}`")?; return }
+    let name = l.t.child(id, .Name)
+    if l.t.kind(name) == .Name { l.widens(value, type_, "binding `${l.t.text(name)}`")? }
+}
+fn member_key(t: script.Tree, id: script.Id) -> str { let k = t.child(id, .Key); if t.quoted(k) is .Some(q) { std.text.from_utf8_lossy(q) } else { t.text(k) } }
+
+fn Linter.widening_assignment(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    let left = l.t.child(id, .Left)
+    if !l.t.op(id, "=") || l.t.kind(left) != .Name { return }
+    let .Some(d) = l.n.only(left) else { return }
+    if d.means != .Variable || l.t.kind(l.t.child(d.node, .Name)) != .Name { return }
+    l.widens(l.t.child(id, .Right), l.t.child(d.node, .Type), "binding `${l.t.text(left)}`")?
+}
+
+fn Linter.function_name(l: Linter, f: script.Id) -> str {
+    if !f.is_some() { return "anonymous function" }
+    let name = l.t.child(f, .Name)
+    if name.is_some() { return l.t.text(name) }
+    if l.t.kind(f) == .Method { return member_key(l.t, f) }
+    let p = l.t.parent(f)
+    if l.t.kind(p) == .Declarator && l.t.kind(l.t.child(p, .Name)) == .Name { l.t.text(l.t.child(p, .Name)) } else { "anonymous function" }
+}
+fn Linter.widening_return(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    let f = function_around(l.t, id)
+    if f.is_some() { l.widens(l.t.child(id, .Value), l.t.child(f, .Returns), "return value of `${l.function_name(f)}`")? }
+}
+fn Linter.widening_arrow(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    let body = l.t.child(id, .Body)
+    if l.t.kind(body) != .Block { l.widens(body, l.t.child(id, .Returns), "return value of `${l.function_name(id)}`")? }
+}
+fn Linter.widening_assertion(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    if !is_assertion(l.t, l.t.parent(id)) { l.widens(l.t.child(id, .Value), l.t.child(id, .Type), "assertion")? }
+}
+
+/// The function in this file that a call runs, or `NONE`.
+fn Linter.called(l: Linter, call: script.Id) -> script.Id {
+    let c = bare(l.t, l.t.child(call, .Callee))
+    if l.t.is_function(c) { return c }
+    let .Some(d) = l.n.only(c) else { return script.NONE }
+    if d.means == .Function { return d.node }
+    if d.means != .Variable { return script.NONE }
+    let v = l.t.child(d.node, .Value)
+    if v.is_some() && l.t.is_function(bare(l.t, v)) { bare(l.t, v) } else { script.NONE }
+}
+
+/// Whether an argument already has a type worth keeping.
+fn Linter.is_informative(mut l: Linter, id: script.Id) -> bool fails { source.TooMuch } {
+    let n = id
+    let seen: Vec<u64> = []
+    loop {
+        l.step()?
+        match l.t.kind(n) {
+            .NonNull | .Satisfies => { n = l.t.child(n, .Value); continue },
+            .As | .Assertion => return l.looseness(l.t.child(n, .Type), [], [])?.is_none(),
+            .Call => { let r = l.t.child(l.called(n), .Returns); return l.called(n).is_some() && r.is_some() && l.looseness(r, [], [])?.is_none() },
+            .Name => {},
+            _ => return is_plain_evidence(l.t, n),
+        }
+        let .Some(v) = l.n.variable(n) else { return false }
+        if seen.contains(v) { return false }
+        seen.push(v)
+        if l.n.only(n) is .Some(d) && (d.means == .Variable || d.means == .Parameter) { let a = l.annotation(d.name); if a.is_some() { return l.looseness(a, [], [])?.is_none() } }
+        n = l.constant_any(n)
+        if !n.is_some() { return false }
+    }
+    false
+}
+
+/// A value of a known type handed to `isOwner(value: unknown): value is Owner`.
+fn Linter.predicate_argument(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    let f = l.called(id)
+    if !f.is_some() { return }
+    let promise = l.t.child(f, .Returns)
+    if l.t.kind(promise) != .Predicate { return }
+    let subject = l.t.text(l.t.child(promise, .Name))
+    let given = l.t.children(id, .Param)
+    let i: u64 = 0
+    for p in l.t.children(f, .Param) {
+        if parameter_name(l.t, p) == subject {
+            let a = l.t.child(p, .Type)
+            if i < given.len() && l.t.kind(given[i]) != .Spread && a.is_some() && is_or_holds_unknown(l.t, a) && l.is_informative(given[i])? {
+                l.report_widening(given[i], "unknown", "argument for parameter `$subject` of `${l.function_name(f)}`")
+            }
+            return
+        }
+        i += 1
+    }
+}
+
+// Widened, then asserted back
+
+@derive(Copy, Eq)
+enum Width { Top, Object, Record }
+
+fn is_unknown_or_any(t: script.Tree, id: script.Id) -> bool { let n = id; is_keyword(t, n, "unknown") || is_keyword(t, n, "any") }
+fn is_every_key(t: script.Tree, id: script.Id) -> bool {
+    let n = id
+    if t.kind(n) == .Union { return t.children(n, .Item).all({ m => is_every_key(t, m) }) }
+    is_keyword(t, n, "string") || is_keyword(t, n, "number") || is_keyword(t, n, "symbol") || is_type_name(t, n, "PropertyKey")
+}
+fn width(t: script.Tree, id: script.Id) -> Option<Width> {
+    let n = id
+    if is_unknown_or_any(t, n) { return .Some(.Top) }
+    if is_keyword(t, n, "object") { return .Some(.Object) }
+    let given = type_arguments(t, n)
+    if is_type_name(t, n, "Readonly") { return if given.len() > 0 && width(t, given[0]) is .Some(.Record) { .Some(.Record) } else { .None } }
+    if is_type_name(t, n, "Record") { return if given.len() == 2 && is_every_key(t, given[0]) && is_unknown_or_any(t, given[1]) { .Some(.Record) } else { .None } }
+    if !is_object_type(t, n) { return .None }
+    let members = t.children(n, .Item)
+    if members.len() != 1 || t.kind(members[0]) != .IndexSignature { return .None }
+    let (k, v) = (t.child(t.child(members[0], .Param), .Type), t.child(members[0], .Type))
+    if k.is_some() && v.is_some() && is_every_key(t, k) && is_unknown_or_any(t, v) { .Some(.Record) } else { .None }
+}
+
+fn is_surely_object(t: script.Tree, id: script.Id) -> bool {
+    let n = id
+    match t.kind(n) {
+        .ArrayType | .NewType | .FunctionType | .Mapped | .Tuple => true,
+        .TypeObject => t.node(n).first.is_some(),
+        .Intersection => t.children(n, .Item).all({ m => is_surely_object(t, m) }),
+        .TypeOperator => t.op(n, "readonly") && is_surely_object(t, t.child(n, .Type)),
+        _ => is_keyword(t, n, "object"),
+    }
+}
+fn is_narrower_record(t: script.Tree, id: script.Id) -> bool {
+    let n = id
+    if is_object_type(t, n) { return t.children(n, .Item).any({ m => t.kind(m) != .IndexSignature }) }
+    let given = type_arguments(t, n)
+    if is_type_name(t, n, "Readonly") { return given.len() > 0 && is_narrower_record(t, given[0]) }
+    is_type_name(t, n, "Record") && given.len() == 2 && !is_unknown_or_any(t, given[1])
+}
+fn without_space(text: [u8]) -> Vec<u8> { [c for c in text if !source.is_space(c)] }
+
+/// What is known of a value before it is widened: `.Some(NONE)` when it is plain from the value alone, `.Some(type)` when a type says it.
+fn Linter.known_before(mut l: Linter, from: script.Id, around: script.Id, start: u64) -> Option<script.Id> fails { source.TooMuch } {
+    let n = from
+    let seen: Vec<u64> = [start]
+    loop {
+        l.step()?
+        if is_assertion(l.t, n) { let a = l.t.child(n, .Type); return if width(l.t, a).is_some() { .None } else { .Some(a) } }
+        if l.t.kind(n) != .Unary && is_plain_evidence(l.t, n) && l.t.kind(n) == l.t.kind(bare(l.t, n)) { return .Some(script.NONE) }
+        let .Some(v) = l.n.variable(n) else { return .None }
+        if l.t.kind(n) != .Name || seen.contains(v) { return .None }
+        seen.push(v)
+        for d in l.n.variables[v].definitions {
+            let a = l.annotation(d.name)
+            if a.is_some() { return if function_around(l.t, d.name) != around || width(l.t, a).is_some() { .None } else { .Some(a) } }
+        }
+        let declared = l.n.variables[v].definitions[0].node
+        n = l.constant(n)
+        if !n.is_some() || function_around(l.t, declared) != around { return .None }
+    }
+    .None
+}
+
+fn Linter.widen_then_assert(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    let name = l.t.child(id, .Value)
+    if l.t.kind(name) != .Name { return }
+    let value = l.constant(name)
+    let .Some(v) = l.n.variable(name) else { return }
+    if !value.is_some() { return }
+    let declarator = l.t.parent(value)
+    let around = function_around(l.t, declarator)
+    if l.t.start(id) <= l.t.node(declarator).end || function_around(l.t, id) != around { return }
+    let written = l.t.child(declarator, .Type)
+    let first = value
+    let cast = if is_assertion(l.t, first) { width(l.t, l.t.child(first, .Type)) } else { Option<Width>.None }
+    let declared = if written.is_some() { width(l.t, written) } else { Option<Width>.None }
+    let .Some(broad) = (if declared.is_some() { declared } else { cast }) else { return }
+    let .Some(known) = l.known_before(if cast.is_some() { l.t.child(first, .Value) } else { value }, around, v)? else { return }
+    let target = l.t.child(id, .Type)
+    if width(l.t, target).is_some() { return }
+    let same_type = known.is_some() && without_space(l.t.bytes(known)).eq(without_space(l.t.bytes(target)))
+    let narrower = match broad { .Top => true, .Object => same_type || is_surely_object(l.t, target), .Record => same_type || is_narrower_record(l.t, target) }
+    if narrower { l.report("anti-slop/no-widen-then-assert", id, "Binding \"${l.t.text(name)}\" discards type evidence and later recreates it with an assertion. The assertion trusts a type the compiler stopped checking. Fix: keep the precise type from initialization through use, for example with `satisfies`, and parse boundary input once.") }
+}

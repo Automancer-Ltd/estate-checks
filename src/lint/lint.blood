@@ -1,0 +1,90 @@
+namespace lint
+
+/// One place that breaks one rule.
+pub struct Finding { pub rule: str, pub at: u64, pub message: str }
+
+/// How many steps the rules may take for each byte of a file. Real files stay under 20.
+const STEPS_PER_BYTE: u64 = 200
+
+/// A file as the rules see it.
+struct Linter {
+    t: script.Tree
+    n: script.Names
+    path: str
+    out: Vec<Finding> = []
+    may: source.Allowance
+    effects: Vec<EffectName> = []
+    tests: TestFile
+}
+
+/// Every finding of our rules in one file, in the order of the source.
+/// `path` is relative to the repository: some rules hold only in tests, or only outside them.
+pub fn check(move tree: script.Tree, path: str, key: std.crypto.SipKey) -> Vec<Finding> fails { source.TooMuch } {
+    let names = tree.names(key)
+    let may = source.Allowance.for_bytes(tree.source.len(), STEPS_PER_BYTE)
+    let l = Linter { t: tree, n: names, path: path.clone(), may, tests: TestFile {} }
+    l.effects = l.effect_names()
+    l.tests = l.test_file()
+    let id = l.t.following(script.NONE, script.NONE)
+    while id.is_some() { l.visit(id)?; id = l.t.following(id, script.NONE) }
+    l.reasons()
+    let silenced = directives(l.t)
+    let kept = [Finding { rule: f.rule.clone(), at: f.at, message: f.message.clone() } for f in l.out if !silenced.any({ d => d.hushes(f) })]
+    kept.sort_by({ a, b => a.at.cmp(b.at) })
+    kept
+}
+
+fn Linter.step(mut l: Linter) fails { source.TooMuch } { l.may.step(0)? }
+fn Linter.report(mut l: Linter, rule: str, id: script.Id, move message: str) { l.out.push(Finding { rule: rule.clone(), at: l.t.start(id), message }) }
+
+/// Asks each rule about the kinds of node it cares about.
+fn Linter.visit(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    l.step()?
+    match l.t.kind(id) {
+        .Call => {
+            l.array_pairs(id)?
+            l.reducer_copies(id)?
+            l.reflection(id)?
+            l.module_mocks(id)?
+            l.predicate_argument(id)?
+            l.tagged_predicate(id)?
+            l.lost_cause(id)?
+            l.manual_runtime(id)
+            l.test_doubles(id)?
+            l.effect_sleep(id)?
+            l.flake_masks(id)?
+            l.unsignaled_poll(id)?
+            l.untyped_try(id)?
+            l.message_only_error(id)?
+            l.eager_acquire(id)?
+            l.shared_cache(id)?
+            l.shared_waiter(id)?
+            l.bare_retain(id)?
+            l.sleeping_loop(id)?
+            l.rolled_hex(id)?
+            l.compiled_schema(id)?
+        },
+        .Cond => { l.deep_ternary(id)?; l.literal_ternary(id)? },
+        .As | .Assertion => { l.unexplained_assertion(id)?; l.assertion_chain(id)?; l.widen_then_assert(id)?; l.widening_assertion(id)? },
+        .Unary => { l.runtime_typeof(id); l.deleted_global(id)? },
+        .Spread => l.conditional_spread(id),
+        .Binary => l.compared_tag(id)?,
+        .Switch => l.switched_tag(id)?,
+        .Object => l.written_tag(id),
+        .PropertySignature => l.declared_tag(id),
+        .Import => l.constructor_import(id),
+        .Class => l.unnamed_operations(id)?,
+        .Await => l.fixed_sleep(id)?,
+        .Assign => { l.replaced_global(id)?; l.widening_assignment(id)? },
+        .Var => l.module_state(id),
+        .Declarator | .Field => l.widening_declaration(id)?,
+        .Return => l.widening_return(id)?,
+        .Arrow => { l.contracts(id)?; l.widening_arrow(id)? },
+        .Function | .Method | .FunctionType | .NewType | .CallSignature | .NewSignature | .MethodSignature => l.contracts(id)?,
+        .Alias => l.hidden_unknown(id)?,
+        .TypeRef | .TypeObject | .Mapped => l.loose_dictionary(id)?,
+        .IndexSignature => l.loose_index(id)?,
+        .Name | .Private | .JsxName => l.shaped_name(id),
+        _ => {},
+    }
+}

@@ -1,0 +1,261 @@
+namespace script
+
+fn Reader.type_params(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.TypeParams, r.t.start)
+    r.need("<")?
+    while !r.is(">") {
+        let p = r.open(.TypeParam, r.t.start)
+        while r.is("const") || ((r.is("in") || r.is("out")) && r.peek()?.kind == .Word) { r.step()? }
+        let a = r.name()?
+        r.adopt(p, a, .Name)
+        if r.eat("extends")? { let t = r.read_type()?; r.adopt(p, t, .Constraint) }
+        if r.eat("=")? { let t = r.read_type()?; r.adopt(p, t, .Value) }
+        let _ = r.close(p)
+        r.adopt(n, p, .Item)
+        if !r.eat(",")? { break }
+    }
+    r.need(">")?
+    r.close(n)
+}
+
+fn Reader.type_args(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.TypeArgs, r.t.start)
+    // `Promise<<T>(x: T) => T>`: two brackets, not a shift.
+    if r.is("<<") { r.t.end -= 1 }
+    r.need("<")?
+    while !r.is(">") { let t = r.read_type()?; r.adopt(n, t, .Item); if !r.eat(",")? { break } }
+    r.need(">")?
+    r.close(n)
+}
+
+/// A return type, which may be a promise about an argument: `x is T`, `asserts x`.
+fn Reader.return_type(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    if r.t.kind != .Word { return r.read_type()? }
+    let next = r.peek()?
+    let asserts = r.is("asserts") && next.kind == .Word && !next.fresh_line && !r.token_is(next, "is")
+    if !asserts && !(r.token_is(next, "is") && !next.fresh_line) { return r.read_type()? }
+    let n = r.open(.Predicate, r.t.start)
+    if asserts { r.step()? }
+    let x = r.name()?
+    r.adopt(n, x, .Name)
+    if r.eat("is")? { let t = r.read_type()?; r.adopt(n, t, .Type) }
+    r.close(n)
+}
+
+fn Reader.read_type(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    r.deeper()?
+    let (head, middle) = (std.mem.replace(mut r.head, false), std.mem.replace(mut r.middle, false))
+    let t = r.union_or_function()?
+    if r.is("extends") && !r.t.fresh_line {
+        let n = r.wrap(.Conditional, t, .Test)
+        r.step()?
+        let e = r.union_or_function()?
+        r.adopt(n, e, .Constraint)
+        r.need("?")?
+        let yes = r.read_type()?
+        r.adopt(n, yes, .Yes)
+        r.need(":")?
+        let no = r.read_type()?
+        r.adopt(n, no, .No)
+        t = r.close(n)
+    }
+    r.head = head
+    r.middle = middle
+    r.may.shallower()
+    t
+}
+
+/// A function type opens like a type in parentheses, so it is tried first.
+priv fn Reader.try_function_type(mut r: Reader) -> Option<Id> fails { Syntax, source.TooMuch } {
+    if !(r.is("(") || r.is("<") || r.is("new") || (r.is("abstract") && r.next_is("new")?)) { return .None }
+    let m = r.mark()
+    let f: Option<Id> = try { .Some(r.function_type()?) } catch { Syntax { .. } => .None, _ => ? }
+    if f.is_none() { r.back(m) }
+    f
+}
+
+priv fn Reader.function_type(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.FunctionType, r.t.start)
+    let _ = r.eat("abstract")?
+    if r.eat("new")? { r.nodes[n.at.to_u64()].kind = .NewType }
+    r.type_parameters(n)?
+    r.parameters(n)?
+    r.need("=>")?
+    let t = r.return_type()?
+    r.adopt(n, t, .Returns)
+    r.close(n)
+}
+
+priv fn Reader.union_or_function(mut r: Reader) -> Id fails { Syntax, source.TooMuch } { if r.try_function_type()? is .Some(f) { f } else { r.joined("|")? } }
+
+/// `a | b`, whose parts are `a & b`.
+priv fn Reader.joined(mut r: Reader, by: str) -> Id fails { Syntax, source.TooMuch } {
+    let start = r.t.start
+    let led = r.eat(by)?
+    let t = r.joined_part(by)?
+    if !r.is(by) { return t }
+    let n = r.wrap(if by == "|" { Kind.Union } else { Kind.Intersection }, t, .Item)
+    if led { r.nodes[n.at.to_u64()].start = start }
+    while r.eat(by)? { let x = r.joined_part(by)?; r.adopt(n, x, .Item) }
+    r.close(n)
+}
+priv fn Reader.joined_part(mut r: Reader, by: str) -> Id fails { Syntax, source.TooMuch } {
+    if by == "|" { return r.joined("&")? }
+    if r.try_function_type()? is .Some(f) { f } else { r.prefixed_type()? }
+}
+
+priv fn Reader.prefixed_type(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let operator = r.is("keyof") || r.is("unique") || r.is("readonly")
+    if operator || r.is("infer") {
+        let next = r.peek()?
+        if (next.kind == .Word && !r.token_is(next, "extends")) || r.token_is(next, "(") || r.token_is(next, "[") || r.token_is(next, "{") || next.kind == .Text || next.kind == .Tick {
+            r.deeper()?
+            let n = r.open(if operator { Kind.TypeOperator } else { Kind.Infer }, r.t.start)
+            r.nodes[n.at.to_u64()].mark = r.t.start
+            r.step()?
+            if operator { let t = r.prefixed_type()?; r.adopt(n, t, .Type) } else {
+                let a = r.name()?
+                r.adopt(n, a, .Name)
+                r.infer_limit(n)?
+            }
+            r.may.shallower()
+            return r.close(n)
+        }
+    }
+    let t = r.primary_type()?
+    while r.is("[") && !r.t.fresh_line {
+        t = r.wrap(.ArrayType, t, .Type)
+        r.step()?
+        if !r.is("]") { let i = r.read_type()?; r.adopt(t, i, .Key); r.nodes[t.at.to_u64()].kind = .Indexed }
+        r.need("]")?
+        let _ = r.close(t)
+    }
+    t
+}
+
+/// `infer U extends string`, unless a `?` shows that `extends` belongs to the conditional outside.
+priv fn Reader.infer_limit(mut r: Reader, n: Id) fails { Syntax, source.TooMuch } {
+    if !r.is("extends") { return }
+    let m = r.mark()
+    let c: Option<Id> = try { r.step()?; let t = r.joined("|")?; if r.is("?") { .None } else { .Some(t) } } catch { Syntax { .. } => .None, _ => ? }
+    match c { .Some(t) => r.adopt(n, t, .Constraint), .None => r.back(m) }
+}
+
+priv fn Reader.primary_type(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let start = r.t.start
+    if r.t.kind == .Tick { return r.template(true)? }
+    if r.t.kind == .Text { return r.leaf(.Text)? }
+    if r.t.kind == .Number { return r.leaf(.Number)? }
+    if r.eat("-")? { return r.leaf(.Number)? }
+    if r.is("{") { return r.type_object()? }
+    if r.is("[") { return r.tuple()? }
+    if r.eat("(")? {
+        let t = r.read_type()?
+        r.need(")")?
+        return r.unwrapped(t, start)
+    }
+    if r.t.kind != .Word { fail r.want("a type") }
+    if r.is("typeof") { return r.type_query()? }
+    if r.is("this") && r.next_is("is")? { return r.return_type()? }
+    let n = r.open(.TypeRef, start)
+    if r.is("import") {
+        r.nodes[n.at.to_u64()].kind = .ImportType
+        r.step()?
+        r.need("(")?
+        let m = r.read_type()?
+        r.adopt(n, m, .Source)
+        if r.eat(",")? && !r.is(")") { let o = r.object()?; r.adopt(n, o, .Value); let _ = r.eat(",")? }
+        r.need(")")?
+    } else { let a = r.name()?; r.adopt(n, a, .Name) }
+    // `A.B.C` is not the name `A`: the rest is kept as further names.
+    while r.eat(".")? { let b = r.name()?; r.adopt(n, b, .Key) }
+    if (r.is("<") || r.is("<<")) && !r.t.fresh_line { let g = r.type_args()?; r.adopt(n, g, .TypeArgs) }
+    r.close(n)
+}
+
+priv fn Reader.type_query(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.TypeQuery, r.t.start)
+    r.step()?
+    if r.is("import") { let t = r.primary_type()?; r.adopt(n, t, .Value); return r.close(n) }
+    let a = r.name()?
+    if r.nodes[a.at.to_u64()].kind == .Name && source.same(r.source, r.nodes[a.at.to_u64()].start, r.nodes[a.at.to_u64()].end, "this") { r.nodes[a.at.to_u64()].kind = .This }
+    r.adopt(n, a, .Value)
+    while r.eat(".")? { let b = r.name()?; r.adopt(n, b, .Key) }
+    if r.is("<") && !r.t.fresh_line { let g = r.type_args()?; r.adopt(n, g, .TypeArgs) }
+    r.close(n)
+}
+
+priv fn Reader.tuple(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Tuple, r.t.start)
+    r.step()?
+    while !r.is("]") {
+        let _ = r.eat("...")?
+        // `[name: T]` and `[name?: T]`
+        if r.t.kind == .Word {
+            let next = r.peek()?
+            let question = r.token_is(next, "?")
+            let colon = if question { r.after(next)? } else { next }
+            if r.token_is(colon, ":") { r.step()?; r.step()?; if question { r.step()? } }
+        }
+        let t = r.read_type()?
+        r.adopt(n, t, .Item)
+        let _ = r.eat("?")?
+        if !r.eat(",")? { break }
+    }
+    r.need("]")?
+    r.close(n)
+}
+
+/// `{ a: T; b?(x): U; [key: string]: V }`, or the mapped `{ readonly [K in T]?: U }`.
+fn Reader.type_object(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.TypeObject, r.t.start)
+    r.need("{")?
+    if r.mapped(n)? { return r.close(n) }
+    while !r.is("}") {
+        let m = r.signature_member()?
+        r.adopt(n, m, .Item)
+        if !(r.eat(";")? || r.eat(",")? || r.is("}") || r.t.fresh_line) { fail r.want("the next member") }
+    }
+    r.step()?
+    r.close(n)
+}
+
+priv fn Reader.mapped(mut r: Reader, n: Id) -> bool fails { Syntax, source.TooMuch } {
+    // `[K in`, perhaps after `readonly`, `+readonly` or `-readonly`.
+    let t = r.t
+    if r.is("+") || r.is("-") { t = r.peek()? }
+    if r.token_is(t, "readonly") { t = r.after(t)? }
+    if !r.token_is(t, "[") { return false }
+    let word = r.after(t)?
+    let within = r.after(word)?
+    if word.kind != .Word || !r.token_is(within, "in") { return false }
+    while !r.is("[") { r.step()? }
+    r.step()?
+    r.nodes[n.at.to_u64()].kind = .Mapped
+    let k = r.name()?
+    r.adopt(n, k, .Name)
+    r.need("in")?
+    let c = r.read_type()?
+    r.adopt(n, c, .Constraint)
+    if r.eat("as")? { let a = r.read_type()?; r.adopt(n, a, .Key) }
+    r.need("]")?
+    let _ = r.eat("+")? || r.eat("-")?
+    let _ = r.eat("?")?
+    if r.eat(":")? { let v = r.read_type()?; r.adopt(n, v, .Type) }
+    let _ = r.eat(";")? || r.eat(",")?
+    r.need("}")?
+    true
+}
+
+priv fn Reader.signature_member(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let start = r.t.start
+    while (r.is("readonly") || r.is("get") || r.is("set")) && r.qualifies()? { r.step()? }
+    if r.is("[") && r.index_signature()? is .Some(i) { r.nodes[i.at.to_u64()].start = start; return i }
+    let n = r.open(.PropertySignature, start)
+    if r.is("(") || r.is("<") { r.nodes[n.at.to_u64()].kind = .CallSignature; r.signature(n)?; return r.close(n) }
+    if r.is("new") { let next = r.peek()?; if r.token_is(next, "(") || r.token_is(next, "<") { r.step()?; r.nodes[n.at.to_u64()].kind = .NewSignature; r.signature(n)?; return r.close(n) } }
+    r.key(n)?
+    if r.eat("?")? { r.nodes[n.at.to_u64()].flags.optional = true }
+    if r.is("(") || r.is("<") { r.nodes[n.at.to_u64()].kind = .MethodSignature; r.signature(n)? } else if r.eat(":")? { let t = r.read_type()?; r.adopt(n, t, .Type) }
+    r.close(n)
+}

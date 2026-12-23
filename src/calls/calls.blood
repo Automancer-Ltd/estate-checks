@@ -1,0 +1,85 @@
+namespace calls
+
+/// One call with no time limit. `at` to `end` is the call; its lines are what tells an old call from a new one.
+pub struct Call { pub rule: str, pub at: u64, pub end: u64 }
+
+/// The languages these rules read.
+@derive(Copy, Eq, Show)
+pub enum Language { Script { jsx: bool }, Python, Shell, Yaml, Blood }
+
+/// Which language a file is in: by its name, or by the first line of a program with no ending to its name.
+pub fn language(path: str, runs: bool, first_line: str) -> Option<Language> {
+    let name = path.split("/")
+    let file = name[name.len() - 1]
+    for e in [".ts", ".mts", ".cts"] { if file.ends_with(e) { return .Some(.Script { jsx: false }) } }
+    for e in [".tsx", ".js", ".jsx", ".mjs", ".cjs"] { if file.ends_with(e) { return .Some(.Script { jsx: true }) } }
+    if file.ends_with(".py") || file.ends_with(".pyi") { return .Some(.Python) }
+    if file.ends_with(".sh") || file.ends_with(".bash") { return .Some(.Shell) }
+    if file.ends_with(".yml") || file.ends_with(".yaml") { return .Some(.Yaml) }
+    if file.ends_with(".blood") { return .Some(.Blood) }
+    if !runs || !first_line.starts_with("#!") { return .None }
+    // `#!/usr/bin/env -S node --flag`, `#!/bin/bash`
+    let program = first_line.replace("/", " ").replace("#!", " ")
+    for word in program.split(" ") {
+        match word.trim() {
+            "node" | "nodejs" | "js" | "ts-node" => return .Some(.Script { jsx: true }),
+            "python" | "python2" | "python3" => return .Some(.Python),
+            "bash" | "sh" => return .Some(.Shell),
+            _ => {},
+        }
+    }
+    .None
+}
+
+/// The file does not follow its language.
+pub struct Unreadable { pub at: u64, pub why: str }
+
+/// Every call with no time limit in one file, but those a comment silences.
+pub fn unbounded(move bytes: Vec<u8>, language: Language, limits: Limits) -> Vec<Call> fails { Unreadable, source.TooMuch } {
+    let kept = bytes.clone()
+    let found = match language {
+        .Script { jsx } => { let t = script.read(move bytes, jsx) catch { script.Syntax { at, want } => fail Unreadable { at, why: "expected $want" }, _ => ? }; in_script(t) },
+        .Python => in_python(bytes)?,
+        .Shell => in_shell(bytes, limits)?,
+        .Yaml => { let f = flow.read(bytes) catch { flow.Broken { at, why } => fail Unreadable { at, why } }; in_yaml(f, limits) },
+        .Blood => in_blood(bytes)?,
+    }
+    [Call { rule: c.rule.clone(), at: c.at, end: c.end } for c in found if !silenced(kept, c)]
+}
+
+/// Whether `nosemgrep`, or `nosemgrep: rule`, is on the call's first line, or alone on the line above.
+fn silenced(s: [u8], c: Call) -> bool {
+    let a = source.line_start(s, c.at)
+    if silences(source.text(s, a, source.line_end(s, c.at)), c.rule, false) { return true }
+    a > 0 && silences(source.text(s, source.line_start(s, a - 1), a - 1), c.rule, true)
+}
+fn silences(line: str, rule: str, alone: bool) -> bool {
+    let i = line.find(" nosem") ?? line.len()
+    if i == line.len() { return false }
+    // Alone means that nothing but the marks of a comment comes first.
+    if alone { for j in 0..i { if source.is_word(line.byte(j)) && line.byte(j) != '_' { return false } } }
+    let rest = line[i + 6..line.len()].clone()
+    if rest.starts_with("grep") { rest = rest[4..rest.len()].clone() }
+    !rest.starts_with(":") || rest.contains(rule)
+}
+
+/// The calls that a change adds: those here beyond the ones the base already had, by rule and by the lines they are on.
+pub fn added(now: [u8], calls: Vec<Call>, before: [u8], old: Vec<Call>) -> Vec<Call> {
+    let left = [(c.rule.clone(), lines_of(before, c)) for c in old]
+    let out: Vec<Call> = []
+    for c in calls {
+        let lines = lines_of(now, c)
+        let i = left.find_index({ x => x.0 == c.rule && x.1 == lines }) ?? left.len()
+        if i < left.len() { let _ = try left.swap_remove(i) } else { out.push(Call { rule: c.rule.clone(), at: c.at, end: c.end }) }
+    }
+    out
+}
+
+/// The whole lines a call is on, less their common indent and any `nosemgrep`.
+fn lines_of(s: [u8], c: Call) -> str {
+    let text = source.text(s, source.line_start(s, c.at), source.line_end(s, std.num.max(c.end, c.at + 1) - 1))
+    let lines = [l.clone() for l in text.lines()]
+    let indent = std.u64.MAX
+    for l in lines { if l.trim().len() > 0 { indent = std.num.min(indent, l.len() - l.trim_start().len()) } }
+    std.text.join([if l.len() >= indent { l[indent..l.len()].clone() } else { l.trim().clone() } for l in lines], "\n").trim().clone()
+}

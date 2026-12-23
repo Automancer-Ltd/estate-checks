@@ -1,0 +1,101 @@
+namespace script
+
+/// How many tokens reading may take for each byte: a token is read at most a few times over.
+const TOKENS_PER_BYTE: u64 = 8
+
+struct Reader {
+    source: Vec<u8>
+    nodes: Vec<Node> = []
+    comments: Vec<Span> = []
+    t: Token = Token { kind: .End, start: 0, end: 0, fresh_line: true }
+    /// Where the last token ended.
+    prev: u64 = 0
+    may: source.Allowance
+    /// `<a>` is markup here, not a type.
+    jsx: bool
+    /// Inside the head of a `for`, where `in` is not an operator.
+    head: bool = false
+    /// The last thing read in parentheses, and where they opened.
+    wrapped: Id = NONE
+    wrapped_at: u64 = 0
+    /// Between `?` and `:`, where an arrow function must leave the colon alone.
+    middle: bool = false
+}
+
+@derive(Copy)
+struct Mark { nodes: u64, t: Token, prev: u64, depth: u64 }
+
+/// Reads one file. `jsx` says whether `<a>` is markup: true for everything but `.ts`, `.mts` and `.cts`.
+pub fn read(move bytes: Vec<u8>, jsx: bool) -> Tree fails { Syntax, source.TooMuch } {
+    let from: u64 = 0
+    if source.at(bytes, 0) == '#' && source.at(bytes, 1) == '!' { from = source.line_end(bytes, 0) }
+    let may = source.Allowance.for_bytes(bytes.len(), TOKENS_PER_BYTE)
+    let r = Reader { source: bytes, jsx, may }
+    r.nodes.push(Node { kind: .Program, start: 0, end: r.source.len() })
+    r.t = next_token(r.source, from, mut r.comments)?
+    while r.t.kind != .End { let n = r.statement()?; r.adopt(NONE, n, .Item) }
+    Tree { source: std.mem.take(mut r.source), nodes: std.mem.take(mut r.nodes), comments: std.mem.take(mut r.comments) }
+}
+
+fn Reader.deeper(mut r: Reader) fails { source.TooMuch } { r.may.deeper(r.t.start)? }
+fn Reader.want(r: Reader, want: str) -> Syntax { Syntax { at: r.t.start, want: want.clone() } }
+
+// Tokens
+
+fn Reader.step(mut r: Reader) fails { Syntax, source.TooMuch } {
+    r.may.step(r.t.start)?
+    r.prev = r.t.end
+    r.t = next_token(r.source, r.t.end, mut r.comments)?
+}
+/// Whether the token here is this punctuation or word.
+@inline
+fn Reader.is(r: Reader, text: str) -> bool { r.t.kind != .Text && source.same(r.source, r.t.start, r.t.end, text) }
+fn Reader.peek(mut r: Reader) -> Token fails { Syntax, source.TooMuch } { r.after(r.t)? }
+fn Reader.after(mut r: Reader, t: Token) -> Token fails { Syntax, source.TooMuch } { r.may.step(r.t.start)?; next_token(r.source, t.end, mut r.comments)? }
+fn Reader.token_is(r: Reader, t: Token, text: str) -> bool { t.kind != .Text && source.same(r.source, t.start, t.end, text) }
+fn Reader.next_is(mut r: Reader, text: str) -> bool fails { Syntax, source.TooMuch } { let t = r.peek()?; r.token_is(t, text) }
+fn Reader.eat(mut r: Reader, text: str) -> bool fails { Syntax, source.TooMuch } { if r.is(text) { r.step()?; true } else { false } }
+fn Reader.need(mut r: Reader, text: str) fails { Syntax, source.TooMuch } { if !r.eat(text)? { fail r.want(text) } }
+/// The end of a statement: `;`, or a place where one may be left out.
+fn Reader.semi(mut r: Reader) fails { Syntax, source.TooMuch } {
+    if r.eat(";")? || r.t.fresh_line || r.t.kind == .End || r.is("}") { return }
+    fail r.want("the end of a statement")
+}
+
+// Nodes
+
+fn Reader.open(mut r: Reader, kind: Kind, start: u64) -> Id {
+    r.nodes.push(Node { kind, start, end: start })
+    Id { at: (r.nodes.len() - 1).to_u32() }
+}
+fn Reader.close(mut r: Reader, n: Id) -> Id { r.nodes[n.at.to_u64()].end = r.prev; n }
+fn Reader.adopt(mut r: Reader, parent: Id, child: Id, role: Role) {
+    let p = parent.at.to_u64()
+    let last = r.nodes[p].last
+    if last.is_some() { r.nodes[last.at.to_u64()].next = child } else { r.nodes[p].first = child }
+    r.nodes[p].last = child
+    r.nodes[child.at.to_u64()].parent = parent
+    r.nodes[child.at.to_u64()].role = role
+}
+/// A node that starts where one already read does, and holds it.
+fn Reader.wrap(mut r: Reader, kind: Kind, inner: Id, role: Role) -> Id {
+    let n = r.open(kind, if inner == r.wrapped && inner.is_some() { r.wrapped_at } else { r.nodes[inner.at.to_u64()].start })
+    r.adopt(n, inner, role)
+    n
+}
+/// The one token here, as a node.
+fn Reader.leaf(mut r: Reader, kind: Kind) -> Id fails { Syntax, source.TooMuch } { let n = r.open(kind, r.t.start); r.step()?; r.close(n) }
+
+/// Notes that a node was written in parentheses that opened at `start`.
+fn Reader.unwrapped(mut r: Reader, n: Id, start: u64) -> Id { r.nodes[n.at.to_u64()].flags.wrapped = true; r.wrapped = n; r.wrapped_at = start; n }
+
+fn Reader.mark(r: Reader) -> Mark { Mark { nodes: r.nodes.len(), t: r.t, prev: r.prev, depth: r.may.depth_now() } }
+/// Forgets everything read since the mark. A node opened before it must have gained no child since.
+fn Reader.back(mut r: Reader, m: Mark) { r.nodes.truncate(m.nodes); r.t = m.t; r.prev = m.prev; r.may.back_to(m.depth); r.wrapped = NONE }
+
+/// A name: any word, since most keywords may name a property.
+fn Reader.name(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    if r.t.kind == .Private { return r.leaf(.Private)? }
+    if r.t.kind != .Word { fail r.want("a name") }
+    r.leaf(.Name)?
+}

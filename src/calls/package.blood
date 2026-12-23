@@ -1,0 +1,6 @@
+/// Calls to the outside, in four languages, that nothing would ever stop waiting for.
+Package {
+    name: "calls"
+    deps: [Dep { name: "source" }, Dep { name: "script" }, Dep { name: "flow" }, Dep { name: "regex", source: .Blood }]
+    caps: []
+}

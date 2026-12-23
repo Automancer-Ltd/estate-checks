@@ -1,0 +1,106 @@
+namespace calls
+
+/// Steps for each byte of Blood source.
+const BLOOD_STEPS: u64 = 8
+
+@derive(Copy)
+struct Word { at: u64, end: u64 }
+
+/// Processes and connections with no time limit. A command is judged only in the function that makes it: one that arrives as a
+/// parameter is its maker's business. Tests have a limit of their own.
+fn in_blood(s: [u8]) -> Vec<Call> fails { source.TooMuch } {
+    let out: Vec<Call> = []
+    let may = source.Allowance.for_bytes(s.len(), BLOOD_STEPS)
+    let words: Vec<Word> = []
+    let depth: u64 = 0
+    let body: Option<u64> = .None      // the depth of the function being read
+    let (opens, tests) = (false, false)  // after `fn` or `test`, before its body
+    let i: u64 = 0
+    while i < s.len() {
+        may.step(i)?
+        let c = s[i]
+        if c == '/' && source.at(s, i + 1) == '/' { i = source.line_end(s, i); continue }
+        if c == '"' { i = blood_text_end(s, i); continue }
+        if c == '\'' { i += if source.at(s, i + 1) == '\\' { 4u64 } else { 3 }; continue }
+        if source.is_word(c) {
+            let end = i
+            while end < s.len() && (source.is_word(s[end]) || (s[end] == '.' && source.is_word(source.at(s, end + 1)))) { end += 1 }
+            if source.same(s, i, end, "r") && (source.at(s, end) == '"' || source.at(s, end) == '#') { i = raw_text_end(s, end); continue }
+            if body.is_none() && (source.same(s, i, end, "fn") || source.same(s, i, end, "test")) { opens = true; tests = source.same(s, i, end, "test"); words.clear() }
+            words.push(Word { at: i, end })
+            i = end
+            continue
+        }
+        if c == '{' {
+            depth += 1
+            // `needs { .. }` and the like belong to the signature.
+            let clause = words.len() > 0 && { let w = words[words.len() - 1]; source.text(s, w.end, i).trim() == "" && is_clause(source.text(s, w.at, w.end)) }
+            if opens && !clause { opens = false; body = .Some(depth); words.clear() }
+        }
+        if c == '}' {
+            if body is .Some(d) && d == depth { if !tests { judge_function(s, words, mut out) }; body = .None; words.clear() }
+            depth = depth.saturating_sub(1)
+        }
+        i += 1
+    }
+    out
+}
+fn is_clause(word: str) -> bool { match word { "needs" | "fails" | "from" | "requires" | "ensures" => true, _ => false } }
+
+/// Past `"text"` or `"""text"""`.
+fn blood_text_end(s: [u8], from: u64) -> u64 {
+    let long = source.at(s, from + 1) == '"' && source.at(s, from + 2) == '"'
+    let i = from + if long { 3u64 } else { 1 }
+    while i < s.len() {
+        if s[i] == '\\' && !long { i += 2; continue }
+        if s[i] == '"' && (!long || (source.at(s, i + 1) == '"' && source.at(s, i + 2) == '"')) { return i + if long { 3u64 } else { 1 } }
+        i += 1
+    }
+    s.len()
+}
+/// Past `r#"text"#`, given where its marks start.
+fn raw_text_end(s: [u8], from: u64) -> u64 {
+    let i = from
+    while source.at(s, i) == '#' { i += 1 }
+    let marks = i - from
+    if source.at(s, i) != '"' { return i }
+    i += 1
+    while i < s.len() {
+        if s[i] == '"' { let k: u64 = 0; while k < marks && source.at(s, i + 1 + k) == '#' { k += 1 }; if k == marks { return i + 1 + marks } }
+        i += 1
+    }
+    s.len()
+}
+
+fn judge_function(s: [u8], words: Vec<Word>, mut out: Vec<Call>) {
+    let (made, limited) = (false, false)
+    for w in words {
+        let word = source.text(s, w.at, w.end)
+        let next = w.end
+        while source.is_space(source.at(s, next)) { next += 1 }
+        if word == "std.sys.command" || word == "std.sys.RawCommand.new" || (word == "std.sys.Command" && source.at(s, next) == '{') { made = true }
+        if word.ends_with(".timeout") || word == "with_timeout" || word.ends_with(".with_timeout") { limited = true }
+        // `timeout_ns: 5` and `cmd.timeout_ns = 5`, but not 0, which means none.
+        if word == "timeout_ns" || word.ends_with(".timeout_ns") { let v = next + 1; while source.is_space(source.at(s, v)) { v += 1 }; if !is_nought(s, v) { limited = true } }
+    }
+    for w in words {
+        let word = source.text(s, w.at, w.end)
+        if source.at(s, w.end) != '(' {
+            if word == "total_ms" && source.at(s, w.end) == ':' && is_nought(s, w.end + 2) { out.push(Call { rule: "blood-http-no-timeout", at: w.at, end: w.end + 3 }) }
+            continue
+        }
+        if limited { continue }
+        let end = brackets_end(s, w.end)
+        let runs = word.ends_with("Process.run") || word.ends_with("Process.run_status") || word == "std.sys.run_bytes" || word == "std.sys.run_batch" || word == "std.sys.run_bytes_batch" || word == "std.sys.run_raw_inherit"
+        if (runs && made) || word == "std.sys.run_argvs" { out.push(Call { rule: "blood-process-no-timeout", at: w.at, end }) }
+        if word.ends_with("Net.connect") && source.text(s, w.end, end).replace(" ", "").ends_with(",.None)") { out.push(Call { rule: "blood-connect-no-timeout", at: w.at, end }) }
+    }
+}
+fn is_nought(s: [u8], at: u64) -> bool { source.at(s, at) == '0' && !source.is_word(source.at(s, at + 1)) }
+/// Past the brackets that open at `from`.
+fn brackets_end(s: [u8], from: u64) -> u64 {
+    let depth: u64 = 0
+    let i = from
+    while i < s.len() { if s[i] == '(' { depth += 1 }; if s[i] == ')' { depth -= 1; if depth == 0 { return i + 1 } }; i += 1 }
+    s.len()
+}

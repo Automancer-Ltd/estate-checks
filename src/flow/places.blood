@@ -1,0 +1,91 @@
+namespace flow
+
+/// Where each node starts in the source, which `yaml` does not say.
+///
+/// Nodes come in the order they are written, so one cursor visits them all. Each text is matched as it is passed, so a wrong
+/// turn cannot go unseen.
+fn places(doc: yaml.Doc, s: [u8]) -> Vec<u64> fails { Broken } {
+    let out: Vec<u64> = []
+    let i: u64 = 0
+    for k in 0..doc.node_count() {
+        let id = yaml.NodeId { idx: k.to_u32() }
+        match doc.kind(id) {
+            .Doc => { out.push(i); continue },
+            .Map | .Seq => { out.push(past_marks(s, i, true)); continue },
+            .Alias => { i = past_marks(s, i, false); out.push(i); while i < s.len() && !ends_word(s[i]) { i += 1 }; continue },
+            .Scalar => {},
+        }
+        let text = doc.as_bytes(id)
+        let style = doc.scalar_style(id)
+        // A value left out has no text and no place of its own.
+        if style == .Plain && text.is_empty() { out.push(i); continue }
+        i = past_marks(s, i, false)
+        out.push(i)
+        i = match style {
+            .Plain => past_plain(s, i, text)?,
+            .Single => past_quoted(s, i, '\''),
+            .Double => past_quoted(s, i, '"'),
+            .Literal | .Folded => past_block(s, i, text)?,
+        }
+    }
+    out
+}
+
+fn ends_word(c: u8) -> bool { source.is_space(c) || c == ',' || c == ']' || c == '}' }
+
+/// Past all that is not a value: space, comments, dashes, colons, brackets, anchors and tags. A `collection` starts at its own mark.
+fn past_marks(s: [u8], from: u64, collection: bool) -> u64 {
+    let i = from
+    while i < s.len() {
+        let (c, next) = (s[i], source.at(s, i + 1))
+        let first = i == 0 || s[i - 1] == '\n'
+        let triple = first && (c == '-' || c == '.') && next == c && source.at(s, i + 2) == c
+        if ends_word(c) { i += 1 } else if c == 0xEF && next == 0xBB { i += 3 } else if triple { i += 3 } else if c == '#' || (first && c == '%') { i = source.line_end(s, i) } else if (c == '-' || c == '?' || c == ':') && (i + 1 >= s.len() || ends_word(next) || (c == ':' && i > 0 && (s[i - 1] == '"' || s[i - 1] == '\''))) {
+            if collection && c != ':' { return i }
+            i += 1
+        } else if c == '[' || c == '{' { if collection { return i }; i += 1 } else if c == '&' || c == '!' { while i < s.len() && !ends_word(s[i]) { i += 1 } } else { return i }
+    }
+    i
+}
+
+/// A plain text may cross lines, which its value joins with one space.
+fn past_plain(s: [u8], from: u64, text: [u8]) -> u64 fails { Broken } {
+    let i = from
+    for c in text {
+        if c == ' ' || c == '\n' { while source.is_space(source.at(s, i)) { i += 1 }; continue }
+        if source.at(s, i) != c { fail Broken { at: i, why: "a value is not where it should be" } }
+        i += 1
+    }
+    i
+}
+fn past_quoted(s: [u8], from: u64, quote: u8) -> u64 {
+    let i = from + 1
+    while i < s.len() {
+        if s[i] == '\\' && quote == '"' { i += 2; continue }
+        if s[i] != quote { i += 1; continue }
+        // `''` inside single quotes is one quote.
+        if quote == '\'' && source.at(s, i + 1) == quote { i += 2 } else { return i + 1 }
+    }
+    s.len()
+}
+/// A block ends at the first full line that is indented less than its own first line.
+fn past_block(s: [u8], from: u64, text: [u8]) -> u64 fails { Broken } {
+    if source.at(s, from) != '|' && source.at(s, from) != '>' { fail Broken { at: from, why: "a block of text is not where it should be" } }
+    let i = source.line_end(s, from)
+    let given = false
+    for j in from..i { if source.is_digit(s[j]) { given = true } }
+    let blank = true
+    for c in text { if c != '\n' && c != ' ' { blank = false } }
+    let indent: u64 = 0
+    while i < s.len() {
+        let e = i + 1
+        while source.at(s, e) == ' ' { e += 1 }
+        let width = e - i - 1
+        if e < s.len() && s[e] != '\n' && s[e] != '\r' {
+            if blank || (indent > 0 && width < indent) || (indent == 0 && width == 0) { return i }
+            if indent == 0 { indent = if given { 1 } else { width } }
+        }
+        i = source.line_end(s, e)
+    }
+    i
+}

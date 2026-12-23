@@ -1,0 +1,30 @@
+namespace calls
+
+/// `curl` and `wget` in the `run:` text of a workflow, or of any YAML file that has one.
+fn in_yaml(f: flow.File, limits: Limits) -> Vec<Call> {
+    let s = f.bytes.view_of()
+    let out: Vec<Call> = []
+    for r in f.runs() {
+        // The text is read as written, comments and all, so that every place is a place in the file.
+        let from = r.at
+        while from < r.end {
+            let first = source.line_start(s, from)
+            let end = source.line_end(s, from)
+            // Lines joined by a backslash are one command.
+            let last = end
+            while last < r.end && last > 0 && s[last - 1] == '\\' { last = source.line_end(s, last + 1) }
+            let said = source.text(s, first, end).trim().clone()
+            if !said.starts_with("#") && !said.starts_with("echo ") {
+                for i in from..std.num.min(end, r.end) {
+                    if i > 0 && source.is_word(s[i - 1]) { continue }
+                    for tool in ["curl", "wget"] {
+                        if !source.same(s, i, i + 4, tool) || source.is_word(source.at(s, i + 4)) { continue }
+                        if !limits.allow(source.text(s, i, last).replace("\\\n", " "), tool) { out.push(Call { rule: "workflow-$tool-no-timeout", at: i, end: i + 4 }) }
+                    }
+                }
+            }
+            from = end + 1
+        }
+    }
+    out
+}

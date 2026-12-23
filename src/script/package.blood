@@ -1,0 +1,2 @@
+/// Reads JavaScript, TypeScript and JSX into one flat tree, and says which declaration a name refers to.
+Package { name: "script", deps: [Dep { name: "source" }], caps: [] }
