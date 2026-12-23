@@ -4,15 +4,15 @@
 # look like a clean result: that is a warning, or a failed job where the step is a gate.
 home="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 program="$home/bin/${RUNNER_OS:-Linux}-${RUNNER_ARCH:-X64}"
-ACTION_HOME="$home" timeout 600 "$program" "$1"
-code=$?
-[ "$code" -eq 0 ] && exit 0
-[ "$code" -eq 10 ] && exit 1
 if [ ! -d "$home/bin" ]; then
   why="this commit holds the source and no program. Use Automancer-Ltd/estate-checks@v1, or pin a release commit"
-elif [ ! -e "$program" ]; then
+elif [ ! -x "$program" ]; then
   why="there is no program for ${RUNNER_OS:-this system} on ${RUNNER_ARCH:-this processor}"
 else
+  ACTION_HOME="$home" timeout 600 "$program" "$1"
+  code=$?
+  [ "$code" -eq 0 ] && exit 0
+  [ "$code" -eq 10 ] && exit 1
   why="the program stopped before it had an answer (exit $code)"
 fi
 level=warning

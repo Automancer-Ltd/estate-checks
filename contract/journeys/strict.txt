@@ -1,0 +1,34 @@
+The job fails.
+
+--- steps
+Prepare pull request baseline
+Run Unbounded Calls Check
+
+--- outputs
+findings-count: 1
+workflow-warnings-count: 
+lint-findings-count: 
+fallow-findings-count: 
+install-timeout-count: 
+
+--- log
+## Prepare pull request baseline
+::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
+## Run Unbounded Calls Check
+Running differential scan against baseline commit: e1d4274b99d1a6c7462228204f94517c28a4f6cb
+::warning file=a.sh,line=1,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
+Total findings: 1
+::error::Estate check failed: 1 unbounded outside call(s) detected.
+
+--- summary
+## Estate Checks: Unbounded Outside Calls
+
+:warning: **Warning:** this pull request adds **1** call(s) without a time limit (relative to baseline `e1d4274b`). Not blocking; please address.
+
+| Rule | Location | Description & Fix |
+|---|---|---|
+| `shell-curl-no-timeout` | `a.sh:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
+
+> [!TIP]
+> If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:
+> `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.

@@ -1,0 +1,61 @@
+The job goes on.
+
+--- steps
+Prepare pull request baseline
+Run Unbounded Calls Check
+Run Workflow Standards Check
+Run Shared Lint
+Run Fallow
+Run Install Timeout Check
+
+--- outputs
+findings-count: 1
+workflow-warnings-count: 0
+lint-findings-count: 0
+fallow-findings-count: 0
+install-timeout-count: 0
+
+--- log
+## Prepare pull request baseline
+::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
+Fetched 1 old file(s) that this partial clone left out.
+## Run Unbounded Calls Check
+Running differential scan against baseline commit: e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68
+::warning file=ops/call.sh,line=2,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
+Total findings: 1
+::warning title=Unbounded outside calls::1 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
+Estate check completed successfully.
+## Run Workflow Standards Check
+## Run Shared Lint
+Shared lint: no JavaScript or TypeScript files to check.
+shared-lint-count=0
+## Run Fallow
+Fallow: 0 finding(s) introduced by this pull request.
+fallow-count=0
+## Run Install Timeout Check
+Install timeouts: 0 unbounded install step(s) across 1 workflow file(s).
+install-timeout-count=0
+
+--- summary
+## Estate Checks: Unbounded Outside Calls
+
+:warning: **Warning:** this pull request adds **1** call(s) without a time limit (relative to baseline `e61ec54f`). Not blocking; please address.
+
+| Rule | Location | Description & Fix |
+|---|---|---|
+| `shell-curl-no-timeout` | `ops/call.sh:2` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
+
+> [!TIP]
+> If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:
+> `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.
+## Estate Checks: Fallow
+
+Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs/fallow). **Warning only; this never blocks.**
+
+0 finding(s) this pull request introduces.
+
+## Install timeouts: no unbounded installs
+
+Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
+
+Every package install in this repository's workflows is bounded.

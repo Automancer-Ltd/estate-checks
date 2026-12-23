@@ -1,7 +1,7 @@
 namespace flow
 
 /// The file is not YAML.
-pub struct Broken { pub at: u64, pub why: str }
+pub struct Broken { pub at: u64, pub line: u64, pub why: str }
 
 pub struct File {
     pub bytes: Vec<u8>
@@ -21,7 +21,7 @@ pub struct Stretch { pub at: u64, pub end: u64 }
 
 pub fn read(move bytes: Vec<u8>) -> File fails { Broken } {
     // The defaults bound depth, nodes and aliases, so no file can grow without end.
-    let doc = yaml.parse_all_bytes(bytes) catch { yaml.Error { line, offset, msg, .. } => fail Broken { at: offset, why: "line $line: $msg" } }
+    let doc = yaml.parse_all_bytes(bytes) catch { yaml.Error { line, offset, msg, .. } => fail Broken { at: offset, line: line, why: msg } }
     let places = places(doc, bytes)?
     let lines = source.Lines.of(bytes)
     File { bytes, doc, places, lines }

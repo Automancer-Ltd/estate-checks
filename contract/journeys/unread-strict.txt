@@ -1,0 +1,32 @@
+The job fails.
+
+--- steps
+Prepare pull request baseline
+Run Unbounded Calls Check
+
+--- outputs
+findings-count: 0
+workflow-warnings-count: 
+lint-findings-count: 
+fallow-findings-count: 
+install-timeout-count: 
+
+--- log
+## Prepare pull request baseline
+::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
+## Run Unbounded Calls Check
+Running differential scan against baseline commit: e1d4274b99d1a6c7462228204f94517c28a4f6cb
+Total findings: 0
+::warning title=Estate check could not run::2 file(s) could not be read, so nothing is known about them: .github/workflows/x.yml (line 2: unterminated flow collection); b.ts (line 1: expected a name)
+::error::Estate check failed: 2 file(s) could not be read.
+
+--- summary
+## Estate Checks: Unbounded Outside Calls
+
+
+:warning: **2 file(s) could not be read**, so nothing is known about them:
+
+| File | Why |
+|---|---|
+| `.github/workflows/x.yml` | line 2: unterminated flow collection |
+| `b.ts` | line 1: expected a name |

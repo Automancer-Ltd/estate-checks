@@ -1,0 +1,67 @@
+The job goes on.
+
+--- steps
+Prepare pull request baseline
+Run Unbounded Calls Check
+Run Workflow Standards Check
+Run Shared Lint
+Run Fallow
+Run Install Timeout Check
+
+--- outputs
+findings-count: 
+workflow-warnings-count: 4
+lint-findings-count: 0
+fallow-findings-count: 0
+install-timeout-count: 0
+
+--- log
+## Prepare pull request baseline
+::add-mask::eC1hY2Nlc3MtdG9rZW46d3Jvbmc=
+Fetching baseline commit e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68...
+## Run Unbounded Calls Check
+::warning title=Estate check could not run::Baseline commit e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68 could not be resolved in git history. To enable differential scanning on pull requests, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0').
+## Run Workflow Standards Check
+::warning file=.github/workflows/ci.yml,line=3,title=Job declares no timeout-minutes::job 'check' declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes.
+::warning file=.github/workflows/ci.yml,line=4,title=runs-on names a hosted runner label::job 'check' runs on the literal label 'ubuntu-latest'. An organisation job takes `runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}` so the monthly runner switch reaches it.
+::warning file=.github/workflows/ci.yml,line=1,title=Workflow declares no concurrency group::This workflow declares no concurrency group, so every push runs the whole matrix to completion. Add the standard block (group keyed on workflow, event and pull-request number or ref; cancel-in-progress true only on pull requests). A deploy scheduler or worker keeps its own group with cancel-in-progress: false.
+::warning file=.github/workflows/ci.yml,line=1,title=push is not filtered to a branch::`push:` carries no branch filter, so every branch push bills the whole matrix a second time alongside the pull request. Filter it to the default branch.
+Workflow standards: 4 warning(s) across 1 workflow file(s).
+workflow-standards-count=4
+::warning title=Workflow standards::4 ci-standards rule warning(s) in this repository's workflows — see the annotations and job summary. Warning only; this does not block the PR.
+Workflow standards check completed successfully.
+## Run Shared Lint
+::warning title=Shared lint could not run::git could not list the files to check (git diff failed: fatal: Invalid symmetric difference expression e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68...HEAD). A pull request needs checkout with fetch-depth: 0.
+shared-lint-count=0
+## Run Fallow
+::warning title=Fallow could not run::the pull request base e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68 is not in the checkout. A pull request needs checkout with fetch-depth: 0.
+fallow-count=0
+## Run Install Timeout Check
+Install timeouts: 0 unbounded install step(s) across 1 workflow file(s).
+install-timeout-count=0
+
+--- summary
+## Estate Checks: Unbounded Outside Calls
+
+:warning: **The check could not run:** Baseline commit e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68 could not be resolved in git history. To enable differential scanning on pull requests, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0').
+## Workflow standards: 4 warning(s)
+
+Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
+
+| Where | Rule | What to fix |
+|---|---|---|
+| `.github/workflows/ci.yml:3` | Job declares no timeout-minutes | job 'check' declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes. |
+| `.github/workflows/ci.yml:4` | runs-on names a hosted runner label | job 'check' runs on the literal label 'ubuntu-latest'. An organisation job takes `runs-on: ${{ fromJSON(vars.CI_RUNNER \|\| '"ubuntu-latest"') }}` so the monthly runner switch reaches it. |
+| `.github/workflows/ci.yml:1` | Workflow declares no concurrency group | This workflow declares no concurrency group, so every push runs the whole matrix to completion. Add the standard block (group keyed on workflow, event and pull-request number or ref; cancel-in-progress true only on pull requests). A deploy scheduler or worker keeps its own group with cancel-in-progress: false. |
+| `.github/workflows/ci.yml:1` | push is not filtered to a branch | `push:` carries no branch filter, so every branch push bills the whole matrix a second time alongside the pull request. Filter it to the default branch. |
+## Estate Checks: Shared lint
+
+:warning: **The check could not run:** git could not list the files to check (git diff failed: fatal: Invalid symmetric difference expression e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68...HEAD). A pull request needs checkout with fetch-depth: 0.
+## Estate Checks: Fallow
+
+:warning: **The check could not run:** the pull request base e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68 is not in the checkout. A pull request needs checkout with fetch-depth: 0.
+## Install timeouts: no unbounded installs
+
+Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
+
+Every package install in this repository's workflows is bounded.

@@ -16,14 +16,14 @@ pub fn allowlist(text: str) -> Vec<Allowed> fails { Damaged } {
         if line.trim().is_empty() || line.trim().starts_with("#") { continue }
         let c = [x.trim().clone() for x in line.split("\t")]
         if c.len() != 4 || c.any({ x => x.is_empty() }) { fail Damaged { why: "allowlist row $n is not `repo<TAB>workflow<TAB>job<TAB>reason`" } }
-        out.push(Allowed { repository: lower(c[0]), workflow: c[1].clone(), job: c[2].clone() })
+        out.push(Allowed { repository: source.lower(c[0]), workflow: c[1].clone(), job: c[2].clone() })
     }
     out
 }
 
 /// Every install with no limit on its step or its job.
 pub fn installs(move bytes: Vec<u8>, path: str, where_: Setting, allowed: Vec<Allowed>) -> Vec<Finding> {
-    each_workflow(move bytes, "its install steps are not proven bounded") { mut w => w.installs_are_bounded(path, lower(where_.repository), allowed) }
+    each_workflow(move bytes, "its install steps are not proven bounded") { mut w => w.installs_are_bounded(path, source.lower(where_.repository), allowed) }
 }
 
 fn Workflow.is_bounded(w: Workflow, n: yaml.NodeId) -> bool { if w.f.find(n, "timeout-minutes") is .Some(e) { w.f.text(e.value).trim().len() > 0 } else { false } }

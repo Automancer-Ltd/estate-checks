@@ -1,0 +1,86 @@
+// A GitHub on this machine: the few API paths that `tier` reads, and a private repository for `git fetch`.
+namespace journeys
+
+const REPOSITORY: str = "made/up"
+
+/// The answers it has, by path. It gives anything else a 404.
+struct GitHub { answers: Vec<Answer>, repositories: str }
+struct Answer { path: str, body: str, status: str = "200 OK", more: bool = false }
+
+/// Runs an action with this GitHub at hand, and stops it after.
+fn perform_with(hub: GitHub, release: str, folder: str, move c: Caller) -> Outcome needs { std.sys.Net, std.sys.Process, std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { NotKnown, std.sys.IoError } {
+    let listener = std.sys.Net.listen(.V4 { ip: LOCAL, port: 0 }, std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move listener)
+    let port = std.sys.Net.local_port(listener)?
+    let address = "http://127.0.0.1:$port"
+    c.env.push("GITHUB_API_URL=$address")
+    c.env.push("GITHUB_SERVER_URL=$address")
+    c.env.push("REMOTE=$address/$REPOSITORY.git")
+    let done = std.sync.Atomic.new(false)
+    scope {
+        let serving = fork { while !done.load(.SeqCst) { let _ = try serve_one(hub, listener) } }
+        let out: Result<Outcome, NotKnown> = try {
+            perform(release, folder, c) catch {
+                NotKnown { what } => fail NotKnown { what },
+                flow.Broken { line, why, .. } => fail NotKnown { what: "the manifest, line $line: $why" },
+                std.sys.IoError { path, .. } => fail NotKnown { what: "reading or running $path" },
+                _ => fail NotKnown { what: "a text that is not text" },
+            }
+        }
+        done.store(true, .SeqCst)
+        // One last caller, so that the wait for a next one ends.
+        let _ = try { std.sys.Net.close_quiet(std.sys.Net.connect(.V4 { ip: LOCAL, port }, .None)?) }
+        std.tasks.Task.join_ok(move serving)
+        // The port is another one every time.
+        let seen = out?
+        seen.log = seen.log.replace(address, "ADDRESS")
+        seen.summary = seen.summary.replace(address, "ADDRESS")
+        seen
+    }
+}
+const LOCAL: std.sys.Ipv4Addr = std.sys.Ipv4Addr { addr: 0x7f00_0001 }
+
+/// Answers one request, and hangs up.
+fn serve_one(hub: GitHub, listener: std.os.Fd) needs { std.sys.Net, std.sys.Process, std.sys.Fs } fails { std.sys.IoError } {
+    let s = std.sys.Net.accept(listener)?
+    defer std.sys.Net.close_quiet(move s)
+    let got = std.bytes.Bytes.new()
+    loop {
+        if cut(std.text.from_utf8_lossy(got.clone().into_vec()), "\r\n\r\n") is .Some((head, _)) && got.len() >= head.len() + 4 + (std.num.parse_u64(header(head, "content-length")) ?? 0) { break }
+        if std.sys.Net.recv(s, mut got)? == 0 { return }
+    }
+    std.sys.Net.send(s, answer(hub, got.into_vec())?)?
+}
+
+/// The value of a header, by its name in small letters.
+fn header(head: str, name: str) -> str {
+    for l in head.lines() { if cut(l, ":") is .Some((k, v)) && source.lower(k) == name { return v.trim().clone() } }
+    ""
+}
+
+fn answer(hub: GitHub, request: [u8]) -> Vec<u8> needs { std.sys.Process, std.sys.Fs } fails { std.sys.IoError } {
+    let text = std.text.from_utf8_lossy(request)
+    let end = text.find("\r\n\r\n") ?? text.len()
+    let head = text[0..end].clone()
+    let words = head.lines()[0].split(" ")
+    let api = "/repos/$REPOSITORY/"
+    if words[1].starts_with(api) {
+        if header(head, "authorization") != "Bearer $TOKEN" { return reply("401 Unauthorized", "", "{}") }
+        let path = words[1][api.len()..words[1].len()].clone()
+        for a in hub.answers { if a.path == path { return reply(a.status, if a.more { "Link: <http://127.0.0.1/next>; rel=\"next\"\r\n" } else { "" }, a.body) } }
+        return reply("404 Not Found", "", "{\"message\":\"Not Found\"}")
+    }
+    // A private repository says 401 to whoever brings no token, and then git asks nobody.
+    if header(head, "authorization") != "basic ${std.enc.base64_str(std.bytes.of_str("x-access-token:$TOKEN"), .Standard)}" { return reply("401 Unauthorized", "WWW-Authenticate: Basic realm=\"made up\"\r\n", "") }
+    let target = words[1].split("?")
+    let body = "${hub.repositories}/request"
+    std.sys.Fs.write(body, request[end + 4..request.len()].to_vec())?
+    let c = std.sys.command("/bin/bash")
+    for a in ["-c", "git http-backend < \"$$BODY\""] { std.sys.arg(mut c, a) }
+    c.env = .Some(["PATH=/usr/bin:/bin:/usr/local/bin", "BODY=$body", "GIT_PROJECT_ROOT=${hub.repositories}", "GIT_HTTP_EXPORT_ALL=1", "REMOTE_ADDR=127.0.0.1", "PATH_INFO=${target[0]}", "QUERY_STRING=${if target.len() > 1 { target[1].clone() } else { "" }}", "REQUEST_METHOD=${words[0]}", "CONTENT_TYPE=${header(head, "content-type")}", "CONTENT_LENGTH=${request.len() - end - 4}", "HTTP_CONTENT_ENCODING=${header(head, "content-encoding")}", "GIT_PROTOCOL=${header(head, "git-protocol")}"])
+    let r = std.sys.run_bytes(c, 50_000_000)?
+    let out = std.bytes.of_str("HTTP/1.1 200 OK\r\nConnection: close\r\n")
+    out.append_move(r.stdout.clone())
+    out
+}
+fn reply(status: str, headers: str, body: str) -> Vec<u8> { std.bytes.of_str("HTTP/1.1 $status\r\nConnection: close\r\nContent-Length: ${body.len()}\r\n$headers\r\n$body") }

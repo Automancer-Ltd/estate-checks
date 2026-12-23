@@ -41,7 +41,7 @@ pub fn unbounded(move bytes: Vec<u8>, language: Language, limits: Limits) -> Vec
         .Script { jsx } => { let t = script.read(move bytes, jsx) catch { script.Syntax { at, want } => fail Unreadable { at, why: "expected $want" }, _ => ? }; in_script(t) },
         .Python => in_python(bytes)?,
         .Shell => in_shell(bytes, limits)?,
-        .Yaml => { let f = flow.read(bytes) catch { flow.Broken { at, why } => fail Unreadable { at, why } }; in_yaml(f, limits) },
+        .Yaml => { let f = flow.read(bytes) catch { flow.Broken { at, why, .. } => fail Unreadable { at, why } }; in_yaml(f, limits) },
         .Blood => in_blood(bytes)?,
     }
     [c.clone() for c in found if !silenced(kept, c)]

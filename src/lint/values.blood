@@ -246,8 +246,7 @@ fn Linter.shaped_name(mut l: Linter, id: script.Id) {
     // One written name can be two: `import { shape }` names the module's and ours.
     let twice = (p.kind == .ImportName && !l.t.child(x.parent, .Name).is_some()) || (p.kind == .Property && p.flags.shorthand && x.role == .Key) || (p.kind == .ExportName && !l.t.child(x.parent, .Name).is_some())
     for name in l.t.text(id).split(if x.kind == .JsxName { "." } else { " " }) {
-        if !lower(name).contains("shape") { continue }
+        if !source.lower(name).contains("shape") { continue }
         for _ in 0..(if twice { 2u64 } else { 1 }) { l.report("anti-slop/no-shape-in-symbol-names", id, "Symbol \"$name\" is named for its structure. The word \"shape\" says nothing about what the value owns or does. Fix: rename it for its domain role, for example `userShape` to `user` or `UserRecord`.") }
     }
 }
-fn lower(text: str) -> str { let out = std.bytes.of_str(text); for c in mut out { if c >= 'A' && c <= 'Z' { c += 32 } }; std.text.from_utf8_lossy(out) }

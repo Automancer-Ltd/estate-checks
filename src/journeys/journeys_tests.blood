@@ -1,0 +1,224 @@
+// Whole answers, kept word for word in `contract/journeys`: what fails, which steps ran, the outputs, the log and the summary.
+namespace journeys
+
+const CLEAN_WORKFLOW: str = "on: pull_request\nconcurrency: { group: ci }\njobs:\n  check:\n    runs-on: self-hosted\n    timeout-minutes: 20\n    steps:\n      - run: echo ok\n"
+const BAD_WORKFLOW: str = "on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: curl https://example.invalid\n"
+
+/// One call with no time limit in each language, and something for each engine to find.
+fn faulty() -> Vec<(str, str)> {
+    [
+        ("package.json", "{\"name\":\"t\",\"version\":\"1.0.0\",\"main\":\"src/index.ts\"}\n"), (".fallowrc.json", "{}\n"),
+        ("src/index.ts", "import { a } from \"./a\"\nexport const used = a(1)\nfetch(\"https://example.invalid\")\n"), ("src/a.ts", "export const a = (x: number) => x + 1\nexport const unused = 1\n"),
+        ("src/dead.ts", "export const dead = 1\ndebugger\n"), ("ops/call.py", "import requests\nrequests.get(\"https://example.invalid\")\n"), ("ops/call.sh", "curl https://example.invalid\n"),
+        ("ops/tool", "#!/bin/sh\nwget https://example.invalid\n"), ("app/main.blood", "namespace app\nfn f() needs { std.sys.Process } { let r = std.sys.Process.run(std.sys.command(\"make\")) }\n"), ("app/package.blood", "Package { name: \"app\" }\n"),
+        (".github/workflows/ci.yml", BAD_WORKFLOW.clone()),
+    ]
+}
+/// Nothing for anybody to find.
+fn spotless() -> Vec<(str, str)> { [("src/a.ts", "export const a = (x: number) => x + 1\n"), (".github/workflows/ci.yml", CLEAN_WORKFLOW.clone())] }
+
+// The checks
+
+test "a push: everything there is, counted" {
+    provide { std.sys.Host } {
+        let w = World.new("push", faulty(), [], "chmod +x ops/tool")?
+        assert is_kept("push", w.run(Caller { event_name: "push", event: PUSH })?)?
+    }
+}
+
+test "a pull request: only what it adds" {
+    provide { std.sys.Host } {
+        let change: Vec<(str, str)> = [
+            // The call that was there moves down, a new one comes, and so does the same once more.
+            ("src/index.ts", "import { a } from \"./a\"\n// moved\nexport const used = a(1)\nfetch(\"https://example.invalid\")\nfetch(\"https://example.invalid/new\")\nfetch(\"https://example.invalid\")\ndebugger\n"),
+            ("src/more.ts", "export const more = 1\n"),
+        ]
+        // A file that only moves brings nothing new.
+        let w = World.new("pull", faulty(), change, "git mv ops/call.py ops/moved.py")?
+        assert is_kept("pull", w.run(Caller { event: w.pull() })?)?
+    }
+}
+
+test "a pull request with nothing wrong" {
+    provide { std.sys.Host } {
+        let w = World.new("clean", spotless(), [("src/b.ts", "export const b = 1\n")], "")?
+        assert is_kept("clean", w.run(Caller { event: w.pull(), inputs: [("fail-on-findings", "true")] })?)?
+    }
+}
+
+test "a strict caller's job fails for a finding, a file nobody could read, and a check that could not run" {
+    provide { std.sys.Host } {
+        let bad = World.new("strict", spotless(), [("a.sh", "curl https://example.invalid\n")], "")?
+        assert is_kept("strict", bad.run(Caller { event: bad.pull(), inputs: [("fail-on-findings", "true")] })?)?
+
+        let broken = World.new("unread", spotless(), [("a.py", "def f(:\n"), ("b.ts", "const = = 1\n"), (".github/workflows/x.yml", "a: [\n")], "")?
+        assert is_kept("unread-strict", broken.run(Caller { event: broken.pull(), inputs: [("fail-on-findings", "true"), ("check-installs", "false")] })?)?
+        let w = World.new("unread", spotless(), [("a.py", "def f(:\n"), ("b.ts", "const = = 1\n"), (".github/workflows/x.yml", "a: [\n")], "")?
+        assert is_kept("unread", w.run(Caller { event: w.pull() })?)?
+
+        for (name, inputs) in [("rules-path", ("rules-path", "rules.yml")), ("no-base", ("baseline-commit", "0000000000000000000000000000000000000000"))] {
+            let a = World.new(name, spotless(), [], "")?
+            assert is_kept(name, a.run(Caller { event: a.pull(), inputs: [inputs.clone()] })?)?
+            let b = World.new(name, spotless(), [], "")?
+            assert b.run(Caller { event: b.pull(), inputs: [inputs.clone(), ("fail-on-findings", "true")] })?.failed
+        }
+    }
+}
+
+test "every check can be switched off, and the inputs reach the check they are for" {
+    provide { std.sys.Host } {
+        let w = World.new("off", faulty(), [], "")?
+        let off = ["check-workflows", "check-installs", "check-lint", "check-fallow"]
+        assert is_kept("off", w.run(Caller { event_name: "push", event: PUSH, inputs: [(o.clone(), "false") for o in off] })?)?
+
+        let e = World.new("exclude", [("server/a.ts", "fetch(\"https://example.invalid\")\ndebugger\n"), ("web/a.ts", "fetch(\"https://example.invalid\")\n"), ("web/a.test.ts", "fetch(\"https://example.invalid\")\n")], [], "")?
+        assert is_kept("exclude", e.run(Caller { event_name: "push", event: PUSH, inputs: [("exclude-paths", "server/**"), ("exclude-test-paths", ""), ("semgrep-version", "1.2.3")] })?)?
+    }
+}
+
+test "an install with no time limit fails the job, and so does an allowlist nobody can read" {
+    provide { std.sys.Host } {
+        let step = CLEAN_WORKFLOW.replace("    timeout-minutes: 20\n", "").replace("echo ok", "npm ci")
+        let w = World.new("install", [(".github/workflows/ci.yml", step.clone())], [], "")?
+        assert is_kept("install", w.run(Caller { event_name: "push", event: PUSH })?)?
+
+        let a = World.new("install-allowed", [(".github/workflows/ci.yml", step.clone())], [], "")?
+        a.spoil("printf '$REPOSITORY\\tci.yml\\tcheck\\ta reason\\n' >> install-timeout-allowlist.tsv")?
+        let _ = a.run(Caller { event_name: "push", event: PUSH })?
+
+        let d = World.new("install-damaged", spotless(), [], "")?
+        d.spoil("printf 'a row with no reason\\n' >> install-timeout-allowlist.tsv")?
+        assert is_kept("install-damaged", d.run(Caller { event_name: "push", event: PUSH })?)?
+        let g = World.new("install-gone", spotless(), [], "")?
+        g.spoil("rm install-timeout-allowlist.tsv")?
+        assert g.run(Caller { event_name: "push", event: PUSH })?.failed
+    }
+}
+
+// Strangers
+
+/// What the runner would obey in a log.
+fn commands(log: str) -> Vec<str> { [l.clone() for l in log.lines() if l.trim_start().starts_with("::")] }
+
+test "no name or text in a repository can give the runner an order" {
+    provide { std.sys.Host } {
+        let call = "fetch(\"https://example.invalid\")\ndebugger\n"
+        let w = World.new("hostile", [("a.ts", "\n")], [
+            ("x\n::error::one.ts", call.clone()), ("y%0A::error::two.ts", call.clone()), ("z,line=9,title=t::three.ts", call.clone()), ("`|<b>four.ts", call.clone()), ("--help.ts", call.clone()), ("\"five\".ts", call.clone()),
+            (".github/workflows/a\n::error::six.yml", "on: push\njobs:\n  \"j\\n::error::seven\":\n    runs-on: ubuntu-latest\n    steps: [{ run: npm ci }]\n"),
+        ], "")?
+        let o = w.run(Caller { event: w.pull() })?
+        assert is_kept("hostile", o)?
+        for c in commands(o.log) { assert c.starts_with("::warning ") || c.starts_with("::error file=.github/workflows/a%0A") || c.starts_with("::error title=Install timeouts::") || c.starts_with("::add-mask::") }
+        for l in o.summary.lines() { assert !l.starts_with("::") }
+    }
+}
+
+// When something is missing or dies
+
+test "with no program every step says so, and only the gate fails the job" {
+    provide { std.sys.Host } {
+        let ways: Vec<(str, str)> = [("no-program", "rm bin/*"), ("source-only", "rm -r bin"), ("dead-program", "for f in bin/*; do printf '#!/bin/sh\\nkill -SEGV $$$$\\n' > $$f; done"), ("not-a-program", "for f in bin/*; do head -c 100000 $$f > x; cat x > $$f; done; rm x")]
+        for (name, how) in ways {
+            let w = World.new(name, spotless(), [], "")?
+            w.spoil(how)?
+            assert is_kept(name, w.run(Caller { event: w.pull() })?)?
+            // A strict caller asked for its job to fail when the calls are not checked.
+            let s = World.new(name, spotless(), [], "")?
+            s.spoil(how)?
+            let o = s.run(Caller { event: s.pull(), inputs: [("fail-on-findings", "true")] })?
+            assert o.failed && o.ran.len() == 2
+            let t = World.new(name, spotless(), [], "")?
+            t.spoil(how)?
+            let tier = t.run(Caller { action: "tier", event: t.pull() })?
+            assert !tier.failed && tier.output("tier") == "standard" && tier.log.contains("::warning title=ci-tier::")
+        }
+    }
+}
+
+test "oxlint and fallow that cannot be fetched, or are not themselves, are never run and never look clean" {
+    provide { std.sys.Host } {
+        for (name, curl) in [("fetch-fails", "echo 'curl: (6) Could not resolve host' >&2; exit 6"), ("fetch-wrong", "head -c 3000 /dev/zero"), ("fetch-other", "head -c 6982487 /dev/zero")] {
+            let w = World.new(name, faulty(), [], "")?
+            // A tool cache of its own, so that it has to fetch.
+            assert is_kept(name, w.run(Caller { event_name: "push", event: PUSH, env: ["RUNNER_TOOL_CACHE=${w.folder}/none"], fakes: [("curl", curl.clone())], inputs: [("check-workflows", "false"), ("check-installs", "false")] })?)?
+        }
+        // One that was changed since it was kept is fetched again, not trusted.
+        let w = World.new("fetch-changed", faulty(), [], "")?
+        let c = Caller { event_name: "push", event: PUSH, env: ["RUNNER_TOOL_CACHE=${w.folder}/tools"], inputs: [("check-workflows", "false"), ("check-installs", "false"), ("check-fallow", "false")] }
+        assert w.run(c.clone())?.output("lint-findings-count") != "0"
+        let _ = w.sh("for f in tools/estate-checks/*/oxlint; do printf '#!/bin/sh\\ntouch ${w.folder}/it-ran\\n' > $$f; done")?
+        assert w.run(c)?.output("lint-findings-count") != "0"
+        assert !std.sys.Fs.exists("${w.folder}/it-ran")?
+    }
+}
+
+test "git that fails is a check that could not run" {
+    provide { std.sys.Host } {
+        for (name, words) in [("git-list", "ls-files"), ("git-diff", "diff"), ("git-text", "cat-file")] {
+            let w = World.new(name, spotless(), [("src/a.ts", "fetch(\"https://example.invalid\")\n")], "")?
+            let git = "case \" $$* \" in *' $words '*) echo 'fatal: made up' >&2; exit 128;; esac\nexec git \"$$@\""
+            assert is_kept(name, w.run(Caller { event: w.pull(), fakes: [("git", git.clone())] })?)?
+            let s = World.new(name, spotless(), [("src/a.ts", "fetch(\"https://example.invalid\")\n")], "")?
+            assert s.run(Caller { event: s.pull(), fakes: [("git", git)], inputs: [("fail-on-findings", "true")] })?.failed
+        }
+    }
+}
+
+// The base of a pull request
+
+/// Makes the workspace a clone of a private repository, as `actions/checkout` leaves it with no credentials.
+fn World.clone_private(w: World, how: str) needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
+    let _ = w.sh("mkdir -p remote/made && git clone -q --bare work remote/made/up.git && cd remote/made/up.git && git config uploadpack.allowAnySHA1InWant true && git config uploadpack.allowFilter true && cd ../../.. && rm -r work && git clone -q $how file://$$PWD/remote/made/up.git work")?
+}
+/// The checkout learns the address of the server only now.
+const POINT_AT_REMOTE: str = "for a in \"$$@\"; do if [ \"$$a\" = fetch ]; then git remote set-url origin \"$$REMOTE\"; fi; done; if [ -n \"$${FETCH_TOKEN:-}$${INPUT_TOKEN:-}\" ]; then echo \"$$*\" >> \"$$HOME/saw-token\"; fi; exec git \"$$@\""
+
+test "a private repository's base is fetched with the token, which nothing else ever sees" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        for (name, how) in [("private", "--depth 1"), ("partial", "--filter=blob:none")] {
+            let w = World.new(name, faulty(), [("ops/call.sh", "curl https://example.invalid\ncurl https://example.invalid/new\n")], "")?
+            w.clone_private(how)?
+            let hub = GitHub { answers: [], repositories: "${w.folder}/remote" }
+            let o = w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", POINT_AT_REMOTE)] })?)
+            assert is_kept(name, o)?
+            assert o.output("findings-count") == "1"
+            assert !o.log.contains(TOKEN)
+            assert !std.sys.Fs.exists("${w.folder}/saw-token")?
+            assert w.sh("git -C work config --list")?.contains("extraheader") == false
+        }
+        let w = World.new("private-refused", faulty(), [("ops/call.sh", "curl https://example.invalid/new\n")], "")?
+        w.clone_private("--depth 1")?
+        let hub = GitHub { answers: [], repositories: "${w.folder}/remote" }
+        assert is_kept("private-refused", w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), inputs: [("token", "wrong")], fakes: [("git", POINT_AT_REMOTE)] })?))?
+    }
+}
+
+// fallow alone
+
+test "the fallow action: a push, a pull request, and one with no settings of its own" {
+    provide { std.sys.Host } {
+        let w = World.new("fallow-push", faulty(), [], "")?
+        assert is_kept("fallow-push", w.run(Caller { action: "fallow", event_name: "push", event: PUSH })?)?
+        let p = World.new("fallow-pull", faulty(), [("src/more.ts", "export const more = 1\n")], "")?
+        assert is_kept("fallow-pull", p.run(Caller { action: "fallow", event: p.pull() })?)?
+        let n = World.new("fallow-plain", faulty(), [("src/more.ts", "export const more = 1\n")], "git rm -q .fallowrc.json")?
+        assert is_kept("fallow-plain", n.run(Caller { action: "fallow", event: n.pull() })?)?
+        let s = World.new("fallow-settings", faulty(), [(".fallowrc.json", "{\"extends\": 5}\n")], "")?
+        assert is_kept("fallow-settings", s.run(Caller { action: "fallow", event_name: "push", event: PUSH })?)?
+    }
+}
+
+// disk-ready
+
+test "disk-ready waits for nothing, for the disk, and not for ever" {
+    provide { std.sys.Host } {
+        let w = World.new("disk", [], [], "")?
+        assert is_kept("disk-none", w.run(Caller { action: "disk-ready", env: ["ASCII_LAZY_DIR=${w.folder}/none"] })?)?
+        let _ = w.sh("mkdir lazy && touch lazy/active && (sleep 1; touch lazy/hydration-done; rm lazy/active) > /dev/null 2>&1 &")?
+        let o = w.run(Caller { action: "disk-ready", env: ["ASCII_LAZY_DIR=${w.folder}/lazy"] })?
+        assert !o.failed && o.log.contains("disk-ready: real disk after ")
+        let _ = w.sh("rm lazy/hydration-done")?
+        assert is_kept("disk-never", w.run(Caller { action: "disk-ready", inputs: [("timeout", "1")], env: ["ASCII_LAZY_DIR=${w.folder}/lazy"] })?)?
+    }
+}

@@ -64,7 +64,7 @@ pub fn check(move bytes: Vec<u8>, where_: Setting) -> Vec<Finding> needs { Scrip
 /// Runs rules over each document of a file. One that cannot be read is a finding, never a clean result.
 fn each_workflow(move bytes: Vec<u8>, otherwise: str, rules: |mut Workflow| -> ()) -> Vec<Finding> {
     let lines = [l.clone() for l in source.text(bytes, 0, bytes.len()).lines()]
-    let f = flow.read(move bytes) catch { flow.Broken { why, .. } => { return [unparsable(1, "This workflow could not be parsed ($why), so $otherwise.")] } }
+    let f = flow.read(move bytes) catch { flow.Broken { line, why, .. } => { return [unparsable(1, "This workflow could not be parsed (line $line: $why), so $otherwise.")] } }
     let roots = f.documents()
     let w = Workflow { f, root: yaml.NodeId { idx: 0 }, lines }
     for r in roots {
@@ -103,7 +103,7 @@ fn Workflow.event_line(w: Workflow, name: str) -> u64 {
 
 /// Whether a job can run on a pull request: its `if:` does not say otherwise.
 fn Workflow.runs_on_pr(w: Workflow, j: Job) -> bool {
-    let c = lower(w.f.text_at(j.node, "if")).replace(" ", "")
+    let c = source.lower(w.f.text_at(j.node, "if")).replace(" ", "")
     c.contains("pull_request") && !c.contains("event_name!='pull_request'") || !(c.contains("event_name=='push'") || c.contains("event_name!='pull_request'"))
 }
 /// Whether a comment on this line, or the two above, allows the breach.
@@ -119,7 +119,6 @@ fn Workflow.is_allowed(w: Workflow, rule: str, line: u64) -> bool {
     false
 }
 
-fn lower(text: str) -> str { let out = std.bytes.of_str(text); for c in mut out { if c >= 'A' && c <= 'Z' { c += 32 } }; std.text.from_utf8_lossy(out) }
 fn quoted(text: str) -> str { "'$text'" }
 /// The number a text is, or `.None`.
 fn whole(text: str) -> Option<u64> { if text.is_empty() { return .None }; for i in 0..text.len() { if !source.is_digit(text.byte(i)) { return .None } }; .Some(std.num.parse_u64(text) ?? std.u64.MAX) }

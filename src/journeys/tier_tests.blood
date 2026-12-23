@@ -1,0 +1,135 @@
+// `tier` over a GitHub that answers, answers wrongly, or does not answer. Whatever goes wrong, the full suite runs.
+namespace journeys
+
+const TREE: str = "1111111111111111111111111111111111111111"
+
+/// GitHub's answers for a pull request that changes these files by one line each.
+fn changing(files: [str]) -> Vec<Answer> {
+    let rows = [std.json.encode(f) for f in files]
+    [
+        Answer { path: "pulls/3/files?per_page=100&page=1", body: "[${std.text.join(["{\"filename\":$r,\"additions\":1,\"deletions\":0,\"status\":\"modified\"}" for r in rows], ",")}]" },
+        Answer { path: "git/commits/HEAD", body: "{\"tree\":{\"sha\":\"$TREE\"}}" },
+    ]
+}
+const CODE: str = "export const cost = 1;\n"
+fn tested() -> Vec<(str, str)> { [("src/cost.ts", CODE), ("tests/cost.test.ts", "import \"../src/cost\";\n"), ("docs/guide.md", "Guide\n")] }
+
+/// The checkout that `tier` does for itself: the workspace starts empty, and this fills it.
+const CHECKOUT: str = "cp -r ../kept/. ."
+
+/// Runs `tier` on a workspace that holds nothing until it checks out. The commit under test is the one that was kept.
+fn World.tier(w: World, answers: Vec<Answer>, move c: Caller) -> Outcome needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.tasks.Tasks } fails { NotKnown, std.sys.IoError } {
+    let _ = w.sh("mv work kept && mkdir work")?
+    let head = w.sh("git -C kept rev-parse HEAD")?.trim().clone()
+    c.action = "tier"
+    c.env.push("GITHUB_SHA=$head")
+    let known = [Answer { path: a.path.replace("HEAD", head), ..a.clone() } for a in answers]
+    w.anywhere(perform_with(GitHub { answers: known, repositories: w.folder.clone() }, w.release, w.folder, move c)?)
+}
+
+test "a tier for each kind of change, whole" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        for (name, file) in [("tier-docs", "docs/guide.md"), ("tier-small", "src/cost.ts"), ("tier-setup", "package.json")] {
+            let w = World.new(name, tested(), [], "")?
+            assert is_kept(name, w.tier(changing([file.clone()]), Caller { event: w.pull(), checkout: CHECKOUT })?)?
+        }
+    }
+}
+
+test "every input reaches the rule it is for" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let cases: Vec<(str, str, str, str)> = [
+            ("docs/guide.md", "docs-exclude", "docs/**", "core"), ("notes/a.txt", "docs-paths", "notes/**", "none"), ("src/cost.ts", "full-paths", "src/**", "standard"),
+            ("src/cost.ts", "small-max-files", "0", "standard"), ("src/cost.ts", "small-max-lines", "0", "standard"), ("src/cost.ts", "core-max-tests", "0", "standard"),
+            ("src/cost.ts", "test-globs", "elsewhere/**", "standard"), ("docs/guide.md", "ci-full", "yes", "standard"), (".agents/skills/a/SKILL.md", "docs-include", ".agents/skills/a/**", "none"),
+        ]
+        for (file, input, value, want) in cases {
+            let files = tested()
+            files.push(("notes/a.txt", "Note\n"))
+            files.push((".agents/skills/a/SKILL.md", "Skill\n"))
+            let w = World.new("tier-$input", files, [], "")?
+            let o = w.tier(changing([file.clone()]), Caller { event: w.pull(), checkout: CHECKOUT, inputs: [(input.clone(), value.clone())] })?
+            assert "$input: ${o.output("tier")}" == "$input: $want"
+            let p = World.new("tier-$input", files, [], "")?
+            assert p.tier(changing([file.clone()]), Caller { event: p.pull(), checkout: CHECKOUT })?.output("tier") != want
+        }
+    }
+}
+
+test "whatever GitHub, git or the checkout do, doubt is the full suite" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let none: Vec<Answer> = []
+        let small = changing(["src/cost.ts"])
+        let cut_short = changing(["src/cost.ts"])
+        cut_short[0].body = "[{\"filename\":\"src/cost.ts\""
+        let refused = changing(["src/cost.ts"])
+        refused[0].status = "403 Forbidden"
+        let more = changing(["src/cost.ts"])
+        // It says there is another page, and has none.
+        more[0].more = true
+        let cases: Vec<(str, Vec<Answer>, Caller)> = [
+            ("no-answer", none, Caller {}),
+            ("cut-short", cut_short, Caller {}),
+            ("refused", refused, Caller {}),
+            ("page-missing", more, Caller {}),
+            ("no-curl", small.clone(), Caller { fakes: [("curl", "exit 127")] }),
+            ("curl-dies", small.clone(), Caller { fakes: [("curl", "curl \"$$@\" | head -c 60; kill -9 $$$$")] }),
+            ("wrong-token", small.clone(), Caller { inputs: [("token", "wrong")] }),
+            ("token-with-a-quote", small.clone(), Caller { inputs: [("token", "made-up-token\"\nurl = \"http://example.invalid")] }),
+            ("no-checkout", small.clone(), Caller { checkout: "false" }),
+            // The machine still holds what an earlier job left.
+            ("old-checkout", small.clone(), Caller { checkout: "$CHECKOUT; git checkout -q HEAD~1; exit 1" }),
+            ("empty-checkout", small.clone(), Caller { checkout: "true" }),
+            ("git-dies", small.clone(), Caller { checkout: CHECKOUT, fakes: [("git", "for a in \"$$@\"; do if [ \"$$a\" = ls-files ]; then git \"$$@\" | head -c 20; exit 1; fi; done; exec git \"$$@\"")] }),
+            ("first-look-lost", small.clone(), Caller { checkout: "$CHECKOUT; rm \"$$RUNNER_TEMP\"/*tier.json" }),
+            ("first-look-damaged", small.clone(), Caller { checkout: "$CHECKOUT; for f in \"$$RUNNER_TEMP\"/*tier.json; do head -c 40 $$f > x; mv x $$f; done" }),
+        ]
+        let seen = ""
+        for (name, answers, c) in move cases {
+            let w = World.new("tier-$name", tested(), [], "")?
+            c.event = w.pull()
+            let o = w.tier(answers, move c)?
+            assert "$name: ${o.output("tier")}, ${o.failed}" == "$name: standard, false"
+            assert !o.log.contains(TOKEN)
+            seen = "$seen$name: ${o.output("reason")}\n"
+        }
+        assert is_kept("tier-doubts", Outcome { failed: false, ran: [], outputs: [], log: seen, summary: "" })?
+    }
+}
+
+test "a caller's own full checkout is kept, and one of another commit is not" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let w = World.new("tier-reuse", tested(), [], "")?
+        let head = w.sh("git -C work rev-parse HEAD")?.trim().clone()
+        let answers = changing(["src/cost.ts"])
+        answers[1].path = answers[1].path.replace("HEAD", head)
+        let c = Caller { action: "tier", event: w.pull(), checkout: "exit 9", env: ["GITHUB_SHA=$head"] }
+        assert is_kept("tier-reuse", w.anywhere(perform_with(GitHub { answers, repositories: "" }, w.release, w.folder, move c)?))?
+
+        let other = World.new("tier-other", tested(), [], "")?
+        let d = Caller { action: "tier", event: other.pull(), env: ["GITHUB_SHA=$TREE"] }
+        let elsewhere = changing(["src/cost.ts"])
+        elsewhere[1].path = "git/commits/$TREE"
+        let o = perform_with(GitHub { answers: elsewhere, repositories: "" }, other.release, other.folder, move d)?
+        assert o.ran.any({ r => r.contains("actions/checkout, persist-credentials=false") })
+    }
+}
+
+test "a push or a tag reads GitHub only for a proof, and a missing one is the full suite" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        for (name, event, payload) in [("tier-push", "push", PUSH), ("tier-tag", "push", "{\"ref\":\"refs/tags/v1\",\"repository\":{\"default_branch\":\"main\"}}"), ("tier-dispatch", "workflow_dispatch", "{}")] {
+            let w = World.new(name, tested(), [], "")?
+            assert is_kept(name, w.tier([], Caller { event_name: event.clone(), event: payload.clone() })?)?
+        }
+    }
+}
+
+test "a stranger's file name stays one output line, and says nothing to the runner" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let w = World.new("tier-hostile", tested(), [], "")?
+        let o = w.tier(changing(["src/x\ntier=none\n::error::y.ts", "$$(touch /tmp/no)`a`.ts"]), Caller { event: w.pull(), checkout: CHECKOUT })?
+        assert is_kept("tier-hostile", o)?
+        assert o.output("tier") == "standard"
+        for c in commands(o.log) { assert c.starts_with("::notice title=ci-tier::") }
+    }
+}

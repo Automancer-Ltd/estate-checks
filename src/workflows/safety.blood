@@ -51,7 +51,7 @@ fn Workflow.actions_are_pinned(mut w: Workflow) {
     }
 }
 
-fn Workflow.is_action(w: Workflow, step: yaml.NodeId, action: str) -> bool { lower(w.f.text_at(step, "uses").trim().split("@")[0].clone()) == action }
+fn Workflow.is_action(w: Workflow, step: yaml.NodeId, action: str) -> bool { source.lower(w.f.text_at(step, "uses").trim().split("@")[0].clone()) == action }
 /// An entry of a step's `with:`.
 fn Workflow.given(w: Workflow, step: yaml.NodeId, key: str) -> Option<flow.Entry> { if w.f.find(step, "with") is .Some(e) { w.f.find(e.value, key) } else { .None } }
 
@@ -60,7 +60,7 @@ fn Workflow.checkouts_drop_credentials(mut w: Workflow) needs { Scripts } {
         let steps = w.steps(j)
         for i in 0..steps.len() {
             if !w.is_action(steps[i], "actions/checkout") { continue }
-            if w.given(steps[i], "persist-credentials") is .Some(e) { let v = lower(w.f.text(e.value).trim().clone()); if v == "false" || v.contains("$${{") { continue } }
+            if w.given(steps[i], "persist-credentials") is .Some(e) { let v = source.lower(w.f.text(e.value).trim().clone()); if v == "false" || v.contains("$${{") { continue } }
             // A partial clone fetches what it left out as it goes, and needs the token to do it.
             if w.given(steps[i], "filter").is_some() { continue }
             let later = std.text.join([w.f.text_at(steps[k], "run") for k in i + 1..steps.len()], "\n")

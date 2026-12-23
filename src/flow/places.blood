@@ -53,7 +53,7 @@ fn past_plain(s: [u8], from: u64, text: [u8]) -> u64 fails { Broken } {
     let i = from
     for c in text {
         if c == ' ' || c == '\n' { while source.is_space(source.at(s, i)) { i += 1 }; continue }
-        if source.at(s, i) != c { fail Broken { at: i, why: "a value is not where it should be" } }
+        if source.at(s, i) != c { fail Broken { at: i, line: source.Lines.of(s).number(i), why: "a value is not where it should be" } }
         i += 1
     }
     i
@@ -70,7 +70,7 @@ fn past_quoted(s: [u8], from: u64, quote: u8) -> u64 {
 }
 /// A block ends at the first full line that is indented less than its own first line.
 fn past_block(s: [u8], from: u64, text: [u8]) -> u64 fails { Broken } {
-    if source.at(s, from) != '|' && source.at(s, from) != '>' { fail Broken { at: from, why: "a block of text is not where it should be" } }
+    if source.at(s, from) != '|' && source.at(s, from) != '>' { fail Broken { at: from, line: source.Lines.of(s).number(from), why: "a block of text is not where it should be" } }
     let i = source.line_end(s, from)
     let given = false
     for j in from..i { if source.is_digit(s[j]) { given = true } }

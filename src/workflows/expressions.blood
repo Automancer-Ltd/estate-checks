@@ -68,7 +68,7 @@ fn reads_secret(texts: Vec<str>) -> bool {
     for t in texts { for e in expressions(t) { for r in readings(e.inside, "secrets") {
         let name = if r.names.len() > 0 { Option<str>.Some(r.names[0].clone()) } else { r.key.clone() }
         // `toJSON(secrets)` names none, and so reads them all.
-        match name { .Some(n) => if lower(n) != "github_token" { return true }, .None => return true }
+        match name { .Some(n) => if source.lower(n) != "github_token" { return true }, .None => return true }
     } } }
     false
 }
@@ -76,7 +76,7 @@ fn reads_secret(texts: Vec<str>) -> bool {
 /// What an expression reads that a stranger chose: a title, a body, a branch name; or `.None`.
 fn stranger_in(inside: str) -> Option<str> {
     let tight = inside.replace(" ", "")
-    let all = lower(tight).find("tojson(github") ?? tight.len()
+    let all = source.lower(tight).find("tojson(github") ?? tight.len()
     if all < tight.len() {
         // `toJSON(github)` and `toJSON(github.event...)` hold everything, strangers' words included.
         let end = tight.find_from(")", all) ?? tight.len()
@@ -103,7 +103,7 @@ fn stranger_in(inside: str) -> Option<str> {
 /// Whether a checkout's `ref:` names a pull request's own code.
 fn names_head(text: str) -> bool {
     if text.contains("refs/pull/") { return true }
-    let t = lower(text).replace(" ", "")
+    let t = source.lower(text).replace(" ", "")
     for part in ["github.head_ref", "github.event.pull_request.head", "github.event.pull_request.merge_commit_sha", "github.event.workflow_run.head_sha", "github.event.workflow_run.head_branch", "github.event.workflow_run.head_commit"] { if t.contains(part) { return true } }
     false
 }

@@ -1,0 +1,12 @@
+The job fails.
+
+--- steps
+Wait for the real disk
+
+--- outputs
+
+--- log
+## Wait for the real disk
+::error::disk-ready: workspace disk not hydrated after 1s
+
+--- summary

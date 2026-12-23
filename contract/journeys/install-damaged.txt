@@ -1,0 +1,56 @@
+The job fails.
+
+--- steps
+Run Unbounded Calls Check
+Run Workflow Standards Check
+Run Shared Lint
+Run Fallow
+Run Install Timeout Check
+
+--- outputs
+findings-count: 0
+workflow-warnings-count: 0
+lint-findings-count: 0
+fallow-findings-count: 0
+install-timeout-count: 0
+
+--- log
+## Run Unbounded Calls Check
+Running full repository scan (no baseline commit specified).
+Total findings: 0
+Estate check completed successfully.
+## Run Workflow Standards Check
+Workflow standards: 0 warning(s) across 1 workflow file(s).
+workflow-standards-count=0
+Workflow standards check completed successfully.
+## Run Shared Lint
+Shared lint: 0 finding(s) across 1 file(s) checked.
+shared-lint-count=0
+## Run Fallow
+Fallow: no package.json at the repository root; skipped.
+fallow-count=0
+## Run Install Timeout Check
+::error title=Install timeout check could not run::allowlist row 15 is not `repo<TAB>workflow<TAB>job<TAB>reason`
+Install timeouts: 0 unbounded install step(s) across 1 workflow file(s).
+install-timeout-count=0
+::error title=Install timeouts::the install-timeout check failed this run — see the annotations and job summary.
+
+--- summary
+## Estate Checks: Unbounded Outside Calls
+
+:white_check_mark: **Passed:** No unbounded network or subprocess calls detected.
+## Workflow standards: no warnings
+
+Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
+
+Every workflow in this repository satisfies the mechanical rules.
+## Estate Checks: Shared lint
+
+Automancer's shared rules. **Warning only; this never blocks.**
+
+0 finding(s) across 1 file(s) checked. Counts only; pull requests annotate the lines they add.
+
+## Install timeouts: not proven
+
+Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
+

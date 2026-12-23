@@ -1,0 +1,74 @@
+// Made-up repositories, and the answers that are kept.
+namespace journeys
+
+/// A runner's folder with a repository in it: two commits on `main`, or one when nothing changes.
+struct World { folder: str, release: str, base: str }
+
+/// The same people and the same moment every time, so that every commit has the same name in every run.
+const GIT: str = "export GIT_AUTHOR_NAME=a GIT_AUTHOR_EMAIL=a@example.invalid GIT_AUTHOR_DATE='2026-01-01T00:00:00Z' GIT_COMMITTER_NAME=a GIT_COMMITTER_EMAIL=a@example.invalid GIT_COMMITTER_DATE='2026-01-01T00:00:00Z'"
+
+/// Makes one, in a new folder. `moves` is bash that changes the repository between the two commits, before `change` is written.
+fn World.new(name: str, before: Vec<(str, str)>, change: Vec<(str, str)>, moves: str) -> World needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
+    let folder = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/journeys/$name"
+    let release = std.sys.Env.var("JOURNEYS_RELEASE") ?? fail NotKnown { what: "which release to run. tools/check makes one and names it in JOURNEYS_RELEASE" }
+    if std.sys.Fs.exists(folder)? { std.sys.Fs.remove_tree(folder)? }
+    let w = World { folder: folder.clone(), release, base: "" }
+    std.sys.Fs.make_dir_all("$folder/work")?
+    let _ = w.sh("git init -q -b main work")?
+    w.write(before)?
+    w.base = w.commit("base")?
+    let _ = w.sh("cd work\n$moves")?
+    w.write(change)?
+    let _ = w.commit("change")?
+    w
+}
+fn World.write(w: World, files: Vec<(str, str)>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for (path, text) in files {
+        let at_ = "${w.folder}/work/$path"
+        std.sys.Fs.make_dir_all(std.path.parent(at_) ?? w.folder)?
+        std.sys.write_text(at_, text)?
+    }
+}
+/// Commits all there is, and says which commit that is.
+fn World.commit(w: World, message: str) -> str needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } { w.sh("cd work && git add -A && git commit -qm $message --allow-empty && git rev-parse HEAD")?.trim().clone() }
+/// Runs bash in the runner's folder.
+fn World.sh(w: World, script: str) -> str needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
+    let r = bash(w.folder, "$GIT\n$script", ["PATH=${std.sys.Env.var("PATH") ?? ""}", "HOME=${w.folder}", "GIT_CONFIG_NOSYSTEM=1"])?
+    if !r.ok { fail NotKnown { what: "how to set up: $script\n${r.text}" } }
+    r.text
+}
+/// A release of its own for this world, so that it can be spoiled.
+fn World.spoil(mut w: World, script: str) needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
+    let _ = w.sh("cp -r '${w.release}' release\ncd release\n$script")?
+    w.release = "${w.folder}/release"
+}
+
+/// The event of a pull request from the first commit.
+fn World.pull(w: World) -> str { "{\"pull_request\":{\"number\":3,\"labels\":[],\"base\":{\"sha\":\"${w.base}\"}},\"repository\":{\"default_branch\":\"main\"}}" }
+const PUSH: str = "{\"ref\":\"refs/heads/main\",\"repository\":{\"default_branch\":\"main\"}}"
+
+/// Runs an action and takes it apart from the machine it ran on.
+fn World.run(w: World, move c: Caller) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { NotKnown, flow.Broken, std.sys.IoError, std.json.Bad, std.Malformed } { w.anywhere(perform(w.release, w.folder, c)?) }
+fn World.anywhere(w: World, move o: Outcome) -> Outcome {
+    // Bash names the number of a process that a signal ended.
+    o.log = std.text.join(["$l\n" for l in o.log.replace(w.folder, "FOLDER").lines() if !l.starts_with("FOLDER/release/run.sh: line ")], "")
+    o.summary = o.summary.replace(w.folder, "FOLDER")
+    o.outputs = [(k.clone(), v.replace(w.folder, "FOLDER")) for (k, v) in o.outputs]
+    o.ran = [r.replace(w.folder, "FOLDER") for r in o.ran]
+    o
+}
+
+/// Whether the whole answer is the one that is kept. With `JOURNEYS_KEEP` set the new one is kept instead, for a person to read.
+fn is_kept(name: str, o: Outcome) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let file = "contract/journeys/$name.txt"
+    let now = o.show()
+    if std.sys.Env.var("JOURNEYS_KEEP").is_some() { std.sys.write_text(file, now)?; return true }
+    let kept = std.sys.Fs.read_text(file) catch { _ => "" }
+    if kept == now { return true }
+    // The first line that is not the same says most.
+    let (a, b) = (kept.lines(), now.lines())
+    let i: u64 = 0
+    while i < a.len() && i < b.len() && a[i] == b[i] { i += 1 }
+    let _ = try std.sys.Stdio.write_err_bytes(std.bytes.of_str("$file, line ${i + 1}\n  kept: ${if i < a.len() { a[i].clone() } else { "nothing" }}\n  now:  ${if i < b.len() { b[i].clone() } else { "nothing" }}\n"))
+    false
+}

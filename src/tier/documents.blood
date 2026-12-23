@@ -3,7 +3,7 @@ namespace tier
 
 /// Names too common to mean one file wherever they appear.
 fn is_common(name: str) -> bool {
-    match lower(name) { "readme.md" | "changelog.md" | "license.md" | "contributing.md" | "security.md" | "code_of_conduct.md" | "index.md" | "agents.md" | "claude.md" | "spec.md" | "notes.md" | "todo.md" | "plan.md" | "summary.md" | "report.md" | "design.md" => true, _ => false }
+    match source.lower(name) { "readme.md" | "changelog.md" | "license.md" | "contributing.md" | "security.md" | "code_of_conduct.md" | "index.md" | "agents.md" | "claude.md" | "spec.md" | "notes.md" | "todo.md" | "plan.md" | "summary.md" | "report.md" | "design.md" => true, _ => false }
 }
 /// Files that hold records, or list paths for a tool to skip. Neither reads a document.
 fn is_record(path: str) -> bool {

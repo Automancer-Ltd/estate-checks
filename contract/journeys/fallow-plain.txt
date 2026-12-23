@@ -1,0 +1,20 @@
+The job goes on.
+
+--- steps
+Check out the repository: actions/checkout, fetch-depth=0, persist-credentials=false
+Prepare pull request baseline
+Run Fallow
+
+--- outputs
+findings-count: 0
+report-dir: 
+
+--- log
+## Check out the repository
+## Prepare pull request baseline
+::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
+## Run Fallow
+Fallow: this repository has no .fallowrc.json, so pull requests get no fallow annotations.
+fallow-count=0
+
+--- summary

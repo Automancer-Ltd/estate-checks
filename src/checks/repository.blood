@@ -109,8 +109,9 @@ fn gained(folder: str, base: str) -> Vec<Gained> needs { Programs } fails { GitF
         if row.starts_with("+++ ") {
             // Git puts a tab after a name that has a space in it.
             let shown = row[4..row.len()].clone()
-            let name = shown.split("\t")[0].clone()
-            out.push(Gained { path: if name.starts_with("b/") { name[2..name.len()].clone() } else { "" }, lines: [] })
+            let name = unquoted(shown.split("\t")[0])
+            if !name.starts_with("b/") { fail GitFailed { why: "git diff gave a name nobody can read" } }
+            out.push(Gained { path: name[2..name.len()].clone(), lines: [] })
         }
         if row.starts_with("@@ ") && out.len() > 0 {
             let marks = row.split(" ")
@@ -121,7 +122,27 @@ fn gained(folder: str, base: str) -> Vec<Gained> needs { Programs } fails { GitF
             if new.1 > 0 { out[g].lines.push(new) }
         }
     }
-    [g.clone() for g in out if g.path.len() > 0 && g.lines.len() > 0]
+    [g.clone() for g in out if g.lines.len() > 0]
+}
+/// A name as it is on disk. A patch puts one with a quote, a backslash or a control character in quotes, as C would write it.
+fn unquoted(name: str) -> str {
+    if name.len() < 2 || !name.starts_with("\"") || !name.ends_with("\"") { return name.clone() }
+    let b = std.bytes.of_str(name[1..name.len() - 1])
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < b.len() {
+        let next = source.at(b, i + 1)
+        if b[i] != '\\' { out.push(b[i]); i += 1; continue }
+        if source.is_digit(next) && i + 3 < b.len() {
+            // Three digits, base eight.
+            out.push((next & 3) * 64 + (b[i + 2] & 7) * 8 + (b[i + 3] & 7))
+            i += 4
+            continue
+        }
+        out.push(match next { 'a' => 7, 'b' => 8, 't' => '\t', 'n' => '\n', 'v' => 11, 'f' => 12, 'r' => '\r', _ => next })
+        i += 2
+    }
+    std.text.from_utf8_lossy(out)
 }
 /// `+12,3` is three lines from line 12; `+12` is one.
 fn hunk(mark: str) -> (u64, u64) {

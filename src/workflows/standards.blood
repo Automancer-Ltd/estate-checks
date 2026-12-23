@@ -102,7 +102,7 @@ fn Workflow.runners_are_small(mut w: Workflow) {
 }
 /// `blacksmith-8vcpu` or larger, named or picked by an expression.
 fn is_large(label: str) -> bool {
-    let l = lower(label)
+    let l = source.lower(label)
     let from = l.find("blacksmith") ?? l.len()
     for size in ["8", "16", "32", "64"] {
         let at_ = l.find_from("${size}vcpu", from) ?? l.len()
@@ -144,7 +144,7 @@ fn Workflow.deploys_are_guarded(mut w: Workflow) {
     if !w.events().contains("pull_request") { return }
     for j in w.jobs() {
         if w.calls_workflow(j) || w.f.texts_at(j.node, "if").len() > 0 { continue }
-        let names = lower("${j.key} ${std.text.join(w.f.texts_at(j.node, "name"), " ")}")
+        let names = source.lower("${j.key} ${std.text.join(w.f.texts_at(j.node, "name"), " ")}")
         if names.contains("deploy") || names.contains("release") || names.contains("publish") {
             w.report("unguarded-deploy-job", j.line, "job ${quoted(j.key)} looks like a deploy/release/publish job in a workflow that runs on pull requests, but declares no job-level `if:`. The runner still starts on every PR, paying for a runner that only skips its steps. Guard the job itself, e.g. `if: github.event_name == 'push' && github.ref == 'refs/heads/main'`.")
         }

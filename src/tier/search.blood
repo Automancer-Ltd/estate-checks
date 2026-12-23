@@ -50,7 +50,7 @@ fn is_code(path: str) -> bool {
 
 /// Files that exist to serve tests: fixtures, helpers, mocks, factories, setup.
 fn serves_tests(path: str) -> bool {
-    let parts = lower(path).split("/")
+    let parts = source.lower(path).split("/")
     for i in 0..parts.len() - 1 {
         match parts[i] { "fixture" | "fixtures" | "__fixtures__" | "__mocks__" | "mock" | "mocks" | "testdata" | "test-data" | "test_data" | "testing" | "test-utils" | "testutils" | "test_utils" | "test-helpers" | "test_helpers" | "testhelpers" | "support" | "helper" | "helpers" | "factories" | "harness" | "e2e" => return true, _ => {} }
     }
@@ -60,7 +60,6 @@ fn serves_tests(path: str) -> bool {
     for word in ["fixture", "helper", "setup", "teardown", "mock", "factory", "factories", "harness", "testutil", "test-util", "test_util", "test.util"] { if name[0..ending].contains(word) { return true } }
     false
 }
-fn lower(text: str) -> str { let out = std.bytes.of_str(text); for c in mut out { if c >= 'A' && c <= 'Z' { c += 32 } }; std.text.from_utf8_lossy(out) }
 
 /// A module with one of these names is imported by its folder.
 fn is_folder_module(stem: str) -> bool { stem == "index" || stem == "__init__" || stem == "mod" || stem == "main" }

@@ -1,0 +1,69 @@
+The job goes on.
+
+--- steps
+Run Unbounded Calls Check
+Run Workflow Standards Check
+Run Shared Lint
+Run Fallow
+Run Install Timeout Check
+
+--- outputs
+findings-count: 2
+workflow-warnings-count: 0
+lint-findings-count: 0
+fallow-findings-count: 0
+install-timeout-count: 0
+
+--- log
+## Run Unbounded Calls Check
+semgrep-version is no longer used: nothing here runs Semgrep.
+Running full repository scan (no baseline commit specified).
+::warning file=server/a.ts,line=1,title=exclude-paths hides server code::This file looks server-side (API route, server action, worker or backend folder) but exclude-paths skips it. Narrow exclude-paths to browser-only code.
+::warning file=web/a.test.ts,line=1,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
+::warning file=web/a.ts,line=1,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
+Total findings: 2
+::warning title=Unbounded outside calls::2 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
+Estate check completed successfully.
+## Run Workflow Standards Check
+Workflow standards: 0 warning(s) across 0 workflow file(s).
+workflow-standards-count=0
+Workflow standards check completed successfully.
+## Run Shared Lint
+Shared lint: 0 finding(s) across 2 file(s) checked.
+shared-lint-count=0
+## Run Fallow
+Fallow: no package.json at the repository root; skipped.
+fallow-count=0
+## Run Install Timeout Check
+Install timeouts: 0 unbounded install step(s) across 0 workflow file(s).
+install-timeout-count=0
+
+--- summary
+## Estate Checks: Unbounded Outside Calls
+
+:warning: **Report:** Found **2** unbounded call(s) on default branch (non-blocking).
+
+| Rule | Location | Description & Fix |
+|---|---|---|
+| `fetch-no-signal` | `web/a.test.ts:1` | Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options. |
+| `fetch-no-signal` | `web/a.ts:1` | Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options. |
+
+> [!TIP]
+> If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:
+> `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.
+## Workflow standards: no warnings
+
+Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
+
+Every workflow in this repository satisfies the mechanical rules.
+## Estate Checks: Shared lint
+
+Automancer's shared rules. **Warning only; this never blocks.**
+
+0 finding(s) across 2 file(s) checked. Counts only; pull requests annotate the lines they add.
+
+## Install timeouts: no unbounded installs
+
+Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
+
+Every package install in this repository's workflows is bounded.

@@ -1,0 +1,28 @@
+The job goes on.
+
+--- steps
+Classify the change
+Reuse the caller's checkout when it already holds the commit
+Check out the code to finish classifying: actions/checkout, persist-credentials=false, sparse-checkout=, sparse-checkout-cone-mode=true
+Finish classifying
+
+--- outputs
+tier: standard
+reason: small change: 2 files, 2 lines, but no test names _touch /tmp/noa.ts, so the planner cannot say which tests it affects, no test names src/x_tier=none_::error::y.ts, so the planner cannot say which tests it affects, running the full suite
+changed-files: ["$(touch /tmp/no)`a`.ts", "src/x\ntier=none\n::error::y.ts"]
+touched-files: ["$(touch /tmp/no)`a`.ts", "src/x\ntier=none\n::error::y.ts"]
+direct-tests: []
+
+--- log
+## Classify the change
+Checking the code for doc readers and tests.
+## Reuse the caller's checkout when it already holds the commit
+## Check out the code to finish classifying
+## Finish classifying
+Tier: standard — small change: 2 files, 2 lines, but no test names _touch /tmp/noa.ts, so the planner cannot say which tests it affects, no test names src/x_tier=none_::error::y.ts, so the planner cannot say which tests it affects, running the full suite
+::notice title=ci-tier::tier=standard tested-tree=1111111111111111111111111111111111111111
+
+--- summary
+## CI tier: `standard`
+
+small change: 2 files, 2 lines, but no test names _touch /tmp/noa.ts, so the planner cannot say which tests it affects, no test names src/x_tier=none_::error::y.ts, so the planner cannot say which tests it affects, running the full suite

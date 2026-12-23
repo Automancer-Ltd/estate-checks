@@ -85,6 +85,9 @@ fn second_look(root: str) -> tier.Decision needs { Programs, std.sys.Env, std.sy
     let text = std.sys.Fs.read_text(pending_file()) catch { _ => fail tier.Lost { why: "the first look was not saved" } }
     let p = std.json.decode<tier.Pending>(text) catch { _ => fail tier.Lost { why: "the first look cannot be read" } }
     let rules = tier_rules()?
+    // A checkout that failed may have left another commit's files here.
+    let head = git(root, ["rev-parse", "HEAD"], "") catch { GitFailed { why } => fail tier.Lost { why } }
+    if source.text(head, 0, head.len()).trim() != variable("GITHUB_SHA") { fail tier.Lost { why: "the checkout is not the commit under test" } }
     provide { InFolder(root.clone()) } { tier.finish(rules, p)? }
 }
 

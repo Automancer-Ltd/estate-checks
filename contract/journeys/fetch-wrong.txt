@@ -1,0 +1,60 @@
+The job goes on.
+
+--- steps
+Run Unbounded Calls Check
+Run Workflow Standards Check
+Run Shared Lint
+Run Fallow
+Run Install Timeout Check
+
+--- outputs
+findings-count: 5
+workflow-warnings-count: 0
+lint-findings-count: 0
+fallow-findings-count: 0
+install-timeout-count: 0
+
+--- log
+## Run Unbounded Calls Check
+Running full repository scan (no baseline commit specified).
+::warning file=.github/workflows/ci.yml,line=6,title=Unbounded outside call (workflow-curl-no-timeout)::Unbounded curl command in workflow: GitHub Actions `run:` step invokes `curl` without `--max-time` or `-m`. A hung request can exhaust runner minutes up to job timeout limits. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
+::warning file=app/main.blood,line=2,title=Unbounded outside call (blood-process-no-timeout)::Unbounded process: a command made and run here has no time limit. A child that hangs holds this program for ever. Fix: `std.sys.timeout(mut cmd, ns)`, `timeout_ns:` in the command, or `with_timeout(..)` around the call.
+::warning file=ops/call.py,line=2,title=Unbounded outside call (python-requests-no-timeout)::Unbounded requests call: `requests` network call without `timeout=` or with `timeout=None`. A dropped connection will block the thread indefinitely. Fix: Add `timeout=<seconds>` (e.g. `timeout=10` or a tuple `(connect, read)`) to the call.
+::warning file=ops/call.sh,line=1,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
+::warning file=src/index.ts,line=3,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
+Total findings: 5
+::warning title=Unbounded outside calls::5 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
+Estate check completed successfully.
+## Run Workflow Standards Check
+Workflow standards check skipped (check-workflows: false).
+## Run Shared Lint
+::warning title=Shared lint could not run::what was fetched for oxlint is not the release that was reviewed, so it was not run
+shared-lint-count=0
+## Run Fallow
+::warning title=Fallow could not run::what was fetched for fallow is not the release that was reviewed, so it was not run
+fallow-count=0
+## Run Install Timeout Check
+Install timeout check skipped (check-installs: false).
+
+--- summary
+## Estate Checks: Unbounded Outside Calls
+
+:warning: **Report:** Found **5** unbounded call(s) on default branch (non-blocking).
+
+| Rule | Location | Description & Fix |
+|---|---|---|
+| `workflow-curl-no-timeout` | `.github/workflows/ci.yml:6` | Unbounded curl command in workflow: GitHub Actions `run:` step invokes `curl` without `--max-time` or `-m`. A hung request can exhaust runner minutes up to job timeout limits. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
+| `blood-process-no-timeout` | `app/main.blood:2` | Unbounded process: a command made and run here has no time limit. A child that hangs holds this program for ever. Fix: `std.sys.timeout(mut cmd, ns)`, `timeout_ns:` in the command, or `with_timeout(..)` around the call. |
+| `python-requests-no-timeout` | `ops/call.py:2` | Unbounded requests call: `requests` network call without `timeout=` or with `timeout=None`. A dropped connection will block the thread indefinitely. Fix: Add `timeout=&lt;seconds>` (e.g. `timeout=10` or a tuple `(connect, read)`) to the call. |
+| `shell-curl-no-timeout` | `ops/call.sh:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
+| `fetch-no-signal` | `src/index.ts:3` | Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options. |
+
+> [!TIP]
+> If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:
+> `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.
+## Estate Checks: Shared lint
+
+:warning: **The check could not run:** what was fetched for oxlint is not the release that was reviewed, so it was not run
+## Estate Checks: Fallow
+
+:warning: **The check could not run:** what was fetched for fallow is not the release that was reviewed, so it was not run
