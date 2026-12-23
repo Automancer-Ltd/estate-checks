@@ -34,8 +34,9 @@ const CALLS_HEADING: str = "Estate Checks: Unbounded Outside Calls"
 
 fn calls_step(move r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
     let strict = variable("INPUT_FAIL_ON_FINDINGS") == "true"
-    let stop = if strict { 1u8 } else { 0 }
+    let stop = if strict { FAIL_JOB } else { 0 }
     if !variable("INPUT_RULES_PATH").is_empty() { could_not_run(CALLS_TITLE, CALLS_HEADING, "rules-path names a Semgrep rules file, and this check no longer uses Semgrep. Remove the input."); return stop }
+    if !variable("INPUT_SEMGREP_VERSION").is_empty() { say("semgrep-version is no longer used: nothing here runs Semgrep.") }
     if r.is_pull() {
         if r.base.is_empty() { could_not_run(CALLS_TITLE, CALLS_HEADING, "Pull request scanning requires a baseline commit SHA. To enable differential scanning, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0')."); return stop }
         if !has_commit(r.root, r.base) { could_not_run(CALLS_TITLE, CALLS_HEADING, "Baseline commit ${r.base} could not be resolved in git history. To enable differential scanning on pull requests, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0')."); return stop }
@@ -56,7 +57,7 @@ fn calls_step(move r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.
     tell_unread(CALLS_TITLE, read.unread)
     if strict && (count > 0 || read.unread.len() > 0) {
         if count > 0 { say("::error::Estate check failed: $count unbounded outside call(s) detected.") } else { say("::error::Estate check failed: ${read.unread.len()} file(s) could not be read.") }
-        return 1
+        return FAIL_JOB
     }
     if count > 0 { warn("Unbounded outside calls", "$count call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.") }
     say("Estate check completed successfully.")

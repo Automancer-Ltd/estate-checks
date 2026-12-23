@@ -33,14 +33,14 @@ fn mentions(document: str) -> Vec<Mention> {
 }
 
 /// Each document that some tracked file reads, with one such file.
-fn document_readers(documents: Vec<str>, tracked: Vec<str>) -> Vec<(str, str)> needs { Checkout } {
+fn document_readers(documents: Vec<str>, tracked: Vec<str>) -> Vec<(str, str)> needs { Checkout } fails { Lost } {
     let out: Vec<(str, str)> = []
     if documents.is_empty() { return out }
     let wanted = [mentions(d) for d in documents]
     for path in tracked {
         if out.len() == documents.len() { break }
         if is_record(path) { continue }
-        let .Ok(bytes) = Checkout.read(path) else { continue }
+        let .Ok(bytes) = Checkout.read(path)? else { continue }
         if bytes.contains(0) { continue }
         let text = std.text.from_utf8_lossy(bytes)
         let code = working_text(text)

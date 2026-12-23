@@ -2,5 +2,5 @@
 Package {
     name: "workflows"
     deps: [Dep { name: "source" }, Dep { name: "flow" }, Dep { name: "paths" }]
-    caps: []
+    caps: [], test_caps: [.Fs]
 }

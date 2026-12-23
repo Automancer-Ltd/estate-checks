@@ -5,11 +5,12 @@ namespace tier
 pub service Checkout {
     /// Every tracked path.
     fn tracked() -> Vec<str> fails { Lost }
-    /// A file's bytes, or why it has none to give.
-    fn read(path: str) -> Result<Vec<u8>, Unread>
+    /// A file's bytes, or why it has none to give. A file that is there and cannot be read is `Lost`.
+    fn read(path: str) -> Result<Vec<u8>, Unread> fails { Lost }
 }
-/// The checkout cannot be searched.
+/// The checkout cannot be searched, so nothing is known.
 pub struct Lost { pub why: str }
+/// A sparse checkout leaves files out, and very large ones are data.
 @derive(Copy, Eq)
 pub enum Unread { Missing, TooLarge }
 
@@ -20,14 +21,14 @@ pub struct Pending { pub files: Vec<Changed>, pub labels: Vec<str>, pub tested_t
 /// Finishes a decision that hangs on what the code says.
 pub fn finish(r: Rules, p: Pending) -> Decision needs { Checkout } fails { Lost } {
     let tracked = Checkout.tracked()?
-    let readers = document_readers(r.documents(p.files), tracked)
+    let readers = document_readers(r.documents(p.files), tracked)?
     let read = [d.clone() for (d, _) in readers]
     let said = if readers.is_empty() { "" } else { "; docs read by code: ${std.text.join(["$d ($by)" for (d, by) in readers], ", ")}" }
     match r.lead(p.files, p.labels, read) {
         .Full { why } => p.decided(.Standard, "$why$said"),
         .Documents { why } => p.decided(.None { why: NoneNeeded { because: .OnlyDocuments } }, "$why$said"),
         .Small { why } => {
-            let (tests, doubts) = name_tests(r, p.files, tracked)
+            let (tests, doubts) = name_tests(r, p.files, tracked)?
             if doubts.len() > 0 { p.decided(.Standard, "$why$said, but ${std.text.join(doubts, "; ")}; running the full suite") } else if tests.len() > r.core_tests { p.decided(.Standard, "$why$said, but ${tests.len()} test files name the changed code (quick limit ${r.core_tests}); running the full suite") } else {
                 let found = tests.len()
                 p.decided(.Core { tests: Named { tests } }, "$why$said; $found test file(s) name the changed code")
@@ -38,7 +39,7 @@ pub fn finish(r: Rules, p: Pending) -> Decision needs { Checkout } fails { Lost 
 
 fn Pending.decided(p: Pending, move tier: Tier, move reason: str) -> Decision { Decision { tier, reason, tested_tree: p.tested_tree.clone(), files: p.files.clone() } }
 
-fn text_of(path: str) -> Option<str> needs { Checkout } { if Checkout.read(path) is .Ok(b) { .Some(std.text.from_utf8_lossy(b)) } else { .None } }
+fn text_of(path: str) -> Option<str> needs { Checkout } fails { Lost } { if Checkout.read(path)? is .Ok(b) { .Some(std.text.from_utf8_lossy(b)) } else { .None } }
 
 // Which tests name the changed code
 
@@ -122,8 +123,9 @@ fn sits_beside(test_path: str, path: str) -> bool {
 }
 
 /// The tests that name any changed file, and every reason to doubt that the list is whole.
-fn name_tests(r: Rules, files: Vec<Changed>, tracked: Vec<str>) -> (Vec<str>, Vec<str>) needs { Checkout } {
-    let doubts = setup_changes(files, tracked)
+fn name_tests(r: Rules, files: Vec<Changed>, tracked: Vec<str>) -> (Vec<str>, Vec<str>) needs { Checkout } fails { Lost } {
+    let doubts = setup_changes(files, tracked)?
+    if doubts.len() > 0 { return ([], doubts) }
     let changed: Vec<str> = []
     for f in files { for p in f.paths() { changed.push(p.clone()) } }
     let sources = sorted([p.clone() for p in changed if !(r.is_test(p) && tracked.contains(p))])
@@ -133,7 +135,7 @@ fn name_tests(r: Rules, files: Vec<Changed>, tracked: Vec<str>) -> (Vec<str>, Ve
     let unread: Vec<str> = []
     for t in tracked {
         if !r.is_test(t) { continue }
-        let text = match Checkout.read(t) { .Ok(b) => std.text.from_utf8_lossy(b), .Err(_) => { unread.push(t.clone()); "" } }
+        let text = match Checkout.read(t)? { .Ok(b) => std.text.from_utf8_lossy(b), .Err(_) => { unread.push(t.clone()); "" } }
         let names = false
         for i in 0..sources.len() {
             if sits_beside(t, sources[i]) || keys[i].any({ k => holds_word(text, k) }) || imports(t, text, sources[i]) { names = true; counts[i] += 1 }
@@ -163,11 +165,11 @@ fn is_runner_config(path: str) -> bool {
 }
 
 /// Changed files that a test runner's config runs before every test.
-fn setup_changes(files: Vec<Changed>, tracked: Vec<str>) -> Vec<str> needs { Checkout } {
+fn setup_changes(files: Vec<Changed>, tracked: Vec<str>) -> Vec<str> needs { Checkout } fails { Lost } {
     let out: Vec<str> = []
     for config in tracked {
         if !is_runner_config(config) { continue }
-        let .Some(text) = text_of(config) else { continue }
+        let .Some(text) = text_of(config)? else { continue }
         for named in setup_files(text) {
             let base = paths.folder(config)
             let inside = if named.starts_with("<rootDir>/") { named[10..named.len()].clone() } else { named.clone() }

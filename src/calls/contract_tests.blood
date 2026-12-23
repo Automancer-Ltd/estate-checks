@@ -1,0 +1,34 @@
+// Code that must be reported and code that must not, marked by a comment on the line above: `ruleid: name` or `ok: name`.
+namespace calls
+
+fn marks(text: str) -> Vec<(u64, str)> {
+    let out: Vec<(u64, str)> = []
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let at = lines[i].find("ruleid: ") ?? lines[i].len()
+        if at == lines[i].len() { continue }
+        // The code is under its comment, and under any others.
+        let k = i + 1
+        while k < lines.len() && (lines[k].trim_start().starts_with("//") || lines[k].trim_start().starts_with("#")) { k += 1 }
+        for rule in lines[i][at + 8..lines[i].len()].clone().split(",") { out.push((k + 1, rule.trim().clone())) }
+    }
+    out
+}
+
+test "every marked call is found, and nothing else is" {
+    provide { std.sys.Host } {
+        let limits = Limits.new()?
+        let seen: Set<str> = Set.new()
+        for name in ["calls.js", "calls.ts", "calls.py", "calls.sh", "calls.yaml", "calls.blood.txt"] {
+            let bytes = std.sys.Fs.read("contract/calls/$name")?
+            let lines = source.Lines.of(bytes)
+            let wanted = ["$line $rule" for (line, rule) in marks(source.text(bytes, 0, bytes.len()))]
+            let .Some(l) = language(name.replace(".txt", ""), false, "") else { assert false; continue }
+            let got = ["${lines.number(c.at)} ${c.rule}" for c in unbounded(move bytes, l, limits)?]
+            for w in wanted { seen.insert(w.split(" ")[1].clone()) }
+            assert told(name, got) == told(name, wanted)
+        }
+        assert seen.len() == 16
+    }
+}
+fn told(name: str, move all: Vec<str>) -> str { all.sort(); "$name: ${std.text.join(all, ", ")}" }

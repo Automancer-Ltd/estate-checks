@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# tools/build <new folder> [X64|ARM64|both]: everything a release holds, made from this checkout.
+# The programs are static, for any processor of their kind. The C library is one exact version, and the compiler's store starts empty
+# every time: a used one gives a program that works the same but has other bytes.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out="$1"
+kinds="${2:-both}"
+[ "$kinds" = both ] && kinds="X64 ARM64"
+[ ! -e "$out" ] || { echo "tools/build: $out is already there" >&2; exit 1; }
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# The files that go along with the programs. tools/verify-release allows no others.
+umask 022
+plain="action.yml tier/action.yml disk-ready/action.yml disk-ready/wait.sh fallow/action.yml fallow/base.json lint/oxlint.json install-timeout-allowlist.tsv run.sh README.md"
+mkdir -p "$out/bin"
+for f in $plain; do mkdir -p "$out/$(dirname "$f")"; cp -p "$f" "$out/$f"; done
+echo "${SOURCE_COMMIT:-$(git rev-parse HEAD)}" > "$out/SOURCE"
+
+musl() { # <deb arch> <sha256>: unpacks the C library
+  curl --fail --silent --show-error --location --max-time 60 --retry 2 -o "$work/$1.deb" \
+    "https://launchpad.net/ubuntu/+archive/primary/+files/musl-dev_1.2.5-3build1_$1.deb"
+  echo "$2  $work/$1.deb" | sha256sum --check --quiet
+  dpkg-deb -x "$work/$1.deb" "$work/$1"
+}
+build() { # <kind> <deb arch> <target> <sha256>
+  musl "$2" "$4"
+  BLOOD_CPU=generic BLOOD_OBJ_CACHE=0 BLOOD_MUSL_SYSROOT="$work/$2" \
+    blood build src/checks --opt z --target "$3-unknown-linux-musl" --db "$work/store-$1" -o "$out/bin/Linux-$1"
+}
+for kind in $kinds; do
+  case "$kind" in
+    X64) build X64 amd64 x86_64 6a254be70caa3515b04e5b1abd048bc158ad6cd58a5c61a907d3deb744104dc1 ;;
+    ARM64) build ARM64 arm64 aarch64 8436abdaef50769edf60aee735d6f191372edbdc7b8fbb0458b2dd1fc86df5cd ;;
+  esac
+done
+
+echo "What every job that uses this downloads:"
+(cd "$out" && find . -type f -printf '%10s  %P\n' | sort -rn)
+echo "$(tar -C "$out" -cz . | wc -c) bytes compressed"

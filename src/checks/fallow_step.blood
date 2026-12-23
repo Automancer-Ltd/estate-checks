@@ -129,7 +129,7 @@ fn introduced(report: std.json.Value) -> Vec<Found> {
             }
         }
     }
-    [Found { rule: f.rule.clone(), path: f.path.clone(), line: f.line, message: f.message.clone() } for f in out if f.path.len() > 0]
+    [f.clone() for f in out if f.path.len() > 0]
 }
 /// The best name a finding has for itself.
 fn named(f: std.json.Value) -> str {

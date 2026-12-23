@@ -121,7 +121,7 @@ fn gained(folder: str, base: str) -> Vec<Gained> needs { Programs } fails { GitF
             if new.1 > 0 { out[g].lines.push(new) }
         }
     }
-    [Gained { path: g.path.clone(), lines: g.lines.clone() } for g in out if g.path.len() > 0 && g.lines.len() > 0]
+    [g.clone() for g in out if g.path.len() > 0 && g.lines.len() > 0]
 }
 /// `+12,3` is three lines from line 12; `+12` is one.
 fn hunk(mark: str) -> (u64, u64) {

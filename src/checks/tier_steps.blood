@@ -35,12 +35,12 @@ const MAX_SEARCHED: u64 = 2_000_000
 /// The checkout, by git's list and by reading.
 layer InFolder(move root: str): tier.Checkout needs { Programs, std.sys.Fs } {
     fn tracked() -> Vec<str> fails { tier.Lost } { fields(git(root, ["ls-files", "-z"], "") catch { GitFailed { why } => fail tier.Lost { why } }) }
-    fn read(path: str) -> Result<Vec<u8>, tier.Unread> {
+    fn read(path: str) -> Result<Vec<u8>, tier.Unread> fails { tier.Lost } {
         // A link may lead anywhere, even to a file with no end.
         let s = std.sys.Fs.lstat("$root/$path") catch { _ => { return .Err(.Missing) } }
         if s.kind != .File { return .Err(.Missing) }
         if s.len > MAX_SEARCHED { return .Err(.TooLarge) }
-        (try std.sys.Fs.read("$root/$path")).map_err({ move _ => tier.Unread.Missing })
+        .Ok(std.sys.Fs.read("$root/$path") catch { _ => fail tier.Lost { why: "$path could not be read" } })
     }
 }
 

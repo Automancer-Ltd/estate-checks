@@ -95,8 +95,15 @@ const MAX_FORMS: u64 = 1024
 
 pub struct Glob { priv forms: Vec<Vec<Piece>> }
 
-/// `docs/**/*.md` or `tests/**/*.test.{ts,tsx}`. A brace that never closes, and a stray one, are plain characters.
-pub fn Glob.of(pattern: str) -> Glob { Glob { forms: [pieces(f) for f in braces(pattern)] } }
+/// A pattern whose braces stand for too many others.
+pub struct TooMany { pub pattern: str }
+
+/// `docs/**/*.md` or `tests/**/*.test.{ts,tsx}`. From a brace that never closes, every character stands for itself.
+pub fn Glob.of(pattern: str) -> Glob fails { TooMany } {
+    let forms = forms_of(pattern)
+    if forms.len() >= MAX_FORMS { fail TooMany { pattern: pattern.clone() } }
+    Glob { forms }
+}
 
 fn pieces(pattern: str) -> Vec<Piece> {
     let out: Vec<Piece> = []
@@ -110,27 +117,28 @@ fn pieces(pattern: str) -> Vec<Piece> {
     }
     out
 }
-/// Every pattern that `{a,b}` stands for.
-fn braces(pattern: str) -> Vec<str> {
-    let (open, depth) = (pattern.len(), 0u64)
-    let cuts: Vec<u64> = []
-    for i in 0..pattern.len() {
+/// Every plain pattern that one with `{a,b}` stands for.
+fn forms_of(pattern: str) -> Vec<Vec<Piece>> {
+    let open = pattern.find("{") ?? pattern.len()
+    let head = pieces(pattern[0..open].clone())
+    if open == pattern.len() { return [head] }
+    let depth: u64 = 0
+    let from = open + 1
+    let middles: Vec<Vec<Piece>> = []
+    for i in open..pattern.len() {
         let c = pattern.byte(i)
-        if c == '{' { if depth == 0 { open = i; cuts = [i] }; depth += 1 }
-        if c == ',' && depth == 1 { cuts.push(i) }
-        if c == '}' && depth > 0 {
-            depth -= 1
-            if depth > 0 { continue }
-            cuts.push(i)
-            let out: Vec<str> = []
-            let tails = braces(pattern[i + 1..pattern.len()].clone())
-            for k in 0..cuts.len() - 1 { for middle in braces(pattern[cuts[k] + 1..cuts[k + 1]].clone()) { for tail in tails { if out.len() < MAX_FORMS { out.push("${pattern[0..open]}$middle$tail") } } } }
-            return out
-        }
+        if c == '{' { depth += 1 }
+        if (c == ',' && depth == 1) || (c == '}' && depth == 1) { middles.append_move(forms_of(pattern[from..i].clone())); from = i + 1 }
+        if c != '}' { continue }
+        depth -= 1
+        if depth > 0 { continue }
+        let out: Vec<Vec<Piece>> = []
+        let tails = forms_of(pattern[from..pattern.len()].clone())
+        for m in middles { for t in tails { if out.len() < MAX_FORMS { let all = head.clone(); all.append_move(m.clone()); all.append_move(t.clone()); out.push(all) } } }
+        return out
     }
-    let out: Vec<str> = []
-    out.push(pattern.clone())
-    out
+    for i in open..pattern.len() { head.push(.Byte { c: pattern.byte(i) }) }
+    [head]
 }
 
 pub fn Glob.matches(g: Glob, path: str) -> bool { g.forms.any({ f => pieces_match(f, path) }) }

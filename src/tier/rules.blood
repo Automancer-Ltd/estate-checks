@@ -59,7 +59,11 @@ pub struct Rules {
     core_tests: u64
 }
 
-fn globs(patterns: [str]) -> Vec<paths.Glob> { [paths.Glob.of(p) for p in patterns] }
+fn globs(patterns: [str]) -> Vec<paths.Glob> fails { BadInput } {
+    let out: Vec<paths.Glob> = []
+    for p in patterns { out.push(paths.Glob.of(p) catch { paths.TooMany { pattern } => fail BadInput { why: "$pattern stands for too many patterns" } }) }
+    out
+}
 fn any(list: Vec<paths.Glob>, path: str) -> bool { list.any({ g => g.matches(path) }) }
 fn number(text: str, otherwise: u64, name: str) -> u64 fails { BadInput } {
     if text.trim().is_empty() { return otherwise }
@@ -70,21 +74,21 @@ pub fn Rules.of(i: Inputs) -> Rules fails { BadInput } {
     let docs = paths.patterns(i.docs)
     // `none` means that nothing here is documentation.
     let none = docs.len() == 1 && docs[0] == "none"
-    let exclude = globs(PRODUCT_TEXT)
-    exclude.append_move(globs(AGENT_TEXT))
-    exclude.append_move(globs(paths.patterns(i.docs_exclude)))
-    let full = globs(ALWAYS_FULL)
-    full.append_move(globs(BLOOD))
-    full.append_move(globs(paths.patterns(i.full)))
+    let exclude = globs(PRODUCT_TEXT)?
+    exclude.append_move(globs(AGENT_TEXT)?)
+    exclude.append_move(globs(paths.patterns(i.docs_exclude))?)
+    let full = globs(ALWAYS_FULL)?
+    full.append_move(globs(BLOOD)?)
+    full.append_move(globs(paths.patterns(i.full))?)
     let tests = paths.patterns(i.tests)
     Rules {
-        docs: if none { [] } else if docs.is_empty() { globs(["**/*.md", "**/*.rst"]) } else { globs(docs) }
-        product: globs(PRODUCT_TEXT)
+        docs: if none { [] } else if docs.is_empty() { globs(["**/*.md", "**/*.rst"])? } else { globs(docs)? }
+        product: globs(PRODUCT_TEXT)?
         docs_exclude: exclude
-        docs_include: globs(paths.patterns(i.docs_include))
+        docs_include: globs(paths.patterns(i.docs_include))?
         full
-        databases: globs(DATABASE_TESTS)
-        tests: if tests.is_empty() { globs(TESTS) } else { globs(tests) }
+        databases: globs(DATABASE_TESTS)?
+        tests: if tests.is_empty() { globs(TESTS)? } else { globs(tests)? }
         small_files: number(i.small_files, 3, "small-max-files")?
         small_lines: number(i.small_lines, 50, "small-max-lines")?
         core_tests: number(i.core_tests, 30, "core-max-tests")?

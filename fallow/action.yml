@@ -34,63 +34,29 @@ runs:
         fetch-depth: 0
         persist-credentials: false
 
-    # Only this step receives the fetch credential. Read the event through the
-    # runner so no Python process imports modules from the PR with a token.
+    # Only this step receives the fetch credential, and the program hands it to git alone.
     - name: Prepare pull request baseline
       if: github.event_name == 'pull_request'
       shell: bash
       env:
-        BASE: ${{ inputs.baseline-commit || github.event.pull_request.base.sha }}
+        EVENT_NAME: ${{ github.event_name }}
+        INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
         FETCH_TOKEN: ${{ inputs.token }}
-        ACTION_PATH: ${{ github.action_path }}/..
         INPUT_CHECK_FALLOW: ${{ inputs.check-fallow }}
-      run: |
-        set -euo pipefail
-        [ -n "$BASE" ] && [ "$INPUT_CHECK_FALLOW" = "true" ] && [ -f .fallowrc.json ] || exit 0
-        if ! git rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
-          echo "Fetching baseline commit $BASE..."
-          bash "$ACTION_PATH/scripts/fetch-base.sh" "$BASE" || true
-        fi
-        # Batch missing blobs for fallow in a sparse checkout (t41677).
-        bash "$ACTION_PATH/scripts/fetch-base-blobs.sh" "$BASE" || true
+      run: '"$GITHUB_ACTION_PATH/../run.sh" base warn "Fallow could not run"'
 
     - name: Run Fallow
       id: fallow
       shell: bash
       env:
-        INPUT_CHECK_FALLOW: ${{ inputs.check-fallow }}
-        BASE: ${{ inputs.baseline-commit || github.event.pull_request.base.sha }}
-        ACTION_PATH: ${{ github.action_path }}/..
         EVENT_NAME: ${{ github.event_name }}
+        INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        INPUT_CHECK_FALLOW: ${{ inputs.check-fallow }}
         REF_NAME: ${{ github.ref_name }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-      run: |
-        set -euo pipefail
-
-        echo "findings_count=0" >> "$GITHUB_OUTPUT"
-        if [ "${INPUT_CHECK_FALLOW:-true}" != "true" ]; then
-          echo "Fallow skipped (check-fallow: false)."
-          exit 0
-        fi
-
-        # Warn-only (Waseem, 2026-12-19, as the shared lint): the script always exits 0
-        # and this step never fails the job, whatever fail-on-findings says.
-        SAVE=()
-        if [ "$EVENT_NAME" != "pull_request" ]; then
-          BASE=""
-          if [ -n "${DEFAULT_BRANCH:-}" ] && [ "$REF_NAME" = "$DEFAULT_BRANCH" ]; then
-            SAVE=(--save "${RUNNER_TEMP:-/tmp}/estate-checks-fallow-report")
-          fi
-        fi
-
-        timeout 300 python3 "$ACTION_PATH/scripts/shared-fallow.py" \
-          --root "$GITHUB_WORKSPACE" \
-          --fallow-dir "$ACTION_PATH/fallow" \
-          --work "${RUNNER_TEMP:-/tmp}/estate-checks-fallow" \
-          --base "$BASE" \
-          "${SAVE[@]}" \
-          || echo "::warning title=Fallow could not run::the fallow step stopped early (exit $?). Warning only."
-        exit 0
+      run: '"$GITHUB_ACTION_PATH/../run.sh" fallow warn "Fallow could not run"'
 
     - name: Keep Fallow Report
       if: steps.fallow.outputs.report_dir != ''

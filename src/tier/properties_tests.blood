@@ -1,0 +1,185 @@
+// What must hold for any repository, any change and any answer from GitHub.
+namespace tier
+
+/// A made-up repository. Each test names some of the sources, and each tool opens some of the documents.
+@derive(Show)
+struct World { sources: u64, documents: u64, tests: Vec<Vec<u64>>, tools: Vec<Vec<u64>> }
+
+fn World.any(mut t: std.Tape) -> World {
+    let (sources, documents) = (1 + t.pick(5), 1 + t.pick(4))
+    World { sources, documents, tests: subsets(mut t, 6, sources), tools: subsets(mut t, 3, documents) }
+}
+fn subsets(mut t: std.Tape, most: u64, of: u64) -> Vec<Vec<u64>> { [[i for i in 0..of if t.pick(3) == 2] for _ in 0..t.pick(most + 1)] }
+
+fn source_path(i: u64) -> str { "src/part$i/thing$i.ts" }
+fn test_path(i: u64) -> str { "checks/case$i.test.ts" }
+fn document_path(i: u64) -> str { "docs/guide$i.md" }
+fn tool_path(i: u64) -> str { "bin/tool$i.py" }
+
+fn World.files(w: World) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [("notes/other.ts", "export {};\n")]
+    for i in 0..w.sources { out.push((source_path(i), "export const a = $i;\n")) }
+    for i in 0..w.documents { out.push((document_path(i), "text\n")) }
+    for i in 0..w.tests.len() { out.push((test_path(i), std.text.join(["import { a } from '@app/part$s/thing$s';\n" for s in w.tests[i]], ""))) }
+    for i in 0..w.tools.len() { out.push((tool_path(i), std.text.join(["open('${document_path(d)}')\n" for d in w.tools[i]], ""))) }
+    out
+}
+
+/// Some of its files, each changed a little.
+fn World.change(w: World, mut t: std.Tape) -> Vec<Changed> {
+    let all = w.files()
+    [Changed { path: f.0.clone(), lines: t.pick(20) } for f in all if t.pick(4) == 3]
+}
+
+/// The repository, where one path cannot be read. `LIST` stands for the list of files.
+layer Made(move files: Vec<(str, str)>, move broken: str): Checkout {
+    fn tracked() -> Vec<str> fails { Lost } { if broken == LIST { fail Lost { why: "planned" } }; [f.0.clone() for f in files] }
+    fn read(path: str) -> Result<Vec<u8>, Unread> fails { Lost } {
+        if broken == path { fail Lost { why: "planned" } }
+        for f in files { if f.0 == path { return .Ok(std.bytes.of_str(f.1)) } }
+        .Err(.Missing)
+    }
+}
+const LIST: str = "the list"
+
+/// What both looks make of a change.
+fn tier_of(w: World, changes: Vec<Changed>, broken: str) -> Decision {
+    try {
+        let r = Rules.of(Inputs {})?
+        match r.lead(changes, [], []) {
+            .Full { why } => standard(why),
+            _ => provide { Made(w.files(), broken.clone()) } { finish(r, Pending { files: changes.clone(), labels: [], tested_tree: "" })? },
+        }
+    } catch { _ => standard("unsure") }
+}
+
+test "one more changed file never makes the tier cheaper" {
+    verify.property(seed: 11, trials: 1_500) { mut t =>
+        let w = World.any(mut t)
+        let some = w.change(mut t)
+        let all = w.files()
+        let more = some.clone()
+        let extra = all[t.pick(all.len())].0.clone()
+        if !some.any({ c => c.path == extra }) { more.push(Changed { path: extra, lines: t.pick(30) }) }
+        some.is_empty() || tier_of(w, more, "").tier.weight() >= tier_of(w, some, "").tier.weight()
+    }
+}
+
+test "a quick run lists every test that names a changed source, and every changed test" {
+    verify.property(seed: 12, trials: 1_500) { mut t =>
+        let w = World.any(mut t)
+        let changes = w.change(mut t)
+        let d = tier_of(w, changes, "")
+        let ok = true
+        if d.tier is .Core { .. } {
+            let listed = d.tests()
+            for i in 0..w.tests.len() {
+                let wanted = changes.any({ c => c.path == test_path(i) || w.tests[i].any({ s => c.path == source_path(s) }) })
+                if wanted && !listed.contains(test_path(i)) { ok = false }
+            }
+            // A source that no test names is not for a quick run.
+            for s in 0..w.sources { if changes.any({ c => c.path == source_path(s) }) && !w.tests.any({ names => names.contains(s) }) { ok = false } }
+        }
+        ok
+    }
+}
+
+test "nothing is run only for documents that no tool opens" {
+    verify.property(seed: 13, trials: 1_500) { mut t =>
+        let w = World.any(mut t)
+        let changes = w.change(mut t)
+        let quiet = changes.len() > 0 && changes.all({ c => c.path.starts_with("docs/") && !w.tools.any({ opens => opens.any({ d => document_path(d) == c.path }) }) })
+        (tier_of(w, changes, "").tier.weight() == 0) == quiet
+    }
+}
+
+test "one file that cannot be read never makes the tier cheaper, and one that was needed runs everything" {
+    verify.property(seed: 14, trials: 1_500) { mut t =>
+        let w = World.any(mut t)
+        let changes = w.change(mut t)
+        let whole = tier_of(w, changes, "")
+        let all = w.files()
+        let broken = all[t.pick(all.len())].0.clone()
+        let hurt = tier_of(w, changes, broken)
+        // A quick run needs every test, and no run at all needs everything that could open a document.
+        let needed = match whole.tier { .Standard => false, .Core { .. } => broken.ends_with(".test.ts"), .None { .. } => !broken.ends_with(".md") }
+        hurt.tier.weight() >= whole.tier.weight() && (!needed || hurt.tier.weight() == 2) && tier_of(w, changes, LIST).tier.weight() == 2
+    }
+}
+
+// Using an earlier pass again
+
+/// A push, and what GitHub knows of the pull request it came from. Each number says what is wrong; 0 is nothing.
+struct Past { tree: u64, head: u64, event: u64, conclusion: u64, owner: u64, job: u64, note: u64, page: u64 }
+
+layer Knows(move p: Past, move broken: str): GitHub {
+    fn get(path: str) -> Page fails { NoAnswer } {
+        if broken.len() > 0 && path.starts_with(broken) { fail NoAnswer { why: "planned" } }
+        let body = if path == "git/commits/pushed" { "{\"tree\":{\"sha\":\"same\"}}" } else if path == "git/commits/head" { "{\"tree\":{\"sha\":\"${if p.tree == 0 { "same" } else { "other" }}\"}}" } else if path == "commits/pushed/pulls" { "[{\"number\":3,\"head\":{\"sha\":\"head\",\"repo\":{\"full_name\":\"${if p.head == 0 { "o/r" } else { "fork/r" }}\"}}}]" } else if path.starts_with("actions/runs?") { "{\"workflow_runs\":[{\"id\":7,\"event\":\"${if p.event == 0 { "pull_request" } else { "push" }}\",\"conclusion\":\"${if p.conclusion == 0 { "success" } else { "failure" }}\",\"head_repository\":{\"full_name\":\"${if p.owner == 0 { "o/r" } else { "fork/r" }}\"}}]}" } else if path.starts_with("actions/runs/7/jobs") { "{\"jobs\":[{\"id\":9,\"conclusion\":\"${if p.job == 0 { "success" } else { "failure" }}\"}]}" } else if path.starts_with("check-runs/9/annotations") {
+            // The notice may be on a later page.
+            if path.ends_with("page=${p.page + 1}") { "[{\"title\":\"ci-tier\",\"message\":\"${match p.note { 0 => "tier=standard tested-tree=same", 1 => "tier=core tested-tree=same", 2 => "tier=standard tested-tree=other", _ => "" }}\"}]" } else { return Page { body: "[]", more: true } }
+        } else { fail NoAnswer { why: "nothing at $path" } }
+        Page { body }
+    }
+}
+
+fn after_push(p: Past, broken: str) -> u64 {
+    let o = Occasion { event_name: "push", event: "{\"ref\":\"refs/heads/main\",\"repository\":{\"default_branch\":\"main\"}}", repository: "o/r", sha: "pushed", ci_full: "" }
+    try { let r = Rules.of(Inputs {})?; match provide { Knows(p.clone(), broken.clone()) } { plan(r, o)? } { .Decided { d } => d.tier.weight(), .Search { .. } => 9 } } catch { _ => 2 }
+}
+
+test "a pass is used again only for the same tree, repository, event and result" {
+    verify.property(seed: 15, trials: 800) { mut t =>
+        let p = Past { tree: t.pick(4) / 3, head: t.pick(4) / 3, event: t.pick(4) / 3, conclusion: t.pick(4) / 3, owner: t.pick(4) / 3, job: t.pick(4) / 3, note: t.pick(8).saturating_sub(4), page: t.pick(3) }
+        let whole = p.tree + p.head + p.event + p.conclusion + p.owner + p.job + p.note == 0
+        after_push(p, "") == if whole { 0 } else { 2 }
+    }
+}
+
+test "no answer from GitHub, wherever it happens, runs everything" {
+    let good = Past { tree: 0, head: 0, event: 0, conclusion: 0, owner: 0, job: 0, note: 0, page: 0 }
+    assert after_push(good, "") == 0
+    for broken in ["git/commits/pushed", "git/commits/head", "commits/pushed/pulls", "actions/runs?", "actions/runs/7/jobs", "check-runs/9/annotations"] { assert after_push(good, broken) == 2 }
+}
+
+// The list of changed files
+
+/// A pull request of many files, on as many pages as GitHub would use.
+layer Lists(move names: Vec<str>, counted: u64, lost: u64): GitHub {
+    fn get(path: str) -> Page fails { NoAnswer } {
+        if path.starts_with("git/commits/") { return Page { body: "{\"tree\":{\"sha\":\"same\"}}" } }
+        let n = std.num.parse_u64(path.split("&page=")[1]) catch { _ => fail NoAnswer { why: "no page asked for" } }
+        if n == lost { fail NoAnswer { why: "planned" } }
+        let (from, to) = (std.num.min((n - 1) * 100, names.len()), std.num.min(n * 100, names.len()))
+        Page { body: "[${std.text.join(["{\"filename\":\"${names[i]}\",\"additions\":1,\"deletions\":0,\"status\":\"modified\"}" for i in from..to], ",")}]", more: to < names.len() }
+    }
+}
+fn first_look(names: Vec<str>, counted: u64, lost: u64) -> Plan fails { NoAnswer, BadInput } {
+    let event = "{\"pull_request\":{\"number\":3,\"labels\":[],\"changed_files\":$counted}}"
+    provide { Lists(names.clone(), counted, lost) } { plan(Rules.of(Inputs {})?, Occasion { event_name: "pull_request", event, repository: "o/r", sha: "m", ci_full: "" })? }
+}
+
+fn is_unsure(names: Vec<str>, counted: u64, lost: u64) -> bool { try { first_look(names, counted, lost)?; false } catch { _ => true } }
+
+test "every page of a pull request counts" {
+    // 250 documents, and one source on the last page.
+    let names = ["docs/a$i.md" for i in 0..250]
+    assert first_look(names, 250, 0)? is .Search { .. }
+    names.push("package.json")
+    assert match first_look(names, 251, 0)? { .Decided { d } => d.tier.weight() == 2 && d.reason.contains("package.json"), .Search { .. } => false }
+}
+test "a list of files that is short is not the list" {
+    let names = ["docs/a$i.md" for i in 0..250]
+    assert is_unsure(names, 251, 0)
+    for page in 1..4 { assert is_unsure(names, 250, page) }
+}
+
+test "a deleted or renamed source, and every kind of file on the full list, runs everything" {
+    let r = Rules.of(Inputs {})?
+    assert r.lead([Changed { path: "src/a.ts", lines: 1, status: .Removed }], [], []) is .Full { .. }
+    assert r.lead([Changed { path: "src/a.ts", lines: 0, before: .Some("src/b.ts"), status: .Renamed }], [], []) is .Full { .. }
+    // Out of a folder that always needs it.
+    assert r.lead([Changed { path: "docs/a.md", lines: 0, before: .Some(".github/workflows/ci.yml"), status: .Renamed }], [], []) is .Full { .. }
+    for pattern in ALWAYS_FULL { let path = pattern.replace("**/", "deep/er/").replace("/**", "/x").replace("*", "x"); assert ("$path", r.lead([Changed { path: path.clone(), lines: 1 }], [], []) is .Full { .. }) == ("$path", true) }
+    for path in ["src/a.blood", "package.lock", "a/package.blood", "workspace.blood", "blood-lint.json"] { assert ("$path", r.lead([Changed { path: path.clone(), lines: 1 }], [], []) is .Full { .. }) == ("$path", true) }
+}

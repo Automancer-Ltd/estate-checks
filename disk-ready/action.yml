@@ -17,8 +17,6 @@ runs:
       env:
         DISK_READY_TIMEOUT: ${{ inputs.timeout }}
         DISK_READY_PATH: ${{ inputs.path }}
-        ACTION_PATH: ${{ github.action_path }}
       run: |
-        # shellcheck disable=SC2154
         [ -n "$DISK_READY_PATH" ] || unset DISK_READY_PATH
-        timeout "$((DISK_READY_TIMEOUT + 30))" bash "$ACTION_PATH/wait.sh"
+        bash "$GITHUB_ACTION_PATH/wait.sh"

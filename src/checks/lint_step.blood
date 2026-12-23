@@ -92,7 +92,7 @@ fn lint_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.St
     let all = move theirs
     all.append_move(ours.found)
     let in_files = all.len()
-    let found = if pull { [Found { rule: f.rule.clone(), path: f.path.clone(), line: f.line, message: f.message.clone() } for f in all if changed.any({ g => g.path == f.path && g.has(f.line) })] } else { all }
+    let found = if pull { [f.clone() for f in all if changed.any({ g => g.path == f.path && g.has(f.line) })] } else { all }
     found.sort_by({ a, b => if a.path == b.path { a.line.cmp(b.line) } else { a.path.cmp(b.path) } })
     let counts = tally([f.rule.clone() for f in found])
     let p = Page.titled(LINT_HEADING)

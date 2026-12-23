@@ -44,7 +44,7 @@ pub fn unbounded(move bytes: Vec<u8>, language: Language, limits: Limits) -> Vec
         .Yaml => { let f = flow.read(bytes) catch { flow.Broken { at, why } => fail Unreadable { at, why } }; in_yaml(f, limits) },
         .Blood => in_blood(bytes)?,
     }
-    [Call { rule: c.rule.clone(), at: c.at, end: c.end } for c in found if !silenced(kept, c)]
+    [c.clone() for c in found if !silenced(kept, c)]
 }
 
 /// Whether `nosemgrep`, or `nosemgrep: rule`, is on the call's first line, or alone on the line above.

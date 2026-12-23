@@ -59,7 +59,7 @@ pub fn plain(text: str) -> str {
     let out = std.bytes.Bytes.new()
     for c in text.replace(";", ",").chars() {
         let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == ',' || c == ':' || c == '/' || c == '#' || c == '+' || c == '=' || c == '_' || c == '-'
-        if ok { out.push_byte(c.to_u8()) } else if c == ' ' || c == '\n' || c == '\t' || c == '\r' {
+        if ok { out.push_byte(c.to_u8()) } else if c == ' ' {
             let n = out.len()
             if n > 0 && out.view_of()[n - 1] != ' ' { out.push_byte(' ') }
         } else if !(c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}' || c == '\'' || c == '"' || c == '`') { out.push_byte('_') }

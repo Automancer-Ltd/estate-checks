@@ -62,6 +62,5 @@ fn installs_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sy
     say("install-timeout-count=$found")
     if found == 0 && read.unread.is_empty() && blocked.is_empty() { return 0 }
     annotate(.Error, "", 0, "Install timeouts", "the install-timeout check failed this run — see the annotations and job summary.")
-    1
+    FAIL_JOB
 }
-

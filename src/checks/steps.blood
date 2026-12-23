@@ -1,6 +1,9 @@
 // What every step is told, and what they share.
 namespace checks
 
+/// The answer of a step that fails its job on purpose. A program that dies gives some other number, and the step's shell can tell.
+const FAIL_JOB: u8 = 10
+
 /// What a step was told, by its manifest and the runner.
 struct Run {
     root: str

@@ -1,0 +1,48 @@
+// Whole decisions of the version before this one, on its own test repositories and answers from GitHub.
+namespace tier
+
+@derive(std.Json)
+struct Route { path: str, body: Option<str> = .None }
+@derive(std.Json)
+struct Kept { path: str, text: Option<str> = .None }
+@derive(std.Json)
+struct Asked { test_globs: str = "", docs_include: str = "", core_max_tests: str = "", ci_full: str = "" }
+@derive(std.Json)
+struct Case { name: str, event_name: str, event: str, routes: Vec<Route>, files: Option<Vec<Kept>> = .None, inputs: Asked = Asked {}, tier: str, reason: str, changed: Vec<str>, touched: Vec<str>, tests: Vec<str> }
+
+/// GitHub with an answer for each path that starts so.
+layer Answers(move routes: Vec<Route>): GitHub {
+    fn get(path: str) -> Page fails { NoAnswer } {
+        for r in routes { if path.starts_with(r.path) { let .Some(body) = r.body else { fail NoAnswer { why: "down" } }; return Page { body: body.clone() } } }
+        fail NoAnswer { why: "nothing at $path" }
+    }
+}
+/// A checkout that is only its files, or none at all.
+layer Holds(move files: Option<Vec<Kept>>): Checkout {
+    fn tracked() -> Vec<str> fails { Lost } { let .Some(all) = files else { fail Lost { why: "no checkout" } }; [f.path.clone() for f in all] }
+    fn read(path: str) -> Result<Vec<u8>, Unread> fails { Lost } { if files is .Some(all) { for f in all { if f.path == path { let .Some(text) = f.text else { return .Err(.TooLarge) }; return .Ok(std.bytes.of_str(text)) } } }; .Err(.Missing) }
+}
+
+/// Both looks, as the action runs them.
+fn decide(r: Rules, o: Occasion, routes: Vec<Route>, files: Option<Vec<Kept>>) -> Decision {
+    try {
+        match provide { Answers(routes.clone()) } { plan(r, o)? } {
+            .Decided { d } => d,
+            .Search { p } => provide { Holds(files.clone()) } { finish(r, std.json.decode<Pending>(std.json.encode(p))?)? },
+        }
+    } catch { _ => standard("unsure") }
+}
+
+test "decisions are those of the version before" {
+    let all = provide { std.sys.Host } { std.json.decode<Vec<Case>>(std.sys.Fs.read_text("contract/tier.json")?)? }
+    assert all.len() > 60
+    for c in all {
+        let r = Rules.of(Inputs { tests: c.inputs.test_globs.clone(), docs_include: c.inputs.docs_include.clone(), core_tests: c.inputs.core_max_tests.clone() })?
+        let d = decide(r, Occasion { event_name: c.event_name.clone(), event: c.event.clone(), repository: "o/r", sha: "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm", ci_full: c.inputs.ci_full.clone() }, c.routes, c.files)
+        // Where the old one could not decide, its reason was the text of a Python error.
+        let reason = if c.reason.starts_with("could not classify") { "unsure" } else { c.reason.clone() }
+        assert "${c.name}: ${d.tier.name()}, ${plain(d.reason)}" == "${c.name}: ${c.tier}, $reason"
+        if reason == "unsure" { continue }
+        assert "${c.name}: ${std.json.encode(d.changed())} ${std.json.encode(d.touched())} ${std.json.encode(d.tests())}" == "${c.name}: ${std.json.encode(c.changed)} ${std.json.encode(c.touched)} ${std.json.encode(c.tests)}"
+    }
+}
