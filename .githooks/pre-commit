@@ -35,8 +35,10 @@ if command -v gitleaks >/dev/null 2>&1; then
   # Findings output is never printed — even redacted output names files and
   # rules. Operational-failure output IS shown, so breakage gets fixed rather
   # than misreported as a leak.
+  # gitleaks exits 0 and says "no leaks found" when it read nothing, so the
+  # shared step fails that too. A finding keeps the dedicated exit 99.
   gitleaks_status=0
-  gitleaks_output=$(gitleaks git --staged --redact --config .gitleaks.toml --no-banner --exit-code 99 2>&1) || gitleaks_status=$?
+  gitleaks_output=$(NO_COLOR=1 scripts/scan-secrets.sh git --staged --redact --config .gitleaks.toml --no-banner --exit-code 99 2>&1) || gitleaks_status=$?
   if [[ $gitleaks_status -eq 99 ]]; then
     echo -e "${red}✗ Commit blocked:${nc} gitleaks found potential secrets in the staged changes."
     echo "  (Findings are deliberately not printed. To see redacted detail: gitleaks git --staged --redact --config .gitleaks.toml)"

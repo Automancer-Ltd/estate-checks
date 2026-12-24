@@ -62,9 +62,14 @@ jobs:
       - name: Scan commit for secrets
         run: |
           set -euo pipefail
-          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts=HEAD
+          # gitleaks exits 0 when Git failed and it read nothing (t44655).
+          # scan-secrets.sh fails unless the output says commits were scanned.
+          PATH="$RUNNER_TEMP:$PATH" scripts/scan-secrets.sh
       - name: Lint, typecheck and script tests
-        run: scripts/check scripts/test-validation.py scripts/test-workflow-standards.py scripts/test-install-timeouts.py tier/test_classify.py
+        run: |
+          set -euo pipefail
+          scripts/check scripts/test-validation.py scripts/test-workflow-standards.py scripts/test-install-timeouts.py tier/test_classify.py
+          PATH="$RUNNER_TEMP:$PATH" scripts/test-scan-secrets.sh
 
       - name: Shared lint bundles are fresh and the rules run
         timeout-minutes: 5
