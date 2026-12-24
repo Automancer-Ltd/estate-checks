@@ -37,7 +37,10 @@ pub struct Unreadable { pub at: u64, pub why: str }
 pub fn unbounded(move bytes: Vec<u8>, language: Language, limits: Limits) -> Vec<Call> fails { Unreadable, source.TooMuch } {
     let kept = bytes.clone()
     let found = match language {
-        .Script { jsx } => { let t = script.read(move bytes, jsx) catch { script.Syntax { at, want } => fail Unreadable { at, why: "expected $want" }, _ => ? }; in_script(t) },
+        .Script { jsx } => {
+            let t = script.read(move bytes, jsx) catch { script.Syntax { at, want } => fail Unreadable { at, why: "expected $want" }, _ => ? }
+            in_script(t)
+        },
         .Python => in_python(bytes)?,
         .Shell => in_shell(bytes, limits)?,
         .Yaml => { let f = flow.read(bytes) catch { flow.Broken { at, why, .. } => fail Unreadable { at, why } }; in_yaml(f, limits) },

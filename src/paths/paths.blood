@@ -5,7 +5,12 @@ pub fn file_name(path: str) -> str { let parts = path.split("/"); parts[parts.le
 /// Everything before the last part, or "".
 pub fn folder(path: str) -> str { let parts = path.split("/"); std.text.join([parts[i].clone() for i in 0..parts.len() - 1], "/") }
 /// `.ts` for `a/b.test.ts`, or "" when the name has no ending. A leading dot is part of the name.
-pub fn ending(path: str) -> str { let name = file_name(path); let i = name.len(); while i > 1 { i -= 1; if name.byte(i) == '.' { return name[i..name.len()].clone() } }; "" }
+pub fn ending(path: str) -> str {
+    let name = file_name(path)
+    let i = name.len()
+    while i > 1 { i -= 1; if name.byte(i) == '.' { return name[i..name.len()].clone() } }
+    ""
+}
 pub fn without_ending(path: str) -> str { path[0..path.len() - ending(path).len()].clone() }
 
 /// The entries of an input: split at commas and line ends.
@@ -43,7 +48,13 @@ fn one_matches(pattern: str, p: u64, c: u8) -> u64 {
     let found = false
     let i = first
     while i < end {
-        if i + 2 < end && pattern.byte(i + 1) == '-' { if c >= pattern.byte(i) && c <= pattern.byte(i + 2) { found = true }; i += 3 } else { if pattern.byte(i) == c { found = true }; i += 1 }
+        if i + 2 < end && pattern.byte(i + 1) == '-' {
+            if c >= pattern.byte(i) && c <= pattern.byte(i + 2) { found = true }
+            i += 3
+        } else {
+            if pattern.byte(i) == c { found = true }
+            i += 1
+        }
     }
     if found != not { end + 1 - p } else { 0 }
 }
@@ -134,7 +145,11 @@ fn forms_of(pattern: str) -> Vec<Vec<Piece>> {
         if depth > 0 { continue }
         let out: Vec<Vec<Piece>> = []
         let tails = forms_of(pattern[from..pattern.len()].clone())
-        for m in middles { for t in tails { if out.len() < MAX_FORMS { let all = head.clone(); all.append_move(m.clone()); all.append_move(t.clone()); out.push(all) } } }
+        for m in middles {
+            for t in tails {
+                if out.len() < MAX_FORMS { let all = head.clone(); all.append_move(m.clone()); all.append_move(t.clone()); out.push(all) }
+            }
+        }
         return out
     }
     for i in open..pattern.len() { head.push(.Byte { c: pattern.byte(i) }) }
@@ -156,7 +171,11 @@ fn pieces_match(form: Vec<Piece>, path: str) -> bool {
                 .One => if here[i] && i < path.len() && path.byte(i) != '/' { next[i + 1] = true },
                 .Run => { if i > 0 && path.byte(i - 1) == '/' { running = false }; if here[i] { running = true }; next[i] = running },
                 .Any => { if here[i] { running = true }; next[i] = running },
-                .Folders => { if here[i] { next[i] = true }; if running && i > 0 && path.byte(i - 1) == '/' { next[i] = true }; if here[i] { running = true } },
+                .Folders => {
+                    if here[i] { next[i] = true }
+                    if running && i > 0 && path.byte(i - 1) == '/' { next[i] = true }
+                    if here[i] { running = true }
+                },
             }
         }
         here = move next

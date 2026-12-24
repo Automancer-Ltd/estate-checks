@@ -6,14 +6,20 @@ namespace lint
 enum Module { Context, Effect, Layer, ManagedRuntime }
 struct EffectName { module: Module, local: Vec<u8> }
 
-fn module_named(name: str) -> Option<Module> { match name { "Context" => .Some(.Context), "Effect" => .Some(.Effect), "Layer" => .Some(.Layer), "ManagedRuntime" => .Some(.ManagedRuntime), _ => .None } }
+fn module_named(name: str) -> Option<Module> {
+    match name { "Context" => .Some(.Context), "Effect" => .Some(.Effect), "Layer" => .Some(.Layer), "ManagedRuntime" => .Some(.ManagedRuntime), _ => .None }
+}
 
 /// The local names of an import, with the module's own name for each; `*` for the whole module and `default` for its default.
 fn imports_of(t: script.Tree, id: script.Id) -> Vec<(str, script.Id)> {
     let out: Vec<(str, script.Id)> = []
     for i in t.children(id, .Item) {
         match t.kind(i) {
-            .ImportName => { let k = t.child(i, .Key); let local = t.child(i, .Name); out.push((if t.quoted(k) is .Some(q) { std.text.from_utf8_lossy(q) } else { t.text(k) }, if local.is_some() { local } else { k })) },
+            .ImportName => {
+                let k = t.child(i, .Key)
+                let local = t.child(i, .Name)
+                out.push((if t.quoted(k) is .Some(q) { std.text.from_utf8_lossy(q) } else { t.text(k) }, if local.is_some() { local } else { k }))
+            },
             .ImportStar => out.push(("*", t.child(i, .Name))),
             .ImportDefault => out.push(("default", t.child(i, .Name))),
             _ => {},
@@ -30,7 +36,13 @@ fn Linter.effect_names(l: Linter) -> Vec<EffectName> {
         let from = source_of(l.t, id)
         for (name, local) in imports_of(l.t, id) {
             let whole = name == "*" || name == "default"
-            let m = if from == "effect" && !whole { module_named(name) } else if from.starts_with("effect/") && whole { module_named(from[7..from.len()].clone()) } else { Option<Module>.None }
+            let m = if from == "effect" && !whole {
+                module_named(name)
+            } else if from.starts_with("effect/") && whole {
+                module_named(from[7..from.len()].clone())
+            } else {
+                Option<Module>.None
+            }
             if m is .Some(module) { out.push(EffectName { module, local: l.t.bytes(local).to_vec() }) }
         }
     }
@@ -41,7 +53,9 @@ fn Linter.effect_names(l: Linter) -> Vec<EffectName> {
 fn Linter.member_of(l: Linter, id: script.Id, module: Module) -> Option<str> {
     let n = if l.t.kind(id) == .Instantiate { l.t.child(id, .Value) } else { id }
     let o = l.t.child(n, .Value)
-    if l.t.kind(n) != .Dot || l.t.kind(o) != .Name || is_optional(l.t, n) || !l.effects.any({ e => e.module == module && e.local.view_of().eq(l.t.bytes(o)) }) { return .None }
+    if l.t.kind(n) != .Dot || l.t.kind(o) != .Name || is_optional(l.t, n) || !l.effects.any({ e => e.module == module && e.local.view_of().eq(l.t.bytes(o)) }) {
+        return .None
+    }
     member(l.t, n)
 }
 /// The same, for what a call calls.
@@ -78,7 +92,11 @@ fn Linter.report_tag(mut l: Linter, id: script.Id, tag: script.Id, switches: boo
 fn Linter.compared_tag(mut l: Linter, id: script.Id) {
     if !is_equality(l.t, id) { return }
     let (a, b) = (l.t.child(id, .Left), l.t.child(id, .Right))
-    if is_tag(l.t, a) && l.t.kind(b) == .Text { l.report_tag(id, a, false) } else if is_tag(l.t, b) && l.t.kind(a) == .Text { l.report_tag(id, b, false) }
+    if is_tag(l.t, a) && l.t.kind(b) == .Text {
+        l.report_tag(id, a, false)
+    } else if is_tag(l.t, b) && l.t.kind(a) == .Text {
+        l.report_tag(id, b, false)
+    }
 }
 fn Linter.switched_tag(mut l: Linter, id: script.Id) {
     let on = l.t.child(id, .Test)
@@ -100,7 +118,9 @@ fn Linter.written_tag(mut l: Linter, id: script.Id) {
 }
 fn Linter.declared_tag(mut l: Linter, id: script.Id) {
     let k = l.t.child(id, .Key)
-    if l.t.is(k, "_tag") || l.t.says(k, "_tag") { l.report("anti-slop-effect/no-manual-tagged-type", id, "This type declares `_tag` by hand. A separate tag declaration can drift from its constructor. Fix: define a tagged Schema or Data constructor and derive the type with `typeof X.Type`.") }
+    if l.t.is(k, "_tag") || l.t.says(k, "_tag") {
+        l.report("anti-slop-effect/no-manual-tagged-type", id, "This type declares `_tag` by hand. A separate tag declaration can drift from its constructor. Fix: define a tagged Schema or Data constructor and derive the type with `typeof X.Type`.")
+    }
 }
 
 fn Linter.tagged_predicate(mut l: Linter, id: script.Id) {
@@ -175,7 +195,9 @@ fn Linter.makes_error(l: Linter, id: script.Id) -> bool {
 fn passes_cause(t: script.Tree, call: script.Id) -> bool {
     for a in t.children(call, .Param) {
         let o = barer(t, a)
-        if t.kind(o) == .Object && t.children(o, .Item).any({ p => t.kind(p) == .Spread || (!t.node(p).flags.computed && (key_name(t, p) ?? "") == "cause") }) { return true }
+        if t.kind(o) == .Object && t.children(o, .Item).any({ p => t.kind(p) == .Spread || (!t.node(p).flags.computed && (key_name(t, p) ?? "") == "cause") }) {
+            return true
+        }
     }
     false
 }
@@ -231,7 +253,11 @@ fn Linter.lost_cause(mut l: Linter, id: script.Id) fails { source.TooMuch } {
         // The steps before this one in `x.pipe(a, b, here)`.
         let pipe = l.t.parent(id)
         if is_argument(l.t, pipe, id) {
-            for a in l.t.children(pipe, .Param) { if a == id { break }; if l.looks_at_error(a) && piped(l.t, pipe).is_some() { return }; if l.looks_at_error(a) { return } }
+            for a in l.t.children(pipe, .Param) {
+                if a == id { break }
+                if l.looks_at_error(a) && piped(l.t, pipe).is_some() { return }
+                if l.looks_at_error(a) { return }
+            }
             let r = piped(l.t, pipe)
             while r.is_some() {
                 l.step()?
@@ -277,7 +303,10 @@ fn Linter.is_effect_value(mut l: Linter, id: script.Id) -> bool fails { source.T
     let r = piped(l.t, n)
     while r.is_some() {
         l.step()?
-        for a in l.t.children(n, .Param) { let s = barer(l.t, a); if l.calls_of(s, .Effect).is_some() || l.member_of(s, .Effect).is_some() { return true } }
+        for a in l.t.children(n, .Param) {
+            let s = barer(l.t, a)
+            if l.calls_of(s, .Effect).is_some() || l.member_of(s, .Effect).is_some() { return true }
+        }
         n = r
         r = piped(l.t, n)
     }
@@ -309,10 +338,16 @@ fn Linter.unnamed_operations(mut l: Linter, id: script.Id) fails { source.TooMuc
     if l.t.kind(factory) != .Call || (l.member_of(barer(l.t, l.t.child(factory, .Callee)), .Context) ?? "") != "Service" { return }
     let makes: Vec<script.Id> = []
     let given = l.t.children(made, .Param)
-    if given.len() > 1 { let o = barer(l.t, given[1]); if l.t.kind(o) == .Object { let p = property(l.t, o, "make"); if p.is_some() { makes.push(property_value(l.t, p)) } } }
+    if given.len() > 1 {
+        let o = barer(l.t, given[1])
+        if l.t.kind(o) == .Object { let p = property(l.t, o, "make"); if p.is_some() { makes.push(property_value(l.t, p)) } }
+    }
     for m in l.t.children(l.t.child(id, .Body), .Item) {
         let x = l.t.node(m)
-        if (x.kind == .Field || x.kind == .Method) && x.flags.fixed && (key_name(l.t, m) ?? "") == "make" { let v = if x.kind == .Method { m } else { l.t.child(m, .Value) }; if v.is_some() { makes.push(v) } }
+        if (x.kind == .Field || x.kind == .Method) && x.flags.fixed && (key_name(l.t, m) ?? "") == "make" {
+            let v = if x.kind == .Method { m } else { l.t.child(m, .Value) }
+            if v.is_some() { makes.push(v) }
+        }
     }
     let service = if l.t.child(id, .Name).is_some() { l.t.text(l.t.child(id, .Name)) } else { "Service" }
     for m in makes {
@@ -320,7 +355,11 @@ fn Linter.unnamed_operations(mut l: Linter, id: script.Id) fails { source.TooMuc
         if !g.is_some() { continue }
         for r in returned(l.t, g) {
             let o = barer(l.t, r)
-            if l.t.kind(o) == .Call { let c = barer(l.t, l.t.child(o, .Callee)); let a = l.t.child(o, .Param); if l.t.kind(c) == .Dot && (member(l.t, c) ?? "") == "of" && a.is_some() && l.t.kind(a) != .Spread { o = barer(l.t, a) } }
+            if l.t.kind(o) == .Call {
+                let c = barer(l.t, l.t.child(o, .Callee))
+                let a = l.t.child(o, .Param)
+                if l.t.kind(c) == .Dot && (member(l.t, c) ?? "") == "of" && a.is_some() && l.t.kind(a) != .Spread { o = barer(l.t, a) }
+            }
             if l.t.kind(o) == .Name { let i = l.initial(o); if i.is_some() && l.t.kind(i) != .Function { o = barer(l.t, i) } }
             if l.t.kind(o) == .Object { l.unnamed_in(o, service)? }
         }

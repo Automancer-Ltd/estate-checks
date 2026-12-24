@@ -118,7 +118,11 @@ pub fn Tree.op(t: Tree, id: Id, want: str) -> bool {
     if to > t.source.len() || !source.same(t.source, from, to, want) { return false }
     // `=` is not `==`, and `in` is not `instanceof`.
     let next = source.at(t.source, to)
-    if is_word(want.byte(0)) { !is_word(next) } else { next != '=' && (want.byte(want.len() - 1) != next || next == '!' || next == '-' || next == '+') }
+    if is_word(want.byte(0)) {
+        !is_word(next)
+    } else {
+        next != '=' && (want.byte(want.len() - 1) != next || next == '!' || next == '-' || next == '+')
+    }
 }
 
 /// What a quoted text says, when it has no escapes; `.None` for any other node.

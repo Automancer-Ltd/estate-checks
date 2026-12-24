@@ -60,7 +60,9 @@ layer Programs.Live(move env: Vec<(str, str)>): Programs needs { std.sys.Process
         }
         for w in c.with { env.push(w.clone()) }
         command.env = .Some(env)
-        try { if c.input.is_empty() && !c.piecemeal { quiet_run(command, MAX_OUTPUT)? } else { fed_run(command, c.input, c.seconds)? } } catch { std.sys.IoError { .. } => fail NoStart { why: "${paths.file_name(c.program)} could not be started" } }
+        try {
+            if c.input.is_empty() && !c.piecemeal { quiet_run(command, MAX_OUTPUT)? } else { fed_run(command, c.input, c.seconds)? }
+        } catch { std.sys.IoError { .. } => fail NoStart { why: "${paths.file_name(c.program)} could not be started" } }
     }
 }
 
@@ -70,7 +72,9 @@ const OUTWARD: [str; 9] = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy
 fn chosen(env: Vec<(str, str)>, names: [str]) -> Vec<str> { ["$k=$v" for (k, v) in env if names.any({ n => n == k })] }
 
 /// This program's environment without the tokens it was given. Whoever needs one is handed it by name.
-fn inherited() -> Vec<(str, str)> needs { std.sys.Env } { [(k.clone(), v.clone()) for (k, v) in std.sys.Env.vars() if k != "FETCH_TOKEN" && k != "INPUT_TOKEN"] }
+fn inherited() -> Vec<(str, str)> needs { std.sys.Env } {
+    [(k.clone(), v.clone()) for (k, v) in std.sys.Env.vars() if k != "FETCH_TOKEN" && k != "INPUT_TOKEN"]
+}
 
 fn end_of(exit: std.sys.Exit, timed_out: bool) -> End { if timed_out { .TimeOut } else if exit is .Code { code } { .Code { code } } else { .Killed } }
 

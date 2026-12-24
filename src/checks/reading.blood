@@ -60,7 +60,12 @@ fn read_all(place: Place, jobs: Vec<Job>, width: u64) -> Readings needs { Progra
     for p in move parts { for t in move p { all.push((t.job, move t)) } }
     all.sort_by({ a, b => a.0.cmp(b.0) })
     let out = Readings { found: [], unread: [], manifests: [], tests: [] }
-    for (i, t) in move all { if t.unread.len() > 0 { out.unread.push((jobs[i].path.clone(), t.unread.clone())) }; if t.manifest is .Some(m) { out.manifests.push((jobs[i].path.clone(), m.clone())) }; if t.tests > 0 { out.tests.push((jobs[i].path.clone(), t.tests)) }; out.found.append_move(t.found) }
+    for (i, t) in move all {
+        if t.unread.len() > 0 { out.unread.push((jobs[i].path.clone(), t.unread.clone())) }
+        if t.manifest is .Some(m) { out.manifests.push((jobs[i].path.clone(), m.clone())) }
+        if t.tests > 0 { out.tests.push((jobs[i].path.clone(), t.tests)) }
+        out.found.append_move(t.found)
+    }
     out
 }
 
@@ -71,12 +76,19 @@ fn read_share(place: Place, jobs: Vec<Job>, share: Vec<u64>, me: str, scratch: s
     let out: Vec<Told> = []
     let (from, lost) = (0u64, 0u64)
     while from < share.len() {
-        if lost >= MAX_LOST || std.sys.Clock.now() > deadline { for k in from..share.len() { out.push(Told { job: share[k], unread: "too many files before it could not be read" }) }; break }
+        if lost >= MAX_LOST || std.sys.Clock.now() > deadline {
+            for k in from..share.len() { out.push(Told { job: share[k], unread: "too many files before it could not be read" }) }
+            break
+        }
         // The work is handed over in a file, since a list of names may be longer than a pipe holds.
         let file = "$scratch/work-${share[from]}.json"
         let work = Work { place: place.clone(), first: 0, jobs: [jobs[share[k]].clone() for k in from..share.len()] }
         let written = try { std.sys.Fs.make_dir_all(scratch)?; std.sys.write_text(file, std.json.encode(work))? }
-        let r = if written.is_err() { Result<Ran, NoStart>.Err(NoStart { why: "the list of files could not be written" }) } else { try Programs.run(Call { program: me.clone(), args: ["read", file.clone()], folder: place.root.clone(), sees: .Nothing, seconds: WORKER_SECONDS, megabytes: .Some(WORKER_MEGABYTES), piecemeal: true }) }
+        let r = if written.is_err() {
+            Result<Ran, NoStart>.Err(NoStart { why: "the list of files could not be written" })
+        } else {
+            try Programs.run(Call { program: me.clone(), args: ["read", file.clone()], folder: place.root.clone(), sees: .Nothing, seconds: WORKER_SECONDS, megabytes: .Some(WORKER_MEGABYTES), piecemeal: true })
+        }
         let _ = try std.sys.Fs.remove(file)
         let ran = match move r { .Ok(x) => x, .Err(e) => { for k in from..share.len() { out.push(Told { job: share[k], unread: e.why.clone() }) }; break } }
         // Each job is announced, then told. One announced and never told is what killed the worker.
@@ -118,13 +130,21 @@ layer InRepository(move root: str): workflows.Scripts needs { std.sys.Fs } {
 
 /// Does the work in a file, and says so line by line. Runs in a process of its own.
 fn work(file: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Random } {
-    let w = try { std.json.decode<Work>(std.sys.Fs.read_text(file)?)? } catch { std.sys.IoError { .. } => { return 2 }, std.Malformed { .. } => { return 2 }, std.json.Bad { .. } => { return 2 } }
+    let w = try {
+        std.json.decode<Work>(std.sys.Fs.read_text(file)?)?
+    } catch { std.sys.IoError { .. } => { return 2 }, std.Malformed { .. } => { return 2 }, std.json.Bad { .. } => { return 2 } }
     let limits = calls.Limits.new() catch { regex.Refused { .. } => { return 3 } }
     let key = std.crypto.SipKey.random() catch { std.os.Errno { .. } => { return 4 } }
     provide { InRepository(w.place.root.clone()) } {
         for i in 0..w.jobs.len() {
             say("reading")
-            let t = try { if w.jobs[i].asks == .Blood { about_blood(w.place, i, w.jobs[i].path, text_at("${w.place.root}/${w.jobs[i].path}")?)? } else { Told { job: i, found: look(w.place, w.jobs[i], limits, key)? } } } catch {
+            let t = try {
+                if w.jobs[i].asks == .Blood {
+                    about_blood(w.place, i, w.jobs[i].path, text_at("${w.place.root}/${w.jobs[i].path}")?)?
+                } else {
+                    Told { job: i, found: look(w.place, w.jobs[i], limits, key)? }
+                }
+            } catch {
                 Unread { why } => Told { job: i, unread: why },
                 source.TooMuch { what, .. } => Told { job: i, unread: "it needs $what" },
                 std.sys.IoError { .. } => Told { job: i, unread: "it could not be opened" },

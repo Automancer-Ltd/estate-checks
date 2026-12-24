@@ -81,7 +81,9 @@ fn stranger_in(inside: str) -> Option<str> {
         // `toJSON(github)` and `toJSON(github.event...)` hold everything, strangers' words included.
         let end = tight.find_from(")", all) ?? tight.len()
         let what = tight[all + 7..std.num.max(end, all + 7)].clone()
-        if end < tight.len() && (what == "github" || what == "github.event" || (what.starts_with("github.event.") && !what.contains("["))) { return .Some(tight[all..end + 1].clone()) }
+        if end < tight.len() && (what == "github" || what == "github.event" || (what.starts_with("github.event.") && !what.contains("["))) {
+            return .Some(tight[all..end + 1].clone())
+        }
     }
     for r in readings(inside, "github") {
         if r.names.is_empty() { continue }
@@ -104,6 +106,8 @@ fn stranger_in(inside: str) -> Option<str> {
 fn names_head(text: str) -> bool {
     if text.contains("refs/pull/") { return true }
     let t = source.lower(text).replace(" ", "")
-    for part in ["github.head_ref", "github.event.pull_request.head", "github.event.pull_request.merge_commit_sha", "github.event.workflow_run.head_sha", "github.event.workflow_run.head_branch", "github.event.workflow_run.head_commit"] { if t.contains(part) { return true } }
+    for part in ["github.head_ref", "github.event.pull_request.head", "github.event.pull_request.merge_commit_sha", "github.event.workflow_run.head_sha", "github.event.workflow_run.head_branch", "github.event.workflow_run.head_commit"] {
+        if t.contains(part) { return true }
+    }
     false
 }

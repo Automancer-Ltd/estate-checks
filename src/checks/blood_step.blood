@@ -9,7 +9,9 @@ fn about_blood(place: Place, job: u64, path: str, move bytes: Vec<u8>) -> Told n
     let lines = source.Lines.of(bytes)
     let c = blood_rules.Code.read(move bytes) catch { blood_rules.Unreadable { at, why } => fail Unread { why: "line ${lines.number(at)}: $why" }, _ => ? }
     let is_manifest = blood_rules.is_manifest(path)
-    let home = if blood_rules.home_of(place.packages, path) is .Some(i) { Option.Some(place.packages[i].clone()) } else { Option<blood_rules.Package>.None }
+    let home = if blood_rules.home_of(place.packages, path) is .Some(i) { Option.Some(place.packages[i].clone()) } else {
+        Option<blood_rules.Package>.None
+    }
     let faults = if is_manifest { blood_rules.manifest_faults(c, is_blood_root(place.root, path)) } else { blood_rules.faults(c, path, home) }
     let found: Vec<Found> = []
     for f in faults {
@@ -38,7 +40,9 @@ fn is_blood_root(root: str, path: str) -> bool needs { std.sys.Fs } {
 /// The packages with tests that nothing runs, each at its own manifest.
 fn never_run(r: Run, packages: Vec<blood_rules.Package>, tests: Vec<(str, u64)>, files: Vec<Tracked>, excludes: Vec<str>) -> Vec<Found> needs { std.sys.Fs } {
     let counts: Map<u64, u64> = Map.new()
-    for (path, n) in tests { if blood_rules.home_of(packages, path) is .Some(i) { if !packages[i].run { counts.insert(i, (counts.get_cloned(i) ?? 0) + n) } } }
+    for (path, n) in tests {
+        if blood_rules.home_of(packages, path) is .Some(i) { if !packages[i].run { counts.insert(i, (counts.get_cloned(i) ?? 0) + n) } }
+    }
     let out: Vec<Found> = []
     for i in 0..packages.len() {
         let p = packages[i]
@@ -55,12 +59,16 @@ fn never_run(r: Run, packages: Vec<blood_rules.Package>, tests: Vec<(str, u64)>,
 fn is_tested_by_name(r: Run, files: Vec<Tracked>, folder: str) -> bool needs { std.sys.Fs } {
     for t in files {
         let in_docker = paths.file_name(t.path).starts_with("Dockerfile")
-        if !t.runs && !in_docker && !is_script(t.path) && !(match paths.ending(t.path) { ".sh" | ".bash" | ".yml" | ".yaml" | ".json" | ".toml" | ".py" => true, _ => paths.file_name(t.path) is "Makefile" | "justfile" }) { continue }
+        if !t.runs && !in_docker && !is_script(t.path) && !(match paths.ending(t.path) { ".sh" | ".bash" | ".yml" | ".yaml" | ".json" | ".toml" | ".py" => true, _ => paths.file_name(t.path) is "Makefile" | "justfile" }) {
+            continue
+        }
         // estate-checks-allow: blood-unreadable-taken-as-empty - one that cannot be read is no proof that the tests run
         let text = source.text(std.sys.Fs.read("${r.root}/${t.path}") ?? [], 0, std.u64.MAX)
         if !text.contains("blood test") { continue }
         for line in text.lines() {
-            if line.trim_start().starts_with("#") || !["blood test", "cd ", "working-directory:", "for ", "COPY "].any({ w => line.contains(w) }) { continue }
+            if line.trim_start().starts_with("#") || !["blood test", "cd ", "working-directory:", "for ", "COPY "].any({ w => line.contains(w) }) {
+                continue
+            }
             if in_docker && paths.folder(t.path) == folder && line.contains("blood test") { return true }
             if names_folder(line, folder) || (folder.contains("/") && names_folder(line, "${paths.folder(folder)}/*")) { return true }
         }
@@ -82,7 +90,12 @@ fn names_folder(line: str, folder: str) -> bool {
 }
 
 fn blood_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
-    if !is_on("INPUT_CHECK_BLOOD") { output("findings_count", "0"); say("Blood check skipped (check-blood: false)."); did_not_look("The Blood check", "the caller set `check-blood` to false"); return 0 }
+    if !is_on("INPUT_CHECK_BLOOD") {
+        output("findings_count", "0")
+        say("Blood check skipped (check-blood: false).")
+        did_not_look("The Blood check", "the caller set `check-blood` to false")
+        return 0
+    }
     let files = tracked(r.root) catch { GitFailed { why } => { return blood_unlisted(r, why) } }
     let excludes = paths.listed(variable("INPUT_EXCLUDE_PATHS"))
     let absent: u64 = 0
@@ -91,7 +104,11 @@ fn blood_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.S
     for t in files {
         if !t.path.ends_with(".blood") { continue }
         if size_of("${r.root}/${t.path}").is_none() { absent += 1; continue }
-        if blood_rules.is_manifest(t.path) { manifests.push(Job { asks: .Blood, path: t.path.clone() }) } else if !paths.ignored(t.path, excludes) { jobs.push(Job { asks: .Blood, path: t.path.clone() }) }
+        if blood_rules.is_manifest(t.path) {
+            manifests.push(Job { asks: .Blood, path: t.path.clone() })
+        } else if !paths.ignored(t.path, excludes) {
+            jobs.push(Job { asks: .Blood, path: t.path.clone() })
+        }
     }
     if manifests.is_empty() && jobs.is_empty() && absent == 0 { output("findings_count", "0"); say("Blood: no Blood code to check."); return 0 }
     let first = read_all(r.place(), manifests, std.tasks.Tasks.width())
@@ -104,14 +121,18 @@ fn blood_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.S
     // What fails the job counts wherever it is. A warning on a pull request is for the lines it adds.
     let changed: Vec<Gained> = []
     let compares = r.is_pull()
-    if compares { changed = gained(r.root, r.base) catch { GitFailed { why } => { warn(BLOOD_TITLE, "Git could not say which lines are new ($why), so every finding is shown. A pull request needs checkout with fetch-depth: 0."); compares = false; [] } } }
+    if compares {
+        changed = gained(r.root, r.base) catch { GitFailed { why } => { warn(BLOOD_TITLE, "Git could not say which lines are new ($why), so every finding is shown. A pull request needs checkout with fetch-depth: 0."); compares = false; [] } }
+    }
     let shown = [f.clone() for f in all if !compares || blood_rules.fails_job(f.rule) || changed.any({ g => g.path == f.path && g.has(f.line) })]
     let meant = [f.clone() for f in shown if !f.allowed.is_empty()]
     let found = [f.clone() for f in shown if f.allowed.is_empty()]
     let failing = [f.clone() for f in found if blood_rules.fails_job(f.rule)]
     for f in failing { annotate(.Error, f.path, f.line, "Blood: ${f.rule}", f.message) }
     annotate_first([f.clone() for f in found if !blood_rules.fails_job(f.rule)], "Blood")
-    for (path, why) in first.unread { annotate(.Error, path, 1, BLOOD_TITLE, "This manifest could not be read ($why), so nobody knows whether its tests run.") }
+    for (path, why) in first.unread {
+        annotate(.Error, path, 1, BLOOD_TITLE, "This manifest could not be read ($why), so nobody knows whether its tests run.")
+    }
     let p = Page.titled(BLOOD_HEADING)
     p.line("What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns${if compares { ", on lines this pull request adds" } else { "" }}.")
     p.line("")
@@ -121,11 +142,21 @@ fn blood_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.S
         p.line("")
         p.line("If one is meant, say why on its line or right above: `// estate-checks-allow: <rule> - <reason>`.")
     }
-    if meant.len() > 0 { p.line(""); p.line("${meant.len()} meant, by a comment beside them:"); p.line(""); p.table(["Where", "Rule", "Reason"], [[code_cell("${f.path}:${f.line}"), code_cell(f.rule), cell(f.allowed)] for f in meant]) }
+    if meant.len() > 0 {
+        p.line("")
+        p.line("${meant.len()} meant, by a comment beside them:")
+        p.line("")
+        p.table(["Where", "Rule", "Reason"], [[code_cell("${f.path}:${f.line}"), code_cell(f.rule), cell(f.allowed)] for f in meant])
+    }
     let unread = first.unread.clone()
     unread.append_move(read.unread.clone())
     p.unread(unread)
-    if absent > 0 { let left_out = "$absent Blood file(s) that this checkout does not hold were not read."; p.line(""); p.line(left_out); say(left_out) }
+    if absent > 0 {
+        let left_out = "$absent Blood file(s) that this checkout does not hold were not read."
+        p.line("")
+        p.line(left_out)
+        say(left_out)
+    }
     p.publish()
     tell_unread(BLOOD_TITLE, read.unread)
     output("findings_count", "${found.len()}")

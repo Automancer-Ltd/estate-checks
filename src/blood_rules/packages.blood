@@ -86,7 +86,11 @@ fn is_test(c: Code, i: u64) -> bool { (c.is(i, "test") || c.is(i, "prop")) && c.
 fn past(c: Code, i: u64) -> u64 { std.num.max(c.other_end(i), i) + 1 }
 
 /// Whether a file is only read by `blood test`.
-pub fn is_test_file(path: str) -> bool { let parts = path.split("/"); let n = parts[parts.len() - 1]; n == "tests.blood" || n.ends_with("_tests.blood") || n.ends_with("_spec.blood") }
+pub fn is_test_file(path: str) -> bool {
+    let parts = path.split("/")
+    let n = parts[parts.len() - 1]
+    n == "tests.blood" || n.ends_with("_tests.blood") || n.ends_with("_spec.blood")
+}
 
 // Uses of other packages
 
@@ -112,7 +116,9 @@ pub fn unlisted(c: Code, me: Manifest, packages: Vec<str>, test_file: bool) -> V
             if !heads.contains(head) || own.contains(head) { continue }
             let last = c.chain_end(k)
             let package = named(c, k, last, known)
-            if package.is_empty() || package == me.name || me.deps.contains(package) || (in_test && me.test_deps.contains(package)) || out.any({ u => u.package == package }) { continue }
+            if package.is_empty() || package == me.name || me.deps.contains(package) || (in_test && me.test_deps.contains(package)) || out.any({ u => u.package == package }) {
+                continue
+            }
             out.push(Use { at: c.place(k), package, shown: source.text(c.bytes, c.tokens[k].at, c.tokens[last].end), in_test })
         }
         i = end
@@ -137,4 +143,6 @@ fn item_end(c: Code, from: u64) -> u64 {
     }
     c.len()
 }
-fn starts_item(word: str) -> bool { match word { "fn" | "struct" | "enum" | "service" | "layer" | "const" | "type" | "extern" | "impl" | "trait" | "namespace" => true, _ => false } }
+fn starts_item(word: str) -> bool {
+    match word { "fn" | "struct" | "enum" | "service" | "layer" | "const" | "type" | "extern" | "impl" | "trait" | "namespace" => true, _ => false }
+}

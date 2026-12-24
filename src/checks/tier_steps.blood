@@ -7,7 +7,9 @@ layer Api(move server: str, move repository: str, move token: str): tier.GitHub 
     fn get(path: str) -> tier.Page fails { tier.NoAnswer } {
         let settings = "url = \"$server/repos/$repository/$path\"\nheader = \"Authorization: Bearer $token\"\nheader = \"Accept: application/vnd.github+json\"\nheader = \"X-GitHub-Api-Version: 2022-11-28\"\n"
         // Each line is one setting. A quote or a line break inside a value would start another.
-        if settings.lines().len() != 4 || settings.contains("\\") || settings.split("\"").len() != 9 { fail tier.NoAnswer { why: "a request that cannot be written" } }
+        if settings.lines().len() != 4 || settings.contains("\\") || settings.split("\"").len() != 9 {
+            fail tier.NoAnswer { why: "a request that cannot be written" }
+        }
         let r = Programs.run(Call { program: "curl", args: ["--config", "-", "--silent", "--globoff", "--proto", if server.starts_with("http://127.0.0.1:") { "=http" } else { "=https" }, "--max-time", "$API_SECONDS", "--dump-header", "-", "--suppress-connect-headers"], folder: "/", input: settings, sees: .Network, seconds: API_SECONDS + 5 }) catch { NoStart { why } => fail tier.NoAnswer { why } }
         if silence(r.end) is .Some(why) { fail tier.NoAnswer { why } }
         answer_in(r.text()) catch { Refused { status } => fail tier.NoAnswer { why: refusal(status) } }
@@ -81,7 +83,9 @@ fn pending_file() -> str needs { std.sys.Env } { "${scratch_folder()}-tier.json"
 
 /// The first step: from the event and the API alone. It decides, or asks for a checkout.
 fn tier_plan_step(token: str) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    let planned = try { first_look(token)? } catch { tier.NoAnswer { why } => { publish_doubt(why); return 0 }, tier.BadInput { why } => { publish_doubt(why); return 0 } }
+    let planned = try {
+        first_look(token)?
+    } catch { tier.NoAnswer { why } => { publish_doubt(why); return 0 }, tier.BadInput { why } => { publish_doubt(why); return 0 } }
     match move planned {
         .Decided { d } => publish_tier(d),
         .Search { p } => {
@@ -102,7 +106,9 @@ fn first_look(token: str) -> tier.Plan needs { Programs, std.sys.Env, std.sys.Fs
 
 /// The second step: with the code at hand.
 fn tier_scan_step(root: str) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    let decided = try { second_look(root)? } catch { tier.Lost { why } => { publish_doubt(why); return 0 }, tier.BadInput { why } => { publish_doubt(why); return 0 } }
+    let decided = try {
+        second_look(root)?
+    } catch { tier.Lost { why } => { publish_doubt(why); return 0 }, tier.BadInput { why } => { publish_doubt(why); return 0 } }
     publish_tier(decided)
     0
 }

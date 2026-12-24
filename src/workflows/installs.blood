@@ -26,12 +26,16 @@ pub fn installs(move bytes: Vec<u8>, path: str, where_: Setting, allowed: Vec<Al
     each_workflow(move bytes, "its install steps are not proven bounded") { mut w => w.installs_are_bounded(path, source.lower(where_.repository), allowed) }
 }
 
-fn Workflow.is_bounded(w: Workflow, n: yaml.NodeId) -> bool { if w.f.find(n, "timeout-minutes") is .Some(e) { w.f.text(e.value).trim().len() > 0 } else { false } }
+fn Workflow.is_bounded(w: Workflow, n: yaml.NodeId) -> bool {
+    if w.f.find(n, "timeout-minutes") is .Some(e) { w.f.text(e.value).trim().len() > 0 } else { false }
+}
 
 fn Workflow.installs_are_bounded(mut w: Workflow, path: str, repository: str, allowed: Vec<Allowed>) {
     for j in w.jobs() {
         if w.calls_workflow(j) || w.is_bounded(j.node) { continue }
-        if allowed.any({ a => (a.repository == "*" || (repository != "" && a.repository == repository)) && (a.workflow == "*" || a.workflow == path) && (a.job == "*" || a.job == j.key) }) { continue }
+        if allowed.any({ a => (a.repository == "*" || (repository != "" && a.repository == repository)) && (a.workflow == "*" || a.workflow == path) && (a.job == "*" || a.job == j.key) }) {
+            continue
+        }
         let .Some(steps) = w.f.find(j.node, "steps") else { continue }
         let index: u64 = 0
         for s in w.f.items(steps.value) {
@@ -56,7 +60,11 @@ fn unbounded_installs(script: str) -> Vec<(u64, str)> {
     while i < lines.len() {
         let first = i
         let command = lines[i].clone()
-        while command.trim_end().ends_with("\\") && !command.trim_start().starts_with("#") && i + 1 < lines.len() { i += 1; let t = command.trim_end(); command = "${t[0..t.len() - 1]} ${lines[i]}" }
+        while command.trim_end().ends_with("\\") && !command.trim_start().starts_with("#") && i + 1 < lines.len() {
+            i += 1
+            let t = command.trim_end()
+            command = "${t[0..t.len() - 1]} ${lines[i]}"
+        }
         i += 1
         let start = command.trim_start()
         if start.starts_with("#") || (start.starts_with("echo") && !(start.len() > 4 && source.is_word(start.byte(4)))) { continue }
@@ -78,13 +86,19 @@ fn has_timeout(words: Vec<str>) -> bool {
     for i in 0..words.len() {
         if words[i] != "timeout" { continue }
         let n = i + 1
-        while n < words.len() && words[n].starts_with("-") { n += if words[n] == "-k" || words[n] == "-s" || words[n] == "--kill-after" || words[n] == "--signal" { 2u64 } else { 1 } }
+        while n < words.len() && words[n].starts_with("-") {
+            n += if words[n] == "-k" || words[n] == "-s" || words[n] == "--kill-after" || words[n] == "--signal" { 2u64 } else { 1 }
+        }
         if n < words.len() && is_duration(words[n]) { return true }
     }
     false
 }
 fn is_duration(word: str) -> bool {
-    let digits = if word.ends_with("s") || word.ends_with("m") || word.ends_with("h") || word.ends_with("d") { word[0..word.len() - 1].clone() } else { word.clone() }
+    let digits = if word.ends_with("s") || word.ends_with("m") || word.ends_with("h") || word.ends_with("d") {
+        word[0..word.len() - 1].clone()
+    } else {
+        word.clone()
+    }
     let parts = digits.split(".")
     parts.len() < 3 && parts.all({ p => whole(p).is_some() })
 }

@@ -86,7 +86,9 @@ priv fn Reader.function_type(mut r: Reader) -> Id fails { Syntax, source.TooMuch
     r.close(n)
 }
 
-priv fn Reader.union_or_function(mut r: Reader) -> Id fails { Syntax, source.TooMuch } { if r.try_function_type()? is .Some(f) { f } else { r.joined("|")? } }
+priv fn Reader.union_or_function(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    if r.try_function_type()? is .Some(f) { f } else { r.joined("|")? }
+}
 
 /// `a | b`, whose parts are `a & b`.
 priv fn Reader.joined(mut r: Reader, by: str) -> Id fails { Syntax, source.TooMuch } {
@@ -178,7 +180,9 @@ priv fn Reader.type_query(mut r: Reader) -> Id fails { Syntax, source.TooMuch } 
     r.step()?
     if r.is("import") { let t = r.primary_type()?; r.adopt(n, t, .Value); return r.close(n) }
     let a = r.name()?
-    if r.nodes[a.at.to_u64()].kind == .Name && source.same(r.source, r.nodes[a.at.to_u64()].start, r.nodes[a.at.to_u64()].end, "this") { r.nodes[a.at.to_u64()].kind = .This }
+    if r.nodes[a.at.to_u64()].kind == .Name && source.same(r.source, r.nodes[a.at.to_u64()].start, r.nodes[a.at.to_u64()].end, "this") {
+        r.nodes[a.at.to_u64()].kind = .This
+    }
     r.adopt(n, a, .Value)
     while r.eat(".")? { let b = r.name()?; r.adopt(n, b, .Key) }
     if r.is("<") && !r.t.fresh_line { let g = r.type_args()?; r.adopt(n, g, .TypeArgs) }
@@ -253,9 +257,23 @@ priv fn Reader.signature_member(mut r: Reader) -> Id fails { Syntax, source.TooM
     if r.is("[") && r.index_signature()? is .Some(i) { r.nodes[i.at.to_u64()].start = start; return i }
     let n = r.open(.PropertySignature, start)
     if r.is("(") || r.is("<") { r.nodes[n.at.to_u64()].kind = .CallSignature; r.signature(n)?; return r.close(n) }
-    if r.is("new") { let next = r.peek()?; if r.token_is(next, "(") || r.token_is(next, "<") { r.step()?; r.nodes[n.at.to_u64()].kind = .NewSignature; r.signature(n)?; return r.close(n) } }
+    if r.is("new") {
+        let next = r.peek()?
+        if r.token_is(next, "(") || r.token_is(next, "<") {
+            r.step()?
+            r.nodes[n.at.to_u64()].kind = .NewSignature
+            r.signature(n)?
+            return r.close(n)
+        }
+    }
     r.key(n)?
     if r.eat("?")? { r.nodes[n.at.to_u64()].flags.optional = true }
-    if r.is("(") || r.is("<") { r.nodes[n.at.to_u64()].kind = .MethodSignature; r.signature(n)? } else if r.eat(":")? { let t = r.read_type()?; r.adopt(n, t, .Type) }
+    if r.is("(") || r.is("<") {
+        r.nodes[n.at.to_u64()].kind = .MethodSignature
+        r.signature(n)?
+    } else if r.eat(":")? {
+        let t = r.read_type()?
+        r.adopt(n, t, .Type)
+    }
     r.close(n)
 }

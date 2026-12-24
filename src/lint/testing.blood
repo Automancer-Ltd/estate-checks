@@ -63,7 +63,10 @@ fn Linter.imported(mut l: Linter, id: script.Id, follow: bool) -> Option<Importe
     if l.t.node(statement).flags.types_only || l.t.node(d.node).flags.types_only { return .None }
     let from = source_of(l.t, statement)
     match l.t.kind(d.node) {
-        .ImportName => { let k = l.t.child(d.node, .Key); .Some(Imported { from, name: if l.t.quoted(k) is .Some(q) { std.text.from_utf8_lossy(q) } else { l.t.text(k) } }) },
+        .ImportName => {
+            let k = l.t.child(d.node, .Key)
+            .Some(Imported { from, name: if l.t.quoted(k) is .Some(q) { std.text.from_utf8_lossy(q) } else { l.t.text(k) } })
+        },
         .ImportStar => .Some(Imported { from, name: "" }),
         _ => .None,
     }
@@ -76,7 +79,11 @@ fn Linter.made_runner(mut l: Linter, d: script.Definition, name: str) -> Option<
     if i.from != ALCHEMY || i.name != "make" { return .None }
     let p = l.t.child(d.node, .Name)
     if l.t.kind(p) == .Name { return .Some(Imported { from: ALCHEMY, name: "" }) }
-    for f in l.t.children(p, .Item) { if l.t.kind(f) == .Property && (key_name(l.t, f) ?? "") == name && l.t.node(f).flags.shorthand { return .Some(Imported { from: ALCHEMY, name: name.clone() }) } }
+    for f in l.t.children(p, .Item) {
+        if l.t.kind(f) == .Property && (key_name(l.t, f) ?? "") == name && l.t.node(f).flags.shorthand {
+            return .Some(Imported { from: ALCHEMY, name: name.clone() })
+        }
+    }
     .None
 }
 /// `layer(x)("name", (it) => ..)`: `it` runs tests.
@@ -86,7 +93,11 @@ fn Linter.layered_runner(mut l: Linter, d: script.Definition) -> Option<Imported
     let made = l.t.child(call, .Callee)
     if l.t.kind(made) != .Call { return .None }
     let .Some(i) = l.imported(l.t.child(made, .Callee), true)? else { return .None }
-    if i.from == "@effect/vitest" && (i.name == "layer" || i.name == "it.layer") { .Some(Imported { from: "@effect/vitest", name: "it" }) } else { .None }
+    if i.from == "@effect/vitest" && (i.name == "layer" || i.name == "it.layer") {
+        .Some(Imported { from: "@effect/vitest", name: "it" })
+    } else {
+        .None
+    }
 }
 
 /// A call that runs a test, a group or a hook.
@@ -113,7 +124,9 @@ fn Linter.inline(l: Linter, id: script.Id) -> script.Id {
     if l.t.kind(id) == .As || l.t.kind(id) == .Satisfies { return l.t.child(id, .Value) }
     if l.t.kind(id) != .Name { return id }
     let .Some(d) = l.n.first(id) else { return id }
-    if d.means != .Variable || l.t.kind(l.t.child(d.node, .Name)) != .Name || !l.declared_with(d.node, 'c') || !l.t.child(d.node, .Value).is_some() { return id }
+    if d.means != .Variable || l.t.kind(l.t.child(d.node, .Name)) != .Name || !l.declared_with(d.node, 'c') || !l.t.child(d.node, .Value).is_some() {
+        return id
+    }
     l.t.child(d.node, .Value)
 }
 /// Whether a node is a function written in place, with a body.
@@ -135,7 +148,9 @@ fn Linter.module_mocks(mut l: Linter, id: script.Id) {
             if (from == "vitest" && name == "vi") || (from == "@jest/globals" && name == "jest") { ours = true }
         }
     } else { ours = l.t.is(o, "vi") || l.t.is(o, "jest") }
-    if ours { l.report("anti-slop/no-module-mocking", id, "This test mocks a module. The mock replaces a dependency the code never declared, so the test passes against a fake no type checks. Fix: inject the dependency as a `Context.Service` and provide a test `Layer`, or use a faithful test implementation.") }
+    if ours {
+        l.report("anti-slop/no-module-mocking", id, "This test mocks a module. The mock replaces a dependency the code never declared, so the test passes against a fake no type checks. Fix: inject the dependency as a `Context.Service` and provide a test `Layer`, or use a faithful test implementation.")
+    }
 }
 
 fn Linter.manual_runtime(mut l: Linter, id: script.Id) {
@@ -207,7 +222,10 @@ fn Linter.test_doubles(mut l: Linter, id: script.Id) fails { source.TooMuch } {
         if (i.from == "effect" && i.name == "Layer.mock") || (i.from == "effect/Layer" && i.name == "mock") { l.report_double(id); return }
     }
     let .Some(name) = member(l.t, c) else { return }
-    if one_of(name, ["mockImplementation", "mockImplementationOnce", "mockReturnValue", "mockReturnValueOnce", "mockResolvedValue", "mockResolvedValueOnce", "mockRejectedValue", "mockRejectedValueOnce", "mockReturnThis", "withImplementation"]) { l.report_double(id); return }
+    if one_of(name, ["mockImplementation", "mockImplementationOnce", "mockReturnValue", "mockReturnValueOnce", "mockResolvedValue", "mockResolvedValueOnce", "mockRejectedValue", "mockRejectedValueOnce", "mockReturnThis", "withImplementation"]) {
+        l.report_double(id)
+        return
+    }
     // `Object.defineProperty(window, "fetch", ..)` and its like
     let o = l.t.child(c, .Value)
     if !l.tests.is_test || given.is_empty() || l.t.kind(o) != .Name || l.n.variable(o).is_some() { return }
@@ -270,7 +288,9 @@ fn Linter.effect_sleep(mut l: Linter, id: script.Id) fails { source.TooMuch } {
     if !l.tests.runs { return }
     let c = l.t.child(id, .Callee)
     let method = member(l.t, c) ?? ""
-    if method == "useFakeTimers" || method == "useRealTimers" { if l.imported(l.t.child(c, .Value), true)? is .Some(i) { if i.is_from_vitest("vi") { l.tests.clocks.push(id) } } }
+    if method == "useFakeTimers" || method == "useRealTimers" {
+        if l.imported(l.t.child(c, .Value), true)? is .Some(i) { if i.is_from_vitest("vi") { l.tests.clocks.push(id) } }
+    }
     if !l.tests.effect || !l.is_effect_method(c, "sleep")? { return }
     if l.test_around(id, true)? is .Some(r) { if r.live { l.report_sleep(id) } }
 }
@@ -281,7 +301,9 @@ fn only_expression(t: script.Tree, body: script.Id) -> script.Id {
     let s = t.node(body).first
     if s.is_some() && !t.node(s).next.is_some() && t.kind(s) == .Expression { t.child(s, .Value) } else { script.NONE }
 }
-fn is_timer(t: script.Tree, id: script.Id) -> bool { (t.kind(id) == .Name && t.is(id, "setTimeout")) || is_member(t, id, "globalThis", "setTimeout") || is_member(t, id, "window", "setTimeout") }
+fn is_timer(t: script.Tree, id: script.Id) -> bool {
+    (t.kind(id) == .Name && t.is(id, "setTimeout")) || is_member(t, id, "globalThis", "setTimeout") || is_member(t, id, "window", "setTimeout")
+}
 
 /// `new Promise((done) => setTimeout(done, 100))`
 fn is_promised_timer(t: script.Tree, id: script.Id) -> bool {
@@ -319,7 +341,10 @@ fn Linter.fixed_sleep(mut l: Linter, id: script.Id) fails { source.TooMuch } {
         if l.t.kind(v) != .Call { return }
         let c = l.t.child(v, .Callee)
         let native = is_member(l.t, c, "scheduler", "wait") || is_member(l.t, c, "Bun", "sleep")
-        if !native { let .Some(i) = l.imported(c, true)? else { return }; if i.name != "setTimeout" || !(i.from == "node:timers/promises" || i.from == "timers/promises") { return } }
+        if !native {
+            let .Some(i) = l.imported(c, true)? else { return }
+            if i.name != "setTimeout" || !(i.from == "node:timers/promises" || i.from == "timers/promises") { return }
+        }
     }
     if l.test_around(id, false)?.is_some() { l.report_sleep(id) }
 }
@@ -370,7 +395,14 @@ fn Linter.flake_masks(mut l: Linter, id: script.Id) fails { source.TooMuch } {
         if i.is_from_vitest("vi.setConfig") { if given.len() > 0 { l.masks_in_config(given[0])? }; return }
         if i.from == "vitest/config" && (i.name == "defineConfig" || i.name == "defineProject" || i.name == "mergeConfig") {
             for a in given {
-                for c in if is_callback(l.t, a) { own_returns(l.t, a) } else { just(a) } { let o = l.inline(c); if l.t.kind(o) == .Object { let p = property(l.t, o, "test"); if p.is_some() { l.masks_in_config(property_value(l.t, p))? } } }
+                for c in if is_callback(l.t, a) {
+                    own_returns(l.t, a)
+                } else {
+                    just(a)
+                } {
+                    let o = l.inline(c)
+                    if l.t.kind(o) == .Object { let p = property(l.t, o, "test"); if p.is_some() { l.masks_in_config(property_value(l.t, p))? } }
+                }
             }
             return
         }
@@ -407,10 +439,17 @@ fn reads_recorder(t: script.Tree, id: script.Id, matcher: str) -> bool {
     let names = path_names(t, id)
     if names.is_empty() || names.contains("current") { return false }
         let last = names.len() - 1
-    for i in 0..last { if names[i] == "mock" && one_of(names[i + 1], ["calls", "contexts", "instances", "invocationCallOrder", "lastCall", "results", "settledResults"]) { return true } }
+    for i in 0..last {
+        if names[i] == "mock" && one_of(names[i + 1], ["calls", "contexts", "instances", "invocationCallOrder", "lastCall", "results", "settledResults"]) {
+            return true
+        }
+    }
     (last > 0 && (names[last] == "length" || names[last] == "size") && is_recorder(names[last - 1])) || (matcher == "toHaveLength" && is_recorder(names[last]))
 }
-fn names_spy(t: script.Tree, id: script.Id, matcher: str) -> bool { let names = path_names(t, id); names.len() > 0 && !names.contains("current") && is_spy_matcher(matcher) }
+fn names_spy(t: script.Tree, id: script.Id, matcher: str) -> bool {
+    let names = path_names(t, id)
+    names.len() > 0 && !names.contains("current") && is_spy_matcher(matcher)
+}
 
 fn Linter.unsignaled_poll(mut l: Linter, id: script.Id) fails { source.TooMuch } {
     let c = l.t.child(id, .Callee)
@@ -436,7 +475,9 @@ fn Linter.unsignaled_poll(mut l: Linter, id: script.Id) fails { source.TooMuch }
         if matcher == "not" && member(l.t, l.t.parent(up)) is .Some(m) { matcher = m }
         reads_recorder(l.t, value, matcher) || names_spy(l.t, value, matcher)
     } else { reads_recorder(l.t, value, "") || l.asserts_recorder(value)? }
-    if polls { l.report("landmines/no-unsignaled-poll", id, "This test polls a spy or recorder against a deadline. The counter does not signal when its producer has finished. Fix: await the producer or complete a `Deferred` from the recording callback.") }
+    if polls {
+        l.report("landmines/no-unsignaled-poll", id, "This test polls a spy or recorder against a deadline. The counter does not signal when its producer has finished. Fix: await the producer or complete a `Deferred` from the recording callback.")
+    }
 }
 /// `expect(spy).toHaveBeenCalled()` or `expect(requests).toHaveLength(2)`
 fn Linter.asserts_recorder(mut l: Linter, id: script.Id) -> bool fails { source.TooMuch } {

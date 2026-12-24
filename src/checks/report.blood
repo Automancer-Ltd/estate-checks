@@ -35,7 +35,9 @@ fn add_to(variable: str, text: str) needs { std.sys.Env, std.sys.Fs, std.sys.Std
     } catch { std.sys.IoError { .. } => warn("Estate checks", "$variable could not be written, so an output or the summary is missing") }
 }
 /// Sets an output. A line break would start another, so none is let through.
-fn output(name: str, value: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { add_to("GITHUB_OUTPUT", "$name=${value.replace("\r", " ").replace("\n", " ")}\n") }
+fn output(name: str, value: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    add_to("GITHUB_OUTPUT", "$name=${value.replace("\r", " ").replace("\n", " ")}\n")
+}
 
 /// Markdown for the job's summary.
 struct Page { lines: Vec<str> }
@@ -64,7 +66,9 @@ fn Page.table(mut p: Page, head: [str], rows: Vec<Vec<str>>) {
 /// Findings by file, and in each file from the top. Only the first ones are shown, so this decides which.
 fn in_order(mut found: Vec<Found>) { found.sort_by({ a, b => if a.path == b.path { a.line.cmp(b.line) } else { a.path.cmp(b.path) } }) }
 /// Notes on the first findings, as many as GitHub shows for one step.
-fn annotate_first(found: Vec<Found>, title: str) needs { std.sys.Stdio } { for i in 0..std.num.min(found.len(), SHOWN) { annotate(.Warning, found[i].path, found[i].line, "$title: ${found[i].rule}", found[i].message) } }
+fn annotate_first(found: Vec<Found>, title: str) needs { std.sys.Stdio } {
+    for i in 0..std.num.min(found.len(), SHOWN) { annotate(.Warning, found[i].path, found[i].line, "$title: ${found[i].rule}", found[i].message) }
+}
 fn Page.of_all(mut p: Page, total: u64) { if total > SHOWN { p.line("GitHub shows $SHOWN annotations; the table counts them all.") } }
 
 /// A count, in six columns.
@@ -79,7 +83,9 @@ fn tally(names: Vec<str>) -> Vec<(str, u64)> {
     out.sort_by({ a, b => if a.1 == b.1 { a.0.cmp(b.0) } else { b.1.cmp(a.1) } })
     out
 }
-fn Page.counts(mut p: Page, what: str, counts: Vec<(str, u64)>) { if counts.len() > 0 { p.table([what.clone(), "Findings"], [[code_cell(n), "$c"] for (n, c) in counts]) } }
+fn Page.counts(mut p: Page, what: str, counts: Vec<(str, u64)>) {
+    if counts.len() > 0 { p.table([what.clone(), "Findings"], [[code_cell(n), "$c"] for (n, c) in counts]) }
+}
 
 /// A check that could not do its work. It is always loud, and never looks like a clean result.
 fn could_not_run(title: str, heading: str, why: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
@@ -90,7 +96,9 @@ fn could_not_run(title: str, heading: str, why: str) needs { std.sys.Env, std.sy
 }
 
 /// A check that its caller switched off, or that is not for this run. Its count is 0, so the summary says that nobody looked.
-fn did_not_look(what: str, why: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { add_to("GITHUB_STEP_SUMMARY", ":heavy_minus_sign: **$what did not run:** $why. Its count of 0 says nothing.\n\n") }
+fn did_not_look(what: str, why: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    add_to("GITHUB_STEP_SUMMARY", ":heavy_minus_sign: **$what did not run:** $why. Its count of 0 says nothing.\n\n")
+}
 
 /// Names every file that nobody could read, in the summary.
 fn Page.unread(mut p: Page, unread: Vec<(str, str)>) {

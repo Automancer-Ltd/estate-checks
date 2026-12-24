@@ -54,7 +54,9 @@ pub struct Occasion { pub event_name: str, pub event: str, pub repository: str, 
 pub enum Plan { Decided { d: Decision }, Search { p: Pending } }
 
 fn answer<T: std.Json>(path: str) -> T needs { GitHub } fails { NoAnswer } { decoded<T>(GitHub.get(path)?.body)? }
-fn decoded<T: std.Json>(text: str) -> T fails { NoAnswer } { std.json.decode<T>(text) catch { _ => fail NoAnswer { why: "an answer that is not what was asked for" } } }
+fn decoded<T: std.Json>(text: str) -> T fails { NoAnswer } {
+    std.json.decode<T>(text) catch { _ => fail NoAnswer { why: "an answer that is not what was asked for" } }
+}
 fn page_of(path: str, n: u64) -> str { "$path${if path.contains("?") { "&" } else { "?" }}per_page=100&page=$n" }
 
 /// The first look. Everything that goes wrong is a failure, and the caller of this runs the full suite.
@@ -86,7 +88,9 @@ fn changed_files(pull: Pull) -> Vec<Changed> needs { GitHub } fails { NoAnswer }
     for n in 1..MAX_PAGES + 1 {
         let page = GitHub.get(page_of("pulls/${pull.number}/files", n))?
         let files = decoded<Vec<File>>(page.body)?
-        for f in files { out.push(Changed { path: f.filename.clone(), lines: f.additions.saturating_add(f.deletions), before: f.previous_filename.clone(), status: match f.status { "removed" => .Removed, "renamed" => .Renamed, _ => .Kept } }) }
+        for f in files {
+            out.push(Changed { path: f.filename.clone(), lines: f.additions.saturating_add(f.deletions), before: f.previous_filename.clone(), status: match f.status { "removed" => .Removed, "renamed" => .Renamed, _ => .Kept } })
+        }
         if !page.more { break }
     }
     // A list that is shorter than GitHub's own count is not the list, and without the count nobody can tell.
@@ -95,7 +99,11 @@ fn changed_files(pull: Pull) -> Vec<Changed> needs { GitHub } fails { NoAnswer }
     out
 }
 
-fn tree_of(sha: str) -> str needs { GitHub } fails { NoAnswer } { let c = answer<Commit>("git/commits/$sha")?; if c.tree.sha.is_empty() { fail NoAnswer { why: "a commit with no tree" } }; c.tree.sha.clone() }
+fn tree_of(sha: str) -> str needs { GitHub } fails { NoAnswer } {
+    let c = answer<Commit>("git/commits/$sha")?
+    if c.tree.sha.is_empty() { fail NoAnswer { why: "a commit with no tree" } }
+    c.tree.sha.clone()
+}
 
 fn is_ours(r: Option<Repository>, name: str) -> bool { if r is .Some(x) { x.full_name == name } else { false } }
 
@@ -116,7 +124,9 @@ fn earlier_pass(o: Occasion) -> Option<u64> needs { GitHub } fails { NoAnswer } 
         let runs = answer<Runs>("actions/runs?head_sha=${head.sha}&event=pull_request&status=success&per_page=$RUNS_PER_HEAD")?.workflow_runs
         for k in 0..std.num.min(runs.len(), RUNS_PER_HEAD) {
             let run = runs[k]
-            if run.event != "pull_request" || (run.conclusion ?? "") != "success" || !is_ours(run.head_repository, o.repository) || without_branch(run.path) != file { continue }
+            if run.event != "pull_request" || (run.conclusion ?? "") != "success" || !is_ours(run.head_repository, o.repository) || without_branch(run.path) != file {
+                continue
+            }
             if says_only(run.id, notice("standard", tree))? { return .Some(run.id) }
         }
     }
@@ -132,7 +142,9 @@ fn says_only(run: u64, message: str) -> bool needs { GitHub } fails { NoAnswer }
             if (j.conclusion ?? "") != "success" { continue }
             for m in 1..MAX_PAGES + 1 {
                 let notes = GitHub.get(page_of("check-runs/${j.id}/annotations", m))?
-                for a in decoded<Vec<Note>>(notes.body)? { if (a.title ?? "") == NOTICE { if (a.message ?? "") != message { return false }; said = true } }
+                for a in decoded<Vec<Note>>(notes.body)? {
+                    if (a.title ?? "") == NOTICE { if (a.message ?? "") != message { return false }; said = true }
+                }
                 if !notes.more { break }
                 if m == MAX_PAGES { return false }
             }

@@ -10,7 +10,9 @@ const MAX_HOPS: u64 = 64
 fn Origin.is_effect(o: Origin) -> bool { o.module == "effect" || o.module.starts_with("effect/") }
 /// Whether members can be read from it as from a module.
 fn Origin.is_namespace(o: Origin) -> bool { o.name == "" || o.name == "Effect" || o.name == "Schema" || o.name == "SchemaParser" }
-fn Origin.member(o: Origin, name: str) -> Origin { Origin { module: if o.name == "" || o.name == "Effect" { o.module.clone() } else { "${o.module}/${o.name}" }, name: name.clone() } }
+fn Origin.member(o: Origin, name: str) -> Origin {
+    Origin { module: if o.name == "" || o.name == "Effect" { o.module.clone() } else { "${o.module}/${o.name}" }, name: name.clone() }
+}
 
 /// Where a value came from, followed through constants, members, `await import()` and `require()`.
 fn Linter.origin(mut l: Linter, id: script.Id) -> Option<Origin> fails { source.TooMuch } { l.origin_after(id, 0)? }
@@ -40,7 +42,11 @@ fn Linter.origin_after(mut l: Linter, id: script.Id, hops: u64) -> Option<Origin
     // `const { sync } = Effect`
     let name = pattern_key(l.t, pattern, l.t.text(n)) ?? ""
     let .Some(o) = l.origin_after(value, hops + 1)? else { return .None }
-    if name != "" && o.is_namespace() { .Some(Origin { module: if o.name == "" { o.module.clone() } else { "${o.module}/${o.name}" }, name }) } else { .None }
+    if name != "" && o.is_namespace() {
+        .Some(Origin { module: if o.name == "" { o.module.clone() } else { "${o.module}/${o.name}" }, name })
+    } else {
+        .None
+    }
 }
 
 /// Which property of an object pattern gives the local name.
@@ -67,7 +73,11 @@ fn Linter.is_require(mut l: Linter, id: script.Id, hops: u64) -> bool fails { so
     l.step()?
     if hops > MAX_HOPS { return false }
     let n = barer(l.t, id)
-    if l.t.kind(n) == .Call { return if l.origin_after(l.t.child(n, .Callee), hops + 1)? is .Some(o) { o.name == "createRequire" && (o.module == "module" || o.module == "node:module") } else { false } }
+    if l.t.kind(n) == .Call {
+        return if l.origin_after(l.t.child(n, .Callee), hops + 1)? is .Some(o) { o.name == "createRequire" && (o.module == "module" || o.module == "node:module") } else {
+            false
+        }
+    }
     if static_member(l.t, n) is .Some(name) { return name == "require" && l.is_global(l.t.child(n, .Value), "module") && l.t.kind(l.t.child(n, .Value)) == .Name }
     if l.t.kind(n) != .Name { return false }
     let .Some(v) = l.n.variable(n) else { return l.t.is(n, "require") }
@@ -98,7 +108,9 @@ fn is_module_level(t: script.Tree, id: script.Id) -> bool {
 }
 fn Linter.module_state(mut l: Linter, id: script.Id) {
     let k = l.t.keyword(id)
-    if !is_runtime_path(l.path) || !(if k == 'l' { l.n.scope(id).kind == .Module && !l.path.ends_with(".cjs") } else { k == 'v' && is_module_level(l.t, id) }) { return }
+    if !is_runtime_path(l.path) || !(if k == 'l' { l.n.scope(id).kind == .Module && !l.path.ends_with(".cjs") } else { k == 'v' && is_module_level(l.t, id) }) {
+        return
+    }
     l.report("rat-stack-patterns/no-module-level-mutable-state", id, "Module-level let and var hold state that outlives one request. Every request a Worker isolate or server process handles shares it, so one request's state leaks into the next. Fix: keep the state in a `Ref` inside a Layer, a Durable Object, or the database.")
 }
 
@@ -118,7 +130,9 @@ fn is_fetch(t: script.Tree, f: script.Id) -> bool {
     t.kind(p) == .Property && t.kind(t.child(p, .Key)) == .Name && t.is(t.child(p, .Key), "fetch")
 }
 /// Whether a call is `Effect.fn(..)`, `Effect.fnUntraced(..)` or `Effect.fn("name")(..)`.
-fn Linter.makes_function(mut l: Linter, call: script.Id) -> bool fails { source.TooMuch } { l.runs_effect(call, "fnUntraced")? || l.runs_effect(l.t.child(call, .Callee), "fn")? }
+fn Linter.makes_function(mut l: Linter, call: script.Id) -> bool fails { source.TooMuch } {
+    l.runs_effect(call, "fnUntraced")? || l.runs_effect(l.t.child(call, .Callee), "fn")?
+}
 
 fn Linter.is_shared(mut l: Linter, id: script.Id) -> bool fails { source.TooMuch } {
     let n = l.t.parent(id)
@@ -128,7 +142,9 @@ fn Linter.is_shared(mut l: Linter, id: script.Id) -> bool fails { source.TooMuch
         if l.t.is_function(n) {
             let call = l.t.parent(n)
             let called = l.t.kind(call) == .Call
-            if called && l.t.kind(l.t.parent(call)) == .Property && l.t.node(call).role == .Value && (l.runs_effect(call, "fn")? || l.makes_function(call)?) { return false }
+            if called && l.t.kind(l.t.parent(call)) == .Property && l.t.node(call).role == .Value && (l.runs_effect(call, "fn")? || l.makes_function(call)?) {
+                return false
+            }
             if !(called && (l.runs_effect(call, "gen")? || l.makes_function(call)?)) {
                 if is_fetch(l.t, n) { return false }
                 let named = is_function_value(l.t, n) && l.t.kind(n) == .Function && l.t.child(n, .Name).is_some()
@@ -141,7 +157,9 @@ fn Linter.is_shared(mut l: Linter, id: script.Id) -> bool fails { source.TooMuch
 }
 fn Linter.shared_cache(mut l: Linter, id: script.Id) fails { source.TooMuch } {
     if !is_runtime_path(l.path) { return }
-    if !(l.runs_effect(id, "cached")? || l.runs_effect(id, "cachedWithTTL")? || l.runs_effect(id, "cachedInvalidateWithTTL")?) || !l.is_shared(id)? { return }
+    if !(l.runs_effect(id, "cached")? || l.runs_effect(id, "cachedWithTTL")? || l.runs_effect(id, "cachedInvalidateWithTTL")?) || !l.is_shared(id)? {
+        return
+    }
     l.report("rat-stack-patterns/no-shared-pending-cache", id, "Effect.cached* at this scope shares pending work across requests. One request's interruption or failure then reaches every caller waiting on it. Fix: cache completed values only at module, service, or Worker initialization scope, or move the cache into the request; a scoped exception names its lifetime with `-- <reason>`.")
 }
 
@@ -183,7 +201,9 @@ fn Linter.shared_waiter(mut l: Linter, id: script.Id) fails { source.TooMuch } {
     if !is_waiter(kind, made) { return }
     let p = l.t.parent(id)
     // `Layer.effect(Tag, Ref.make(..))` builds it for each Layer.
-    if made != "makeUnsafe" && l.t.kind(p) == .Call { if l.effect_module_member(l.t.child(p, .Callee))? is .Some((k, m)) { if k == "Layer" && (m == "effect" || m == "effectDiscard") { return } } }
+    if made != "makeUnsafe" && l.t.kind(p) == .Call {
+        if l.effect_module_member(l.t.child(p, .Callee))? is .Some((k, m)) { if k == "Layer" && (m == "effect" || m == "effectDiscard") { return } }
+    }
     l.report("rat-stack-patterns/shared-waiters", id, "This waiting primitive lives at module level or outside a Durable Object instance. Worker request contexts then share its pending work, so another caller hangs or gets a 503. Fix: construct it inside a request-owned Effect or a Durable Object instance; for Layers use `Layer.effect(Tag, Ref.make(...))`, not `Layer.succeed(Tag, Ref.makeUnsafe(...))`, and never store it or its run result in a module const.")
 }
 
@@ -232,7 +252,9 @@ fn Linter.eager_acquire(mut l: Linter, id: script.Id) fails { source.TooMuch } {
         let results = own_returns(l.t, f)
         eager = results.len() == 1 && results[0].is_some() && l.is_captured(results[0], f)?
     }
-    if eager { l.report("rat-stack-patterns/acquire-release-constructs-in-acquire-body", given, "This acquire returns a resource built before acquire runs. An interruption in between leaks it, because release never sees it. Fix: build the resource inside acquire, for example `Effect.sync(() => new Pool(options))` or `Effect.tryPromise(...)`, not `Effect.succeed(handle)` or `Effect.sync(() => handle)`.") }
+    if eager {
+        l.report("rat-stack-patterns/acquire-release-constructs-in-acquire-body", given, "This acquire returns a resource built before acquire runs. An interruption in between leaks it, because release never sees it. Fix: build the resource inside acquire, for example `Effect.sync(() => new Pool(options))` or `Effect.tryPromise(...)`, not `Effect.succeed(handle)` or `Effect.sync(() => handle)`.")
+    }
 }
 fn Linter.bare_retain(mut l: Linter, id: script.Id) fails { source.TooMuch } {
     if l.t.child(id, .Param).is_some() { return }
@@ -258,7 +280,9 @@ fn Linter.sleeping_loop(mut l: Linter, id: script.Id) fails { source.TooMuch } {
 }
 
 /// Whether a call is `x.name(..)`.
-fn is_method(t: script.Tree, id: script.Id, name: str) -> bool { t.kind(id) == .Call && (static_member(t, barer(t, t.child(id, .Callee))) ?? "") == name }
+fn is_method(t: script.Tree, id: script.Id, name: str) -> bool {
+    t.kind(id) == .Call && (static_member(t, barer(t, t.child(id, .Callee))) ?? "") == name
+}
 fn Linter.rolled_hex(mut l: Linter, id: script.Id) {
     let given = l.t.children(id, .Param)
     if !is_runtime_path(l.path) || !is_method(l.t, id, "padStart") || given.len() < 2 || !l.t.is(given[0], "2") || !l.t.says(given[1], "0") { return }
@@ -305,7 +329,12 @@ fn Linter.untyped_try(mut l: Linter, id: script.Id) {
     let name = member_through(l.t, c, l.from_effect)
     let given = l.t.child(id, .Param)
     if (name != "try" && name != "tryPromise") || !given.is_some() { return }
-    if l.t.kind(given) == .Object { for p in l.t.children(given, .Item) { let k = l.t.child(p, .Key); if l.t.kind(p) == .Property && ((!l.t.node(p).flags.computed && l.t.is(k, "catch")) || l.t.says(k, "catch")) { return } } }
+    if l.t.kind(given) == .Object {
+        for p in l.t.children(given, .Item) {
+            let k = l.t.child(p, .Key)
+            if l.t.kind(p) == .Property && ((!l.t.node(p).flags.computed && l.t.is(k, "catch")) || l.t.says(k, "catch")) { return }
+        }
+    }
     l.report("rat-stack-patterns/effect-try-needs-catch", id, "This `Effect.$name` has no catch handler, so its failure surfaces as the generic `UnknownError` and loses what went wrong. Callers cannot tell one failure from another, and incident names read `UnknownError`. Fix: pass `{ try, catch: (cause) => new NamedFailure({ cause }) }` with a `Schema.TaggedError`.")
 }
 
@@ -316,7 +345,9 @@ fn Linter.message_only_error(mut l: Linter, id: script.Id) fails { source.TooMuc
     let given = l.t.children(id, .Param)
     if given.len() < 2 { return }
     let fields = barer(l.t, given[1])
-    if l.t.kind(fields) == .Call && member_through(l.t, l.t.child(fields, .Callee), l.from_schema) == "Struct" && l.t.child(fields, .Param).is_some() { fields = barer(l.t, l.t.child(fields, .Param)) }
+    if l.t.kind(fields) == .Call && member_through(l.t, l.t.child(fields, .Callee), l.from_schema) == "Struct" && l.t.child(fields, .Param).is_some() {
+        fields = barer(l.t, l.t.child(fields, .Param))
+    }
     if l.t.kind(fields) != .Object || l.t.count(fields, .Item) != 1 { return }
     let p = l.t.child(fields, .Item)
     if l.t.kind(p) != .Property { return }

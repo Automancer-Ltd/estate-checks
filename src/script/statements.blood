@@ -154,7 +154,11 @@ priv fn Reader.for_statement(mut r: Reader) -> Id fails { Syntax, source.TooMuch
         let next = r.peek()?
         let declares = next.kind == .Word || r.token_is(next, "{") || r.token_is(next, "[")
         r.head = true
-        let first = if r.is("var") || r.is("const") || (r.is("let") && declares) || (r.is("using") && next.kind == .Word && !r.token_is(next, "of")) { r.variables()? } else { r.expression()? }
+        let first = if r.is("var") || r.is("const") || (r.is("let") && declares) || (r.is("using") && next.kind == .Word && !r.token_is(next, "of")) {
+            r.variables()?
+        } else {
+            r.expression()?
+        }
         r.head = false
         r.adopt(n, first, .Left)
         if r.eat("of")? || r.eat("in")? {
@@ -217,7 +221,13 @@ priv fn Reader.switch_statement(mut r: Reader) -> Id fails { Syntax, source.TooM
 /// `a`, `a as b`, `"a-b" as c`: `.Key` is the module's name for it, `.Name` is ours.
 priv fn Reader.import_name(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
     let n = r.open(.ImportName, r.t.start)
-    if r.is("type") { let next = r.peek()?; if next.kind == .Text || (next.kind == .Word && !(r.token_is(next, "as") && { let t = r.after(next)?; !r.token_is(t, "as") })) { r.nodes[n.at.to_u64()].flags.types_only = true; r.step()? } }
+    if r.is("type") {
+        let next = r.peek()?
+        if next.kind == .Text || (next.kind == .Word && !(r.token_is(next, "as") && { let t = r.after(next)?; !r.token_is(t, "as") })) {
+            r.nodes[n.at.to_u64()].flags.types_only = true
+            r.step()?
+        }
+    }
     let key = if r.t.kind == .Text { r.leaf(.Text)? } else { r.name()? }
     r.adopt(n, key, .Key)
     if r.eat("as")? { let local = r.name()?; r.adopt(n, local, .Name) }
@@ -238,7 +248,10 @@ priv fn Reader.import_statement(mut r: Reader) -> Id fails { Syntax, source.TooM
     if r.is("type") || r.is("defer") {
         let next = r.peek()?
         let after = r.after(next)?
-        if r.token_is(next, "{") || r.token_is(next, "*") || (next.kind == .Word && (!r.token_is(next, "from") || r.token_is(after, "from"))) { r.nodes[n.at.to_u64()].flags.types_only = r.is("type"); r.step()? }
+        if r.token_is(next, "{") || r.token_is(next, "*") || (next.kind == .Word && (!r.token_is(next, "from") || r.token_is(after, "from"))) {
+            r.nodes[n.at.to_u64()].flags.types_only = r.is("type")
+            r.step()?
+        }
     }
     if r.t.kind == .Word {
         let d = r.open(.ImportDefault, r.t.start)
@@ -279,7 +292,10 @@ priv fn Reader.export_statement(mut r: Reader) -> Id fails { Syntax, source.TooM
     }
     if r.eat("=")? { let e = r.expression()?; r.adopt(n, e, .Value); r.semi()?; return n }
     if r.is("as") && r.next_is("namespace")? { r.step()?; r.step()?; r.step()?; r.semi()?; return n }
-    if r.is("type") { let next = r.peek()?; if r.token_is(next, "{") || r.token_is(next, "*") { r.nodes[n.at.to_u64()].flags.types_only = true; r.step()? } }
+    if r.is("type") {
+        let next = r.peek()?
+        if r.token_is(next, "{") || r.token_is(next, "*") { r.nodes[n.at.to_u64()].flags.types_only = true; r.step()? }
+    }
     if r.eat("*")? {
         if r.eat("as")? { if r.t.kind == .Text { r.step()? } else { let _ = r.name()? } }
         r.need("from")?

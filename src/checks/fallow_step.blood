@@ -7,12 +7,33 @@ const FALLOW_CONFIG: str = ".fallowrc.json"
 
 /// The step's findings: on a pull request what it adds, elsewhere a count of everything.
 fn fallow_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    if !is_on("INPUT_CHECK_FALLOW") { output("findings_count", "0"); say("Fallow skipped (check-fallow: false)."); did_not_look("Fallow", "the caller set `check-fallow` to false"); return 0 }
+    if !is_on("INPUT_CHECK_FALLOW") {
+        output("findings_count", "0")
+        say("Fallow skipped (check-fallow: false).")
+        did_not_look("Fallow", "the caller set `check-fallow` to false")
+        return 0
+    }
     let own = "${r.root}/$FALLOW_CONFIG"
-    let (has_own, has_package) = try { (std.sys.Fs.exists(own)?, std.sys.Fs.exists("${r.root}/package.json")?) } catch { std.sys.IoError { .. } => { return fallow_failed("the repository's own settings could not be looked at") } }
-    let skipped = if !has_package { "Fallow: no package.json at the repository root; skipped." } else if r.is_pull() && !has_own { "Fallow: this repository has no $FALLOW_CONFIG, so pull requests get no fallow annotations." } else { "" }
-    if skipped.len() > 0 { output("findings_count", "0"); say(skipped); say("fallow-count=0"); if has_package { did_not_look("Fallow", "without a `$FALLOW_CONFIG` this repository gets no fallow report on a pull request") }; return 0 }
-    if r.is_pull() && !has_commit(r.root, r.base) { return fallow_failed("the pull request base ${r.base} is not in the checkout. A pull request needs checkout with fetch-depth: 0.") }
+    let (has_own, has_package) = try {
+        (std.sys.Fs.exists(own)?, std.sys.Fs.exists("${r.root}/package.json")?)
+    } catch { std.sys.IoError { .. } => { return fallow_failed("the repository's own settings could not be looked at") } }
+    let skipped = if !has_package {
+        "Fallow: no package.json at the repository root; skipped."
+    } else if r.is_pull() && !has_own {
+        "Fallow: this repository has no $FALLOW_CONFIG, so pull requests get no fallow annotations."
+    } else {
+        ""
+    }
+    if skipped.len() > 0 {
+        output("findings_count", "0")
+        say(skipped)
+        say("fallow-count=0")
+        if has_package { did_not_look("Fallow", "without a `$FALLOW_CONFIG` this repository gets no fallow report on a pull request") }
+        return 0
+    }
+    if r.is_pull() && !has_commit(r.root, r.base) {
+        return fallow_failed("the pull request base ${r.base} is not in the checkout. A pull request needs checkout with fetch-depth: 0.")
+    }
     let files = tracked(r.root) catch { GitFailed { why } => { return fallow_failed("git could not list the files: $why") } }
     let absent: u64 = 0
     for t in files { if is_script(t.path) && size_of("${r.root}/${t.path}").is_none() { absent += 1 } }
@@ -52,7 +73,12 @@ fn fallow_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.
     say("fallow-count=$total")
     0
 }
-fn fallow_failed(why: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { output("findings_count", "0"); could_not_run(FALLOW_TITLE, FALLOW_HEADING, why); say("fallow-count=0"); 0 }
+fn fallow_failed(why: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    output("findings_count", "0")
+    could_not_run(FALLOW_TITLE, FALLOW_HEADING, why)
+    say("fallow-count=0")
+    0
+}
 
 /// Leaves the whole report where the next step uploads it from.
 fn keep_report(report: std.json.Value) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
@@ -85,8 +111,16 @@ fn report_in(said: [u8], audit: bool) -> std.json.Value fails { EngineFailed } {
     let report = std.json.Value.parse_bytes(said) catch { _ => fail EngineFailed { why: "fallow gave an answer nobody can read" } }
     if !report.is_object() || truth(report, "error") { fail EngineFailed { why: "fallow reported an error: ${words(report, "message")}" } }
     // An audit of no files has no parts.
-    let parts: Vec<str> = if !audit { ["check", "dupes", "health"] } else if report.get_view("changed_files_count") is .Some(n) && n.as_u64() == .Some(0) { [] } else { ["dead_code", "duplication", "complexity"] }
-    for part in parts { if !(report.get_view(part) is .Some(x) && x.is_object()) { fail EngineFailed { why: "fallow's answer has no part called $part" } } }
+    let parts: Vec<str> = if !audit {
+        ["check", "dupes", "health"]
+    } else if report.get_view("changed_files_count") is .Some(n) && n.as_u64() == .Some(0) {
+        []
+    } else {
+        ["dead_code", "duplication", "complexity"]
+    }
+    for part in parts {
+        if !(report.get_view(part) is .Some(x) && x.is_object()) { fail EngineFailed { why: "fallow's answer has no part called $part" } }
+    }
     report
 }
 
@@ -97,7 +131,9 @@ fn words(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) &&
 fn count(v: std.json.Value, key: str) -> u64 { if v.get_view(key) is .Some(x) { x.as_u64() ?? 0 } else { 0 } }
 fn truth(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(x) { x.as_bool() ?? false } else { false } }
 /// The objects in a list, or none when it is not one.
-fn entries(v: std.json.Value, key: str) -> Vec<std.json.Value> { if v.get_view(key) is .Some(x) && x is .List { items } { [items[i].clone() for i in 0..items.len() if items[i].is_object()] } else { [] } }
+fn entries(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    if v.get_view(key) is .Some(x) && x is .List { items } { [items[i].clone() for i in 0..items.len() if items[i].is_object()] } else { [] }
+}
 
 /// The dead code lists of a report, by name. Two of its lists are not findings.
 fn dead_code(report: std.json.Value, section: str) -> Vec<(str, Vec<std.json.Value>)> {
@@ -127,7 +163,11 @@ fn categories(report: std.json.Value) -> Vec<(str, u64)> {
 fn introduced(report: std.json.Value) -> Vec<Found> {
     let out: Vec<Found> = []
     for (name, list) in dead_code(report, "dead_code") {
-        for f in list { if truth(f, "introduced") { out.push(Found { rule: name.clone(), path: place_of(f), line: std.num.max(count(f, "line"), 1), message: "${name.replace("_", " ")}: ${named(f)}" }) } }
+        for f in list {
+            if truth(f, "introduced") {
+                out.push(Found { rule: name.clone(), path: place_of(f), line: std.num.max(count(f, "line"), 1), message: "${name.replace("_", " ")}: ${named(f)}" })
+            }
+        }
     }
     if report.get_view("complexity") is .Some(c) {
         for f in entries(c, "findings") {
@@ -140,7 +180,9 @@ fn introduced(report: std.json.Value) -> Vec<Found> {
         for r in entries(d, "clone_regions") {
             if !truth(r, "introduced") { continue }
             for i in entries(r, "instances") {
-                if truth(i, "added") { out.push(Found { rule: "duplication", path: words(i, "file"), line: std.num.max(count(i, "start_line"), 1), message: "duplicated code (${words(i, "file")}:${count(i, "start_line")}-${count(i, "end_line")})" }) }
+                if truth(i, "added") {
+                    out.push(Found { rule: "duplication", path: words(i, "file"), line: std.num.max(count(i, "start_line"), 1), message: "duplicated code (${words(i, "file")}:${count(i, "start_line")}-${count(i, "end_line")})" })
+                }
             }
         }
     }
@@ -155,6 +197,9 @@ fn place_of(f: std.json.Value) -> str {
 }
 /// The best name a finding has for itself.
 fn named(f: std.json.Value) -> str {
-    for key in ["message", "export_name", "name", "package_name", "specifier", "member_name", "binary_name", "path"] { let w = words(f, key); if w.len() > 0 { return w } }
+    for key in ["message", "export_name", "name", "package_name", "specifier", "member_name", "binary_name", "path"] {
+        let w = words(f, key)
+        if w.len() > 0 { return w }
+    }
     ""
 }

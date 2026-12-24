@@ -29,7 +29,7 @@ fn perform_with(hub: GitHub, release: str, folder: str, move c: Caller) -> Outco
         }
         done.store(true, .SeqCst)
         // One last caller, so that the wait for a next one ends.
-        let _ = try { std.sys.Net.close_quiet(std.sys.Net.connect(.V4 { ip: LOCAL, port }, .Some(5_000_000_000))?) }
+        let _ = try { std.sys.Net.close_quiet(std.sys.Net.connect(.V4 { ip: LOCAL, port }, .Some(std.os.Timespec { sec: 5, nsec: 0 }))?) }
         std.tasks.Task.join_ok(move serving)
         // The port is another one every time.
         let seen = out?
@@ -46,7 +46,9 @@ fn serve_one(hub: GitHub, listener: std.os.Fd) needs { std.sys.Net, std.sys.Proc
     defer std.sys.Net.close_quiet(move s)
     let got = std.bytes.Bytes.new()
     loop {
-        if cut(std.text.from_utf8_lossy(got.clone().into_vec()), "\r\n\r\n") is .Some((head, _)) && got.len() >= head.len() + 4 + (std.num.parse_u64(header(head, "content-length")) ?? 0) { break }
+        if cut(std.text.from_utf8_lossy(got.clone().into_vec()), "\r\n\r\n") is .Some((head, _)) && got.len() >= head.len() + 4 + (std.num.parse_u64(header(head, "content-length")) ?? 0) {
+            break
+        }
         if std.sys.Net.recv(s, mut got)? == 0 { return }
     }
     std.sys.Net.send(s, answer(hub, got.into_vec())?)?
@@ -67,11 +69,15 @@ fn answer(hub: GitHub, request: [u8]) -> Vec<u8> needs { std.sys.Process, std.sy
     if words[1].starts_with(api) {
         if header(head, "authorization") != "Bearer $TOKEN" { return reply("401 Unauthorized", "", "{}") }
         let path = words[1][api.len()..words[1].len()].clone()
-        for a in hub.answers { if a.path == path { return reply(a.status, if a.more { "Link: <http://127.0.0.1/next>; rel=\"next\"\r\n" } else { "" }, a.body) } }
+        for a in hub.answers {
+            if a.path == path { return reply(a.status, if a.more { "Link: <http://127.0.0.1/next>; rel=\"next\"\r\n" } else { "" }, a.body) }
+        }
         return reply("404 Not Found", "", "{\"message\":\"Not Found\"}")
     }
     // A private repository says 401 to whoever brings no token, and then git asks nobody.
-    if header(head, "authorization") != "basic ${std.enc.base64_str(std.bytes.of_str("x-access-token:$TOKEN"), .Standard)}" { return reply("401 Unauthorized", "WWW-Authenticate: Basic realm=\"made up\"\r\n", "") }
+    if header(head, "authorization") != "basic ${std.enc.base64_str(std.bytes.of_str("x-access-token:$TOKEN"), .Standard)}" {
+        return reply("401 Unauthorized", "WWW-Authenticate: Basic realm=\"made up\"\r\n", "")
+    }
     let target = words[1].split("?")
     let body = "${hub.repositories}/request"
     std.sys.Fs.write(body, request[end + 4..request.len()].to_vec())?
@@ -84,4 +90,6 @@ fn answer(hub: GitHub, request: [u8]) -> Vec<u8> needs { std.sys.Process, std.sy
     out.append_move(r.stdout.clone())
     out
 }
-fn reply(status: str, headers: str, body: str) -> Vec<u8> { std.bytes.of_str("HTTP/1.1 $status\r\nConnection: close\r\nContent-Length: ${body.len()}\r\n$headers\r\n$body") }
+fn reply(status: str, headers: str, body: str) -> Vec<u8> {
+    std.bytes.of_str("HTTP/1.1 $status\r\nConnection: close\r\nContent-Length: ${body.len()}\r\n$headers\r\n$body")
+}

@@ -17,9 +17,13 @@ struct OxFinding { code: str = "unknown", message: str = "", help: Option<str> =
 @derive(std.Json)
 struct OxReport { diagnostics: Vec<OxFinding> = [], number_of_files: u64 = 0, number_of_rules: Option<u64> = .None }
 
-fn is_script(path: str) -> bool { match paths.ending(path) { ".js" | ".jsx" | ".ts" | ".tsx" | ".mjs" | ".cjs" | ".mts" | ".cts" | ".mjsx" | ".cjsx" | ".mtsx" | ".ctsx" => true, _ => false } }
+fn is_script(path: str) -> bool {
+    match paths.ending(path) { ".js" | ".jsx" | ".ts" | ".tsx" | ".mjs" | ".cjs" | ".mts" | ".cts" | ".mjsx" | ".cjsx" | ".mtsx" | ".ctsx" => true, _ => false }
+}
 /// Whether the lint's exclusions hide a path: shell wildcards over the whole path, or a folder's name.
-fn is_left_out(path: str, patterns: Vec<str>) -> bool { patterns.any({ p => paths.wild(p, path) || path.starts_with("${if p.ends_with("/") { p[0..p.len() - 1].clone() } else { p.clone() }}/") }) }
+fn is_left_out(path: str, patterns: Vec<str>) -> bool {
+    patterns.any({ p => paths.wild(p, path) || path.starts_with("${if p.ends_with("/") { p[0..p.len() - 1].clone() } else { p.clone() }}/") })
+}
 
 /// oxlint's own findings for these files, and how many of them it read.
 fn oxlint_findings(r: Run, files: Vec<str>) -> (Vec<Found>, u64) needs { Programs, std.sys.Env, std.sys.Fs } fails { EngineFailed } {
@@ -34,7 +38,9 @@ fn oxlint_findings(r: Run, files: Vec<str>) -> (Vec<Found>, u64) needs { Program
         for i in from..to { args.push(files[i].clone()) }
         let report = oxlint_report(std.text.from_utf8_lossy(ask(e, program, r.root, args)?))?
         read += report.number_of_files
-        for d in report.diagnostics { out.push(Found { rule: rule_name(d.code), path: d.filename.clone(), line: line_of(r.root, d), message: "${d.message}${if d.help is .Some(h) { " $h" } else { "" }}" }) }
+        for d in report.diagnostics {
+            out.push(Found { rule: rule_name(d.code), path: d.filename.clone(), line: line_of(r.root, d), message: "${d.message}${if d.help is .Some(h) { " $h" } else { "" }}" })
+        }
         from = to
     }
     (out, read)
@@ -56,13 +62,23 @@ fn line_of(root: str, d: OxFinding) -> u64 needs { std.sys.Fs } {
 }
 
 fn lint_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
-    if !is_on("INPUT_CHECK_LINT") { output("findings_count", "0"); say("Shared lint skipped (check-lint: false)."); did_not_look("The shared lint", "the caller set `check-lint` to false"); return 0 }
+    if !is_on("INPUT_CHECK_LINT") {
+        output("findings_count", "0")
+        say("Shared lint skipped (check-lint: false).")
+        did_not_look("The shared lint", "the caller set `check-lint` to false")
+        return 0
+    }
     let excludes = paths.listed(variable("INPUT_EXCLUDE_PATHS"))
     let pull = r.is_pull()
     let changed: Vec<Gained> = []
     let files: Vec<str> = []
     let listed = try {
-        if pull { changed = gained(r.root, r.base)?; for g in changed { files.push(g.path.clone()) } } else { for t in tracked(r.root)? { files.push(t.path.clone()) } }
+        if pull {
+            changed = gained(r.root, r.base)?
+            for g in changed { files.push(g.path.clone()) }
+        } else {
+            for t in tracked(r.root)? { files.push(t.path.clone()) }
+        }
     }
     if listed is .Err(e) { return lint_failed("git could not list the files to check (${e.why}). A pull request needs checkout with fetch-depth: 0.") }
     let absent: u64 = 0
@@ -80,8 +96,17 @@ fn lint_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.St
         }
     }
     if absent > 0 { say("$absent file(s) that this checkout does not hold were not linted.") }
-    if jobs.is_empty() && scripts.is_empty() { output("findings_count", "0"); say("Shared lint: no JavaScript or TypeScript files to check."); say("shared-lint-count=0"); return 0 }
-    let (theirs, read_by_oxlint) = if scripts.is_empty() { (Vec<Found>.new(), 0u64) } else { oxlint_findings(r, scripts) catch { EngineFailed { why } => { return lint_failed(why) } } }
+    if jobs.is_empty() && scripts.is_empty() {
+        output("findings_count", "0")
+        say("Shared lint: no JavaScript or TypeScript files to check.")
+        say("shared-lint-count=0")
+        return 0
+    }
+    let (theirs, read_by_oxlint) = if scripts.is_empty() {
+        (Vec<Found>.new(), 0u64)
+    } else {
+        oxlint_findings(r, scripts) catch { EngineFailed { why } => { return lint_failed(why) } }
+    }
     let ours = read_all(r.place(), jobs, std.tasks.Tasks.width())
     let all = move theirs
     all.append_move(ours.found)
@@ -113,4 +138,9 @@ fn lint_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.St
     say("shared-lint-count=${found.len()}")
     0
 }
-fn lint_failed(why: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { output("findings_count", "0"); could_not_run(LINT_TITLE, LINT_HEADING, why); say("shared-lint-count=0"); 0 }
+fn lint_failed(why: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    output("findings_count", "0")
+    could_not_run(LINT_TITLE, LINT_HEADING, why)
+    say("shared-lint-count=0")
+    0
+}

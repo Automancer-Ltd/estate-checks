@@ -31,7 +31,9 @@ fn Linter.contracts(mut l: Linter, id: script.Id) fails { source.TooMuch } {
         let leads = std.mem.replace(mut first, false)
         if !a.is_some() { continue }
         let name = parameter_name(l.t, p)
-        if l.comes_to(a, .Object, [], [])? { l.report("anti-slop/no-object-parameters", a, "Parameter `$name` uses the broad `object` type. Any value passes, so the function has no input contract. Fix: accept a named owner type, and parse external input at its boundary with an Effect `Schema` before calling this function.") }
+        if l.comes_to(a, .Object, [], [])? {
+            l.report("anti-slop/no-object-parameters", a, "Parameter `$name` uses the broad `object` type. Any value passes, so the function has no input contract. Fix: accept a named owner type, and parse external input at its boundary with an Effect `Schema` before calling this function.")
+        }
         if is_or_holds_unknown(l.t, a) && name != "cause" && name != subject && !(leads && handles_rejection(l.t, id)) {
             l.report("anti-slop/no-unknown-parameters", a, "Parameter `$name` leaves input unparsed. The function body has to guess the value's type. Fix: accept a named domain type, and run the schema at the I/O boundary, for example `Schema.decodeUnknownSync(Owner)(input)`, before calling this function.")
         }
@@ -138,7 +140,10 @@ fn Linter.widening_declaration(mut l: Linter, id: script.Id) fails { source.TooM
     let name = l.t.child(id, .Name)
     if l.t.kind(name) == .Name { l.widens(value, type_, "binding `${l.t.text(name)}`")? }
 }
-fn member_key(t: script.Tree, id: script.Id) -> str { let k = t.child(id, .Key); if t.quoted(k) is .Some(q) { std.text.from_utf8_lossy(q) } else { t.text(k) } }
+fn member_key(t: script.Tree, id: script.Id) -> str {
+    let k = t.child(id, .Key)
+    if t.quoted(k) is .Some(q) { std.text.from_utf8_lossy(q) } else { t.text(k) }
+}
 
 fn Linter.widening_assignment(mut l: Linter, id: script.Id) fails { source.TooMuch } {
     let left = l.t.child(id, .Left)
@@ -195,7 +200,10 @@ fn Linter.is_informative(mut l: Linter, id: script.Id) -> bool fails { source.To
         let .Some(v) = l.n.variable(n) else { return false }
         if seen.contains(v) { return false }
         seen.push(v)
-        if l.n.only(n) is .Some(d) && (d.means == .Variable || d.means == .Parameter) { let a = l.annotation(d.name); if a.is_some() { return l.looseness(a, [], [])?.is_none() } }
+        if l.n.only(n) is .Some(d) && (d.means == .Variable || d.means == .Parameter) {
+            let a = l.annotation(d.name)
+            if a.is_some() { return l.looseness(a, [], [])?.is_none() }
+        }
         n = l.constant_any(n)
         if !n.is_some() { return false }
     }
@@ -240,7 +248,9 @@ fn width(t: script.Tree, id: script.Id) -> Option<Width> {
     if is_keyword(t, n, "object") { return .Some(.Object) }
     let given = type_arguments(t, n)
     if is_type_name(t, n, "Readonly") { return if given.len() > 0 && width(t, given[0]) is .Some(.Record) { .Some(.Record) } else { .None } }
-    if is_type_name(t, n, "Record") { return if given.len() == 2 && is_every_key(t, given[0]) && is_unknown_or_any(t, given[1]) { .Some(.Record) } else { .None } }
+    if is_type_name(t, n, "Record") {
+        return if given.len() == 2 && is_every_key(t, given[0]) && is_unknown_or_any(t, given[1]) { .Some(.Record) } else { .None }
+    }
     if !is_object_type(t, n) { return .None }
     let members = t.children(n, .Item)
     if members.len() != 1 || t.kind(members[0]) != .IndexSignature { return .None }
@@ -308,5 +318,7 @@ fn Linter.widen_then_assert(mut l: Linter, id: script.Id) fails { source.TooMuch
     if width(l.t, target).is_some() { return }
     let same_type = known.is_some() && without_space(l.t.bytes(known)).eq(without_space(l.t.bytes(target)))
     let narrower = match broad { .Top => true, .Object => same_type || is_surely_object(l.t, target), .Record => same_type || is_narrower_record(l.t, target) }
-    if narrower { l.report("anti-slop/no-widen-then-assert", id, "Binding \"${l.t.text(name)}\" discards type evidence and later recreates it with an assertion. The assertion trusts a type the compiler stopped checking. Fix: keep the precise type from initialization through use, for example with `satisfies`, and parse boundary input once.") }
+    if narrower {
+        l.report("anti-slop/no-widen-then-assert", id, "Binding \"${l.t.text(name)}\" discards type evidence and later recreates it with an assertion. The assertion trusts a type the compiler stopped checking. Fix: keep the precise type from initialization through use, for example with `satisfies`, and parse boundary input once.")
+    }
 }

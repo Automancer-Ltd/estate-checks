@@ -84,7 +84,9 @@ fn Workflow.jobs(w: Workflow) -> Vec<Job> {
 }
 /// Whether a job only calls another workflow, which bounds its own jobs. Workflow syntax bans most keys here.
 fn Workflow.calls_workflow(w: Workflow, j: Job) -> bool { w.f.has(j.node, "uses") }
-fn Workflow.steps(w: Workflow, j: Job) -> Vec<yaml.NodeId> { if w.f.find(j.node, "steps") is .Some(e) { [s for s in w.f.items(e.value) if w.f.is_mapping(s)] } else { [] } }
+fn Workflow.steps(w: Workflow, j: Job) -> Vec<yaml.NodeId> {
+    if w.f.find(j.node, "steps") is .Some(e) { [s for s in w.f.items(e.value) if w.f.is_mapping(s)] } else { [] }
+}
 
 /// The names under `on:`, whichever way it is written.
 fn Workflow.events(w: Workflow) -> Vec<str> {
@@ -121,4 +123,8 @@ fn Workflow.is_allowed(w: Workflow, rule: str, line: u64) -> bool {
 
 fn quoted(text: str) -> str { "'$text'" }
 /// The number a text is, or `.None`.
-fn whole(text: str) -> Option<u64> { if text.is_empty() { return .None }; for i in 0..text.len() { if !source.is_digit(text.byte(i)) { return .None } }; .Some(std.num.parse_u64(text) ?? std.u64.MAX) }
+fn whole(text: str) -> Option<u64> {
+    if text.is_empty() { return .None }
+    for i in 0..text.len() { if !source.is_digit(text.byte(i)) { return .None } }
+    .Some(std.num.parse_u64(text) ?? std.u64.MAX)
+}

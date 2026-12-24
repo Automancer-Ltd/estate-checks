@@ -22,7 +22,9 @@ pub struct Pending { pub files: Vec<Changed>, pub labels: Vec<str>, pub tested_t
 pub fn finish(r: Rules, p: Pending) -> Decision needs { Checkout } fails { Lost } {
     let tracked = Checkout.tracked()?
     let search = document_readers(r.documents(p.files), tracked)?
-    if search.unsearched.len() > 0 { return p.decided(.Standard, "${search.unsearched.len()} file(s) that may read the changed docs are not in this checkout or too large to search, such as ${search.unsearched[0]}") }
+    if search.unsearched.len() > 0 {
+        return p.decided(.Standard, "${search.unsearched.len()} file(s) that may read the changed docs are not in this checkout or too large to search, such as ${search.unsearched[0]}")
+    }
     let readers = search.found
     let read = [d.clone() for (d, _) in readers]
     let said = if readers.is_empty() { "" } else { "; docs read by code: ${std.text.join(["$d ($by)" for (d, by) in readers], ", ")}" }
@@ -31,7 +33,11 @@ pub fn finish(r: Rules, p: Pending) -> Decision needs { Checkout } fails { Lost 
         .Documents { why } => p.decided(.None { why: NoneNeeded { because: .OnlyDocuments } }, "$why$said"),
         .Small { why } => {
             let (tests, doubts) = name_tests(r, p.files, tracked)?
-            if doubts.len() > 0 { p.decided(.Standard, "$why$said, but ${std.text.join(doubts, "; ")}; running the full suite") } else if tests.len() > r.core_tests { p.decided(.Standard, "$why$said, but ${tests.len()} test files name the changed code (quick limit ${r.core_tests}); running the full suite") } else {
+            if doubts.len() > 0 {
+                p.decided(.Standard, "$why$said, but ${std.text.join(doubts, "; ")}; running the full suite")
+            } else if tests.len() > r.core_tests {
+                p.decided(.Standard, "$why$said, but ${tests.len()} test files name the changed code (quick limit ${r.core_tests}); running the full suite")
+            } else {
                 let found = tests.len()
                 p.decided(.Core { tests: Named { tests } }, "$why$said; $found test file(s) name the changed code")
             }
@@ -39,7 +45,9 @@ pub fn finish(r: Rules, p: Pending) -> Decision needs { Checkout } fails { Lost 
     }
 }
 
-fn Pending.decided(p: Pending, move tier: Tier, move reason: str) -> Decision { Decision { tier, reason, tested_tree: p.tested_tree.clone(), files: p.files.clone() } }
+fn Pending.decided(p: Pending, move tier: Tier, move reason: str) -> Decision {
+    Decision { tier, reason, tested_tree: p.tested_tree.clone(), files: p.files.clone() }
+}
 
 // Which tests name the changed code
 
@@ -57,7 +65,9 @@ fn serves_tests(path: str) -> bool {
     let name = parts[parts.len() - 1]
     let ending = name.len() - paths.ending(name).len()
     if ending == name.len() { return false }
-    for word in ["fixture", "helper", "setup", "teardown", "mock", "factory", "factories", "harness", "testutil", "test-util", "test_util", "test.util"] { if name[0..ending].contains(word) { return true } }
+    for word in ["fixture", "helper", "setup", "teardown", "mock", "factory", "factories", "harness", "testutil", "test-util", "test_util", "test.util"] {
+        if name[0..ending].contains(word) { return true }
+    }
     false
 }
 
@@ -74,7 +84,12 @@ fn reference_keys(path: str) -> Vec<str> {
     if n == 1 { return [p.clone() for p in parts] }
     if stem.is_empty() { let whole: Vec<str> = []; whole.push("${parts[n - 2]}/${parts[n - 1]}"); return whole }
     let key: Vec<str> = []
-    if is_folder_module(stem) { for i in n.saturating_sub(3)..n - 1 { key.push(parts[i].clone()) } } else { key.push(parts[n - 2].clone()); key.push(stem) }
+    if is_folder_module(stem) {
+        for i in n.saturating_sub(3)..n - 1 { key.push(parts[i].clone()) }
+    } else {
+        key.push(parts[n - 2].clone())
+        key.push(stem)
+    }
     let out: Vec<str> = []
     out.push(std.text.join(key, "/"))
     if key.len() > 1 { out.push(std.text.join(key, ".")) }
@@ -106,9 +121,13 @@ fn imports(test_path: str, text: str, target: str) -> bool {
     for quote in ["\"", "'"] {
         let parts = text.split(quote)
         for i in 1..parts.len() {
-            if !(parts[i].starts_with("./") || parts[i].starts_with("../")) || parts[i].contains(" ") || parts[i].contains("\n") || i + 1 == parts.len() { continue }
+            if !(parts[i].starts_with("./") || parts[i].starts_with("../")) || parts[i].contains(" ") || parts[i].contains("\n") || i + 1 == parts.len() {
+                continue
+            }
             let to = std.path.normalize(if folder_of_test.is_empty() { parts[i].clone() } else { "$folder_of_test/${parts[i]}" })
-            if to == target || to == paths.without_ending(target) || paths.without_ending(to) == paths.without_ending(target) || (is_folder_module(stem_of(target)) && to == paths.folder(target)) { return true }
+            if to == target || to == paths.without_ending(target) || paths.without_ending(to) == paths.without_ending(target) || (is_folder_module(stem_of(target)) && to == paths.folder(target)) {
+                return true
+            }
         }
     }
     false
@@ -137,7 +156,10 @@ fn name_tests(r: Rules, files: Vec<Changed>, tracked: Vec<str>) -> (Vec<str>, Ve
         let text = match Checkout.read(t)? { .Ok(b) => std.text.from_utf8_lossy(b), .Err(_) => { unread.push(t.clone()); "" } }
         let names = false
         for i in 0..sources.len() {
-            if sits_beside(t, sources[i]) || keys[i].any({ k => holds_word(text, k) }) || imports(t, text, sources[i]) { names = true; counts[i] += 1 }
+            if sits_beside(t, sources[i]) || keys[i].any({ k => holds_word(text, k) }) || imports(t, text, sources[i]) {
+                names = true
+                counts[i] += 1
+            }
         }
         if names { out.push(t.clone()) }
     }
@@ -146,7 +168,9 @@ fn name_tests(r: Rules, files: Vec<Changed>, tracked: Vec<str>) -> (Vec<str>, Ve
         if r.is_test(p) { continue }
         if serves_tests(p) {
             // One that several tests use moves them all, and no name says which.
-            if counts[i] != 1 { doubts.push("$p is a test fixture, helper or setup file used by ${if counts[i] == 0 { "unknown" } else { "${counts[i]}" }} test files") }
+            if counts[i] != 1 {
+                doubts.push("$p is a test fixture, helper or setup file used by ${if counts[i] == 0 { "unknown" } else { "${counts[i]}" }} test files")
+            }
         } else if counts[i] > 0 { continue } else if p.starts_with("convex/") { doubts.push("no test names Convex file $p") } else if is_code(p) { doubts.push("no test names $p, so the planner cannot say which tests it affects") }
     }
     if unread.len() > 0 { doubts.push("${unread.len()} test file(s) could not be read, such as ${unread[0]}") }
@@ -173,7 +197,11 @@ fn setup_changes(files: Vec<Changed>, tracked: Vec<str>) -> Vec<str> needs { Che
             let base = paths.folder(config)
             let inside = if named.starts_with("<rootDir>/") { named[10..named.len()].clone() } else { named.clone() }
             let path = std.path.normalize(if base.is_empty() { inside } else { "$base/$inside" })
-            for f in files { if f.status != .Removed && (path == f.path || path == paths.without_ending(f.path)) { out.push("${f.path} is test setup that $config runs before every test") } }
+            for f in files {
+                if f.status != .Removed && (path == f.path || path == paths.without_ending(f.path)) {
+                    out.push("${f.path} is test setup that $config runs before every test")
+                }
+            }
         }
     }
     sorted(out)
@@ -197,7 +225,9 @@ fn setup_files(text: str) -> Vec<str> {
             let value = text[a..end].clone().replace("'", "\"").replace("`", "\"")
             let parts = value.split("\"")
             // Every second part is inside quotes.
-            for k in 0..parts.len() { if k % 2 == 1 && k + 1 < parts.len() && parts[k].len() > 0 && !parts[k].contains(" ") { out.push(parts[k].clone()) } }
+            for k in 0..parts.len() {
+                if k % 2 == 1 && k + 1 < parts.len() && parts[k].len() > 0 && !parts[k].contains(" ") { out.push(parts[k].clone()) }
+            }
         }
     }
     out

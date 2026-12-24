@@ -72,7 +72,9 @@ fn imported_names(t: script.Tree) -> Map<str, str> {
     let n = t.following(script.NONE, script.NONE)
     while n.is_some() {
         if t.kind(n) == .Import && known_module(t, t.child(n, .Source)) is .Some(module) {
-            for i in t.children(n, .Item) { if t.kind(i) == .ImportName && !t.child(i, .Name).is_some() { let k = t.text(t.child(i, .Key)); out.insert(k.clone(), "$module.$k") } }
+            for i in t.children(n, .Item) {
+                if t.kind(i) == .ImportName && !t.child(i, .Name).is_some() { let k = t.text(t.child(i, .Key)); out.insert(k.clone(), "$module.$k") }
+            }
         }
         let call = t.child(n, .Value)
         if t.kind(n) == .Declarator && t.kind(call) == .Call && t.is(t.child(call, .Callee), "require") && known_module(t, t.child(call, .Param)) is .Some(module) {
@@ -104,7 +106,9 @@ fn in_script(t: script.Tree) -> Vec<Call> {
             let written = dotted(t, t.child(n, .Callee))
             let dot = written.find(".") ?? written.len()
             let path = if names.get_view(written[0..dot].clone()) is .Some(m) { "$m${written[dot..written.len()]}" } else { written.clone() }
-            if client(path) is .Some((rule, options)) && !is_bounded(t, n, rule, options) { out.push(Call { rule, at: t.start(n), end: t.node(n).end }) }
+            if client(path) is .Some((rule, options)) && !is_bounded(t, n, rule, options) {
+                out.push(Call { rule, at: t.start(n), end: t.node(n).end })
+            }
         }
         n = t.following(n, script.NONE)
     }

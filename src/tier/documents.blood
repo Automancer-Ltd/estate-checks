@@ -63,7 +63,9 @@ fn document_readers(documents: Vec<str>, tracked: Vec<str>) -> Readers needs { C
         let bare = has_bare_paths(path, text)
         for i in 0..documents.len() {
             if out.any({ found => found.0 == documents[i] }) { continue }
-            for k in 0..(if is_list(path) { 1u64 } else { wanted[i].len() }) { if is_mentioned(code, wanted[i][k], bare) { out.push((documents[i].clone(), path.clone())); break } }
+            for k in 0..(if is_list(path) { 1u64 } else { wanted[i].len() }) {
+                if is_mentioned(code, wanted[i][k], bare) { out.push((documents[i].clone(), path.clone())); break }
+            }
         }
     }
     out.sort_by({ a, b => a.0.cmp(b.0) })
@@ -77,7 +79,9 @@ fn working_text(text: str) -> str {
     let out: Vec<str> = []
     for line in text.lines() {
         let l = line.trim_start()
-        if l.starts_with("//") || l.starts_with("#") || l.starts_with("*") || l.starts_with("/*") || l.starts_with("<!--") || line.starts_with("Documentation=") { continue }
+        if l.starts_with("//") || l.starts_with("#") || l.starts_with("*") || l.starts_with("/*") || l.starts_with("<!--") || line.starts_with("Documentation=") {
+            continue
+        }
         out.push(if line.contains("name") || line.contains("--exclude") { without_skipped(line) } else { line.clone() })
     }
     std.text.join(out, "\n")
@@ -110,7 +114,9 @@ fn is_mentioned(text: str, m: Mention, bare: bool) -> bool {
         let after = source.at(text, end)
         if m.folder { if is_quote(after) || (after == '/' && is_quote(source.at(text, end + 1))) { return true } } else {
             if is_quote(after) && (if m.common { opens_common(text, i) || is_rooted(text, i) } else { opens_quoted(text, i) }) { return true }
-            if bare && ends_bare(text, end) && (if m.common { starts_word(text, i) || is_rooted(text, i) } else { opens_bare(text, i) }) { return true }
+            if bare && ends_bare(text, end) && (if m.common { starts_word(text, i) || is_rooted(text, i) } else { opens_bare(text, i) }) {
+                return true
+            }
         }
         from = i + 1
         while from < text.len() && !text.is_char_boundary(from) { from += 1 }
@@ -121,7 +127,10 @@ fn before(text: str, i: u64, back: u64) -> u8 { if i >= back { text.byte(i - bac
 /// `"docs/x.md"`, `root / 'x.md'`, `${dir}/x.md`
 fn opens_quoted(text: str, i: u64) -> bool { let c = before(text, i, 1); c == '"' || c == '\'' || c == '/' || c == '\\' }
 /// `grep x docs/x.md`, `FILE=x.md`, `a/x.md`, `${F:-x.md}`
-fn opens_bare(text: str, i: u64) -> bool { let c = before(text, i, 1); starts_word(text, i) || c == '/' || c == ':' || (c == '-' && before(text, i, 2) == ':') }
+fn opens_bare(text: str, i: u64) -> bool {
+    let c = before(text, i, 1)
+    starts_word(text, i) || c == '/' || c == ':' || (c == '-' && before(text, i, 2) == ':')
+}
 fn starts_word(text: str, i: u64) -> bool { let c = before(text, i, 1); i == 0 || source.is_space(c) || c == '=' }
 /// `open("README.md")`, `join(root, "README.md")`: a common name alone in its quotes.
 fn opens_common(text: str, i: u64) -> bool {

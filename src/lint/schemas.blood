@@ -5,7 +5,13 @@ namespace lint
 fn Linter.schema_member(mut l: Linter, callee: script.Id) -> Option<(str, str)> fails { source.TooMuch } {
     let .Some(o) = l.origin(barer(l.t, callee))? else { return .None }
     if o.name == "" { return .None }
-    if o.module == "effect/Schema" { .Some(("Schema", o.name.clone())) } else if o.module == "effect/SchemaParser" { .Some(("SchemaParser", o.name.clone())) } else { .None }
+    if o.module == "effect/Schema" {
+        .Some(("Schema", o.name.clone()))
+    } else if o.module == "effect/SchemaParser" {
+        .Some(("SchemaParser", o.name.clone()))
+    } else {
+        .None
+    }
 }
 fn compiles(name: str) -> bool {
     if name == "is" || name == "asserts" { return true }
@@ -46,7 +52,11 @@ fn Linter.built_schema(mut l: Linter, id: script.Id, hops: u64) -> script.Id fai
         return if a.is_some() && l.t.kind(a) != .Spread { l.built_schema(a, hops + 1)? } else { script.NONE }
     }
     if l.origin(c)? is .Some(o) { if o.name == "pipe" && (o.module == "effect" || o.module == "effect/Function") { return n } }
-    if one_of(static_member(l.t, c) ?? "", ["annotate", "annotateKey", "check", "mapElements", "mapFields", "mapMembers", "pick", "pipe", "rebuild", "transform"]) { n } else { script.NONE }
+    if one_of(static_member(l.t, c) ?? "", ["annotate", "annotateKey", "check", "mapElements", "mapFields", "mapMembers", "pick", "pipe", "rebuild", "transform"]) {
+        n
+    } else {
+        script.NONE
+    }
 }
 
 /// Whether a value needs something only a call has: `this`, a parameter, or a local that needs one.
@@ -87,7 +97,9 @@ fn Linter.is_written_out(mut l: Linter, id: script.Id) -> bool fails { source.To
         if l.t.is_function(n) { n = l.t.passing(n, id); continue }
         if l.t.kind(n) == .Call {
             if l.schema_member(l.t.child(n, .Callee))? is .Some((_, name)) {
-                if one_of(name, ["Literals", "Struct", "TaggedStruct", "Tuple", "Union"]) { for a in l.t.children(n, .Param) { let k = l.t.kind(barer(l.t, a)); if k == .Object || k == .Array { return true } } }
+                if one_of(name, ["Literals", "Struct", "TaggedStruct", "Tuple", "Union"]) {
+                    for a in l.t.children(n, .Param) { let k = l.t.kind(barer(l.t, a)); if k == .Object || k == .Array { return true } }
+                }
             }
         }
         n = l.t.following(n, id)

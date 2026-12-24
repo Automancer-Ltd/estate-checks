@@ -36,7 +36,9 @@ fn provided_closures(c: Code) -> Vec<Fault> {
         let given: Set<str> = Set.new()
         for i in f.args + 1..c.other_end(f.args) {
             // `work: (T) -> U`
-            if c.kind(i) == .Word && c.is(i + 1, ":") && c.is(i + 2, "(") && c.is(c.other_end(i + 2) + 1, "-") && c.is(c.other_end(i + 2) + 2, ">") { let _ = given.insert(c.text(i)) }
+            if c.kind(i) == .Word && c.is(i + 1, ":") && c.is(i + 2, "(") && c.is(c.other_end(i + 2) + 1, "-") && c.is(c.other_end(i + 2) + 2, ">") {
+                let _ = given.insert(c.text(i))
+            }
         }
         if given.is_empty() { continue }
         let told: Set<str> = Set.new()

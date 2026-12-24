@@ -95,7 +95,10 @@ pub fn Tree.declares(t: Tree, id: Id) -> bool {
 pub fn Tree.keyword(t: Tree, id: Id) -> u8 {
     let i = t.start(id)
     for skipped in ["declare", "await"] {
-        if source.same(t.source, i, std.num.min(i + skipped.len(), t.source.len()), skipped) { i += skipped.len(); while source.is_space(source.at(t.source, i)) { i += 1 } }
+        if source.same(t.source, i, std.num.min(i + skipped.len(), t.source.len()), skipped) {
+            i += skipped.len()
+            while source.is_space(source.at(t.source, i)) { i += 1 }
+        }
     }
     source.at(t.source, i)
 }
@@ -168,7 +171,9 @@ fn Naming.declare(mut w: Naming, t: Tree, id: Id) {
     match x.kind {
         .ImportDefault | .ImportStar => w.bind(t, here, Definition { means: .Import, node: id, name }),
         .ImportName => w.bind(t, here, Definition { means: .Import, node: id, name: if name.is_some() { name } else { t.child(id, .Key) } }),
-        .Function | .Class => if name.is_some() { w.bind(t, if t.declares(id) { outside } else { here }, Definition { means: if x.kind == .Class { Means.Class } else { Means.Function }, node: id, name }) },
+        .Function | .Class => if name.is_some() {
+            w.bind(t, if t.declares(id) { outside } else { here }, Definition { means: if x.kind == .Class { Means.Class } else { Means.Function }, node: id, name })
+        },
         .Alias | .Interface => w.bind(t, outside, Definition { means: .Type, node: id, name }),
         .Enum => w.bind(t, outside, Definition { means: .Enum, node: id, name }),
         .Namespace => if name.is_some() { w.bind(t, outside, Definition { means: .Namespace, node: id, name }) },

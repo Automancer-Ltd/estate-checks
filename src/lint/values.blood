@@ -14,7 +14,9 @@ fn Linter.deep_ternary(mut l: Linter, id: script.Id) {
     loop { match l.t.kind(up) { .As | .Satisfies | .Assertion | .NonNull => up = l.t.parent(up), _ => break } }
     if l.t.kind(up) == .Cond { return }
     let depth = ternary_depth(l.t, id)
-    if depth > 2 { l.report("anti-slop/max-ternary-depth", id, "This ternary has depth $depth, above the configured maximum of 2. Nested selections obscure the decision branches. Fix: use a lookup table, `switch`, or named decision function.") }
+    if depth > 2 {
+        l.report("anti-slop/max-ternary-depth", id, "This ternary has depth $depth, above the configured maximum of 2. Nested selections obscure the decision branches. Fix: use a lookup table, `switch`, or named decision function.")
+    }
 }
 
 /// What a chained ternary's test compares with a literal: the source of the other side.
@@ -36,7 +38,9 @@ fn Linter.literal_ternary(mut l: Linter, id: script.Id) fails { source.TooMuch }
         checks += 1
         next = l.t.child(next, .No)
     }
-    if checks > 1 { l.report("anti-slop-effect/prefer-effect-match", id, "This chained ternary compares a value against literals. Nested ternaries hide the case they forgot. Fix: use `Match.value(value).pipe(Match.when(...), Match.exhaustive)` from Effect.") }
+    if checks > 1 {
+        l.report("anti-slop-effect/prefer-effect-match", id, "This chained ternary compares a value against literals. Nested ternaries hide the case they forgot. Fix: use `Match.value(value).pipe(Match.when(...), Match.exhaustive)` from Effect.")
+    }
 }
 
 fn Linter.runtime_typeof(mut l: Linter, id: script.Id) {
@@ -66,7 +70,9 @@ fn Linter.assertion_chain(mut l: Linter, id: script.Id) fails { source.TooMuch }
         if !is_const_assertion(l.t, n) { loose = true }
         n = l.t.child(n, .Value)
     }
-    if links > 1 && loose { l.report("anti-slop/no-chained-type-assertions", id, "This assertion chain discards type evidence. The compiler stops checking the value the chain claims to know. Fix: keep the original precise type, or parse untrusted input at its boundary with `Schema.decodeUnknownSync(Owner)` before narrowing it.") }
+    if links > 1 && loose {
+        l.report("anti-slop/no-chained-type-assertions", id, "This assertion chain discards type evidence. The compiler stops checking the value the chain claims to know. Fix: keep the original precise type, or parse untrusted input at its boundary with `Schema.decodeUnknownSync(Owner)` before narrowing it.")
+    }
 }
 
 fn Linter.unexplained_assertion(mut l: Linter, id: script.Id) fails { source.TooMuch } {
@@ -209,7 +215,10 @@ fn Linter.stands_for(mut l: Linter, id: script.Id, name: script.Id) -> bool fail
     }
     false
 }
-fn Linter.is_global(l: Linter, id: script.Id, name: str) -> bool { let n = bare(l.t, id); l.t.kind(n) == .Name && l.t.is(n, name) && l.n.variable(n).is_none() }
+fn Linter.is_global(l: Linter, id: script.Id, name: str) -> bool {
+    let n = bare(l.t, id)
+    l.t.kind(n) == .Name && l.t.is(n, name) && l.n.variable(n).is_none()
+}
 
 fn Linter.reducer_copies(mut l: Linter, id: script.Id) fails { source.TooMuch } {
     let .Some((object, name)) = method_call(l.t, id) else { return }
@@ -218,11 +227,15 @@ fn Linter.reducer_copies(mut l: Linter, id: script.Id) fails { source.TooMuch } 
     let given = l.t.children(id, .Param)
     let copies = false
     if name == "assign" {
-        if l.is_global(object, "Object") && given.len() > 1 && l.t.kind(bare(l.t, given[0])) == .Object { for i in 1..given.len() { if l.stands_for(given[i], gathers)? { copies = true } } }
+        if l.is_global(object, "Object") && given.len() > 1 && l.t.kind(bare(l.t, given[0])) == .Object {
+            for i in 1..given.len() { if l.stands_for(given[i], gathers)? { copies = true } }
+        }
     } else if name == "from" {
         copies = l.is_global(object, "Array") && given.len() > 0 && l.stands_for(given[0], gathers)?
     } else { copies = first.is_some() && l.is_array(first)? && l.stands_for(object, gathers)? }
-    if copies { l.report("anti-slop/no-reduce-accumulator-copy", id, "This reducer copies its accumulator on every iteration. Growing copies make the reduce quadratic. Fix: mutate a fresh, locally owned accumulator and return it, or use an iterator pipeline or `flatMap`.") }
+    if copies {
+        l.report("anti-slop/no-reduce-accumulator-copy", id, "This reducer copies its accumulator on every iteration. Growing copies make the reduce quadratic. Fix: mutate a fresh, locally owned accumulator and return it, or use an iterator pipeline or `flatMap`.")
+    }
 }
 
 fn Linter.reflection(mut l: Linter, id: script.Id) {
@@ -230,7 +243,9 @@ fn Linter.reflection(mut l: Linter, id: script.Id) {
     let .Some(name) = member(l.t, callee) else { return }
     let o = l.t.child(callee, .Value)
     if (name != "get" && name != "apply") || l.t.kind(o) != .Name || !l.is_global(o, "Reflect") { return }
-    if name == "get" { l.report("anti-slop/no-reflect-get", id, "`Reflect.get` reads a property without type evidence. The result is unchecked wherever it flows. Fix: use typed property access such as `value.key`, after parsing dynamic input into a named domain type.") } else {
+    if name == "get" {
+        l.report("anti-slop/no-reflect-get", id, "`Reflect.get` reads a property without type evidence. The result is unchecked wherever it flows. Fix: use typed property access such as `value.key`, after parsing dynamic input into a named domain type.")
+    } else {
         l.report("anti-slop/no-reflect-apply", id, "`Reflect.apply` calls a function without a typed signature. Its arguments and result escape type checking. Fix: call the function directly as `fn(...args)`, and model dynamic dispatch behind a named interface.")
     }
 }
@@ -250,6 +265,8 @@ fn Linter.shaped_name(mut l: Linter, id: script.Id) {
         let from = at + name.len() - name.trim_start().len()
         at += name.len() + 1
         if !source.lower(name).contains("shape") { continue }
-        for _ in 0..(if twice { 2u64 } else { 1 }) { l.out.push(Finding { rule: "anti-slop/no-shape-in-symbol-names", at: from, end: from + name.trim().len(), message: "Symbol \"${name.trim().replace("#", "")}\" is named for its structure. The word \"shape\" says nothing about what the value owns or does. Fix: rename it for its domain role, for example `userShape` to `user` or `UserRecord`." }) }
+        for _ in 0..(if twice { 2u64 } else { 1 }) {
+            l.out.push(Finding { rule: "anti-slop/no-shape-in-symbol-names", at: from, end: from + name.trim().len(), message: "Symbol \"${name.trim().replace("#", "")}\" is named for its structure. The word \"shape\" says nothing about what the value owns or does. Fix: rename it for its domain role, for example `userShape` to `user` or `UserRecord`." })
+        }
     }
 }

@@ -19,7 +19,9 @@ fn in_yaml(f: flow.File, limits: Limits) -> Vec<Call> {
                     if i > 0 && source.is_word(s[i - 1]) { continue }
                     for tool in ["curl", "wget"] {
                         if !source.same(s, i, i + 4, tool) || source.is_word(source.at(s, i + 4)) { continue }
-                        if !limits.allow(source.text(s, i, last).replace("\\\n", " "), tool) { out.push(Call { rule: "workflow-$tool-no-timeout", at: i, end: i + 4 }) }
+                        if !limits.allow(source.text(s, i, last).replace("\\\n", " "), tool) {
+                            out.push(Call { rule: "workflow-$tool-no-timeout", at: i, end: i + 4 })
+                        }
                     }
                 }
             }

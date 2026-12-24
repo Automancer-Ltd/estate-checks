@@ -32,7 +32,13 @@ pub fn project(manifests: Vec<(str, Manifest)>) -> Vec<Package> {
     let members: Map<str, Vec<str>> = Map.new()
     let workspaces: Set<str> = Set.new()
     let let_off: Map<str, Vec<LetOff>> = Map.new()
-    for (path, m) in manifests { if is_workspace(path) { members.insert(folder_of(path), m.members.clone()); let_off.insert(folder_of(path), m.let_off.clone()); let _ = workspaces.insert(folder_of(path)) } }
+    for (path, m) in manifests {
+        if is_workspace(path) {
+            members.insert(folder_of(path), m.members.clone())
+            let_off.insert(folder_of(path), m.let_off.clone())
+            let _ = workspaces.insert(folder_of(path))
+        }
+    }
     let out: Vec<Package> = []
     let homes: Vec<str> = []
     let beside: Map<str, Vec<str>> = Map.new()

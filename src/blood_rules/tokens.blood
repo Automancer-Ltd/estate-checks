@@ -64,7 +64,12 @@ pub fn Code.read(move bytes: Vec<u8>) -> Code fails { Unreadable, source.TooMuch
             i = end
             if closed { inside.truncate(inside.len() - 1); continue }
             // At a hole: `${` or `$name`.
-            if source.at(c.bytes, i + 1) == '{' { inside.push(.Brackets { opened: c.tokens.len(), ends: '}' }); c.push(.In, i, i + 2); i += 2; continue }
+            if source.at(c.bytes, i + 1) == '{' {
+                inside.push(.Brackets { opened: c.tokens.len(), ends: '}' })
+                c.push(.In, i, i + 2)
+                i += 2
+                continue
+            }
             let end = word_end(c.bytes, i + 1)
             let first = c.tokens.len()
             c.push(.In, i, i + 1); c.push(.Word, i + 1, end); c.push(.Out, end, end)
@@ -105,7 +110,9 @@ pub fn Code.read(move bytes: Vec<u8>) -> Code fails { Unreadable, source.TooMuch
         }
         if source.is_digit(b) { let end = number_end(c.bytes, i, c.follows_dot()); c.push(.Number, i, end); i = end; continue }
         if source.is_word(b) { let end = word_end(c.bytes, i); c.push(.Word, i, end); i = end; continue }
-        if b == '(' || b == '[' || b == '{' { inside.push(.Brackets { opened: c.tokens.len(), ends: if b == '(' { ')' } else if b == '[' { ']' } else { '}' } }) }
+        if b == '(' || b == '[' || b == '{' {
+            inside.push(.Brackets { opened: c.tokens.len(), ends: if b == '(' { ')' } else if b == '[' { ']' } else { '}' } })
+        }
         if b == ')' || b == ']' || b == '}' {
             let .Some(.Brackets { opened, ends }) = around else { fail Unreadable { at: i, why: "a bracket closes that none opened" } }
             if ends != b { fail Unreadable { at: i, why: "a bracket closes another kind of bracket" } }
@@ -182,7 +189,9 @@ pub fn Code.place(c: Code, i: u64) -> u64 { c.tokens[i].at }
 pub fn Code.text(c: Code, i: u64) -> str { if i < c.tokens.len() { source.text(c.bytes, c.tokens[i].at, c.tokens[i].end) } else { "" } }
 /// Whether a word or a mark is this one. Text in quotes never is.
 @inline
-pub fn Code.is(c: Code, i: u64, want: str) -> bool { i < c.tokens.len() && (c.tokens[i].kind == .Word || c.tokens[i].kind == .Mark) && source.same(c.bytes, c.tokens[i].at, c.tokens[i].end, want) }
+pub fn Code.is(c: Code, i: u64, want: str) -> bool {
+    i < c.tokens.len() && (c.tokens[i].kind == .Word || c.tokens[i].kind == .Mark) && source.same(c.bytes, c.tokens[i].at, c.tokens[i].end, want)
+}
 /// The token that closes the bracket opened at `i`, or that opened the one closed there.
 pub fn Code.other_end(c: Code, i: u64) -> u64 { c.pairs[i] }
 /// What a string without holes says, as written between its quotes.

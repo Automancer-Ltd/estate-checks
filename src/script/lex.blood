@@ -71,7 +71,9 @@ fn next_token(s: [u8], from: u64, mut comments: Vec<Span>) -> Token fails { Synt
     let d = source.at(s, i + 1)
     if source.is_digit(c) || (c == '.' && source.is_digit(d)) {
         let e = i + 1
-        while e < s.len() && (is_word(s[e]) || s[e] == '.' || ((s[e] == '+' || s[e] == '-') && (s[e - 1] == 'e' || s[e - 1] == 'E') && d != 'x' && d != 'X')) { e += 1 }
+        while e < s.len() && (is_word(s[e]) || s[e] == '.' || ((s[e] == '+' || s[e] == '-') && (s[e - 1] == 'e' || s[e - 1] == 'E') && d != 'x' && d != 'X')) {
+            e += 1
+        }
         return Token { kind: .Number, start: i, end: e, fresh_line }
     }
     if is_word(c) || (c == '#' && is_word(d)) {

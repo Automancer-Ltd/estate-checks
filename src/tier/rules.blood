@@ -61,7 +61,9 @@ pub struct Rules {
 
 fn globs(patterns: [str]) -> Vec<paths.Glob> fails { BadInput } {
     let out: Vec<paths.Glob> = []
-    for p in patterns { out.push(paths.Glob.of(p) catch { paths.TooMany { pattern } => fail BadInput { why: "$pattern stands for too many patterns" } }) }
+    for p in patterns {
+        out.push(paths.Glob.of(p) catch { paths.TooMany { pattern } => fail BadInput { why: "$pattern stands for too many patterns" } })
+    }
     out
 }
 fn any(list: Vec<paths.Glob>, path: str) -> bool { list.any({ g => g.matches(path) }) }
@@ -117,15 +119,23 @@ fn Rules.lead(r: Rules, files: Vec<Changed>, labels: Vec<str>, read: Vec<str>) -
     if files.is_empty() { return .Full { why: "no changed files reported" } }
     for f in files { for p in f.paths() {
         if any(r.full, p) { return .Full { why: "$p always needs the full suite" } }
-        if !is_markdown(p) && any(r.databases, p) { return .Full { why: "$p is a database test or its harness; only the full suite runs database tests" } }
+        if !is_markdown(p) && any(r.databases, p) {
+            return .Full { why: "$p is a database test or its harness; only the full suite runs database tests" }
+        }
     } }
     let (code, lines) = (0u64, 0u64)
     for f in files {
         if f.paths().all({ p => r.is_document(p) && !read.contains(p) }) { continue }
-        if f.status != .Kept || f.before.is_some() { return .Full { why: "${f.path} is a ${if f.status == .Removed { "deleted" } else { "renamed" }} code file; only the full suite finds what still uses it" } }
+        if f.status != .Kept || f.before.is_some() {
+            return .Full { why: "${f.path} is a ${if f.status == .Removed { "deleted" } else { "renamed" }} code file; only the full suite finds what still uses it" }
+        }
         code += 1
         lines = lines.saturating_add(f.lines)
     }
     if code == 0 { return .Documents { why: "all ${files.len()} changed file(s) are documentation no code reads" } }
-    if code <= r.small_files && lines <= r.small_lines { .Small { why: "small change: $code file(s), $lines line(s)" } } else { .Full { why: "$code file(s), $lines line(s) changed" } }
+    if code <= r.small_files && lines <= r.small_lines {
+        .Small { why: "small change: $code file(s), $lines line(s)" }
+    } else {
+        .Full { why: "$code file(s), $lines line(s) changed" }
+    }
 }

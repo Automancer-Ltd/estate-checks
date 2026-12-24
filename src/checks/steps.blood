@@ -21,7 +21,9 @@ fn variable(name: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? "
 fn is_on(name: str) -> bool needs { std.sys.Env } { let v = variable(name); v == "" || v == "true" }
 
 /// Where the settings are: beside the folder this program is in, unless told otherwise.
-fn action_home() -> str needs { std.sys.Env, std.sys.Fs } { std.sys.Env.var_non_empty("ACTION_HOME") ?? paths.folder(paths.folder(std.sys.Fs.read_link("/proc/self/exe") ?? "")) }
+fn action_home() -> str needs { std.sys.Env, std.sys.Fs } {
+    std.sys.Env.var_non_empty("ACTION_HOME") ?? paths.folder(paths.folder(std.sys.Fs.read_link("/proc/self/exe") ?? ""))
+}
 
 fn Run.from_runner() -> Run needs { std.sys.Env, std.sys.Fs } {
     let event = variable("EVENT_NAME")

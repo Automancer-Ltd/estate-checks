@@ -69,7 +69,10 @@ fn directives(t: script.Tree) -> Vec<Directive> {
                 // The first that opens a stretch is the one that counts.
                 "disable" => if !open.contains(rule) { open.insert(rule.clone(), end) },
                 "enable" => if open.remove(rule) is .Some(from) { out.push(Directive { from, to: inside, rule: rule.clone(), line: false }) },
-                "disable-next-line" => { let next = std.num.min(source.line_end(s, end) + 1, s.len()); out.push(Directive { from: end, to: source.line_end(s, next), rule: rule.clone(), line: true }) },
+                "disable-next-line" => {
+                    let next = std.num.min(source.line_end(s, end) + 1, s.len())
+                    out.push(Directive { from: end, to: source.line_end(s, next), rule: rule.clone(), line: true })
+                },
                 "disable-line" => out.push(Directive { from: source.line_start(s, c.start), to: inside, rule: rule.clone(), line: true }),
                 _ => {},
             }

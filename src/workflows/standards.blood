@@ -18,7 +18,10 @@ fn possible_minutes(text: str) -> Vec<u64> {
     }
     out
 }
-fn is_hosted(label: str) -> bool { let l = label.trim(); l.starts_with("ubuntu-") || l.starts_with("macos-") || l.starts_with("windows-") || l.starts_with("blacksmith-") }
+fn is_hosted(label: str) -> bool {
+    let l = label.trim()
+    l.starts_with("ubuntu-") || l.starts_with("macos-") || l.starts_with("windows-") || l.starts_with("blacksmith-")
+}
 
 fn Workflow.jobs_are_bounded(mut w: Workflow, where_: Setting) {
     for j in w.jobs() {
@@ -28,14 +31,21 @@ fn Workflow.jobs_are_bounded(mut w: Workflow, where_: Setting) {
             let low = [m for m in possible_minutes(if texts.is_empty() { "" } else { texts[0].trim().clone() }) if m < FLOOR_MINUTES]
             let least = std.u64.MAX
             for m in low { least = std.num.min(least, m) }
-            if low.len() > 0 { w.report("job-timeout-below-floor", limit.line, "job ${quoted(j.key)} can set timeout-minutes to $least, below the $FLOOR_MINUTES-minute floor. A time limit only stops a stuck job and sits well above the slowest honest run, cold cache included: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more. Five minutes is a target for a warm run, measured, never enforced by cancelling.") }
+            if low.len() > 0 {
+                w.report("job-timeout-below-floor", limit.line, "job ${quoted(j.key)} can set timeout-minutes to $least, below the $FLOOR_MINUTES-minute floor. A time limit only stops a stuck job and sits well above the slowest honest run, cold cache included: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more. Five minutes is a target for a warm run, measured, never enforced by cancelling.")
+            }
         } else { w.report("job-missing-timeout", j.line, "job ${quoted(j.key)} declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes.") }
         let .Some(on) = w.f.find(j.node, "runs-on") else { continue }
         // A personal repository runs on GitHub's own runners, so a plain label is right there.
         if where_.owner.is_empty() || where_.owner == PERSONAL_OWNER { continue }
         let labels = w.f.texts(on.value)
         if labels.any({ l => l.contains("vars.CI_RUNNER") }) { continue }
-        for l in labels { if is_hosted(l) { w.report("runner-label-literal", on.line, "job ${quoted(j.key)} runs on the literal label ${quoted(l)}. An organisation job takes `runs-on: $${{ fromJSON(vars.CI_RUNNER || '\"ubuntu-latest\"') }}` so the monthly runner switch reaches it."); break } }
+        for l in labels {
+            if is_hosted(l) {
+                w.report("runner-label-literal", on.line, "job ${quoted(j.key)} runs on the literal label ${quoted(l)}. An organisation job takes `runs-on: $${{ fromJSON(vars.CI_RUNNER || '\"ubuntu-latest\"') }}` so the monthly runner switch reaches it.")
+                break
+            }
+        }
     }
 }
 /// The one account whose repositories are personal.
@@ -48,11 +58,15 @@ fn Workflow.is_grouped(mut w: Workflow) {
     }
     if w.f.find(c.value, "group") is .Some(g) {
         let t = w.f.texts(g.value)
-        if t.is_empty() || t[0].trim().is_empty() { w.report("workflow-concurrency-no-group", g.line, "The concurrency group is empty, so nothing is grouped. Key it on the workflow, the event and the pull-request number or ref.") }
+        if t.is_empty() || t[0].trim().is_empty() {
+            w.report("workflow-concurrency-no-group", g.line, "The concurrency group is empty, so nothing is grouped. Key it on the workflow, the event and the pull-request number or ref.")
+        }
         return
     }
     let short = w.f.texts(c.value)
-    if short.is_empty() || short[0].trim().is_empty() { w.report("workflow-concurrency-no-group", c.line, "This concurrency block declares no `group`, so nothing is grouped. Key it on the workflow, the event and the pull-request number or ref.") }
+    if short.is_empty() || short[0].trim().is_empty() {
+        w.report("workflow-concurrency-no-group", c.line, "This concurrency block declares no `group`, so nothing is grouped. Key it on the workflow, the event and the pull-request number or ref.")
+    }
 }
 
 const UNFILTERED: str = "`push:` carries no branch filter, so every branch push bills the whole matrix a second time alongside the pull request. Filter it to the default branch."
@@ -95,7 +109,9 @@ fn Workflow.runners_are_small(mut w: Workflow) {
         let .Some(on) = w.f.find(j.node, "runs-on") else { continue }
         for label in w.f.texts(on.value) {
             if !is_large(label) { continue }
-            if !w.is_allowed("oversized-paid-runner", on.line) { w.report("oversized-paid-runner", on.line, "job ${quoted(j.key)} runs pull-request checks on ${quoted(label.trim().clone())}, an 8+ vCPU paid runner: billed minutes multiply 4x-16x against the 2vcpu default, and draft PR runs pay it too. PR checks belong on the smallest runner that fits (vars.CI_RUNNER); justify a big one inline with `# estate-checks-allow: oversized-paid-runner <reason>`.") }
+            if !w.is_allowed("oversized-paid-runner", on.line) {
+                w.report("oversized-paid-runner", on.line, "job ${quoted(j.key)} runs pull-request checks on ${quoted(label.trim().clone())}, an 8+ vCPU paid runner: billed minutes multiply 4x-16x against the 2vcpu default, and draft PR runs pay it too. PR checks belong on the smallest runner that fits (vars.CI_RUNNER); justify a big one inline with `# estate-checks-allow: oversized-paid-runner <reason>`.")
+            }
             break
         }
     }
@@ -114,9 +130,13 @@ fn is_large(label: str) -> bool {
 
 fn Workflow.waits_for_disk(mut w: Workflow) {
     for j in w.jobs() {
-        if w.calls_workflow(j) || !w.f.texts_at(j.node, "runs-on").any({ l => l.contains("vars.CI_RUNNER") }) || !w.f.has(j.node, "steps") { continue }
+        if w.calls_workflow(j) || !w.f.texts_at(j.node, "runs-on").any({ l => l.contains("vars.CI_RUNNER") }) || !w.f.has(j.node, "steps") {
+            continue
+        }
         let steps = [(w.f.text_at(s, "uses"), w.f.text_at(s, "run")) for s in w.steps(j)]
-        if steps.any({ s => s.0.contains("estate-checks/disk-ready") || s.0.contains("./disk-ready") || s.1.contains("./disk-ready") || s.1.contains("estate-checks/disk-ready") }) { continue }
+        if steps.any({ s => s.0.contains("estate-checks/disk-ready") || s.0.contains("./disk-ready") || s.1.contains("./disk-ready") || s.1.contains("estate-checks/disk-ready") }) {
+            continue
+        }
         // A small gate that runs none of the repository's commands never touches the disk.
         if !steps.any({ s => s.0.contains("actions/checkout") || s.0.starts_with("./") || runs_commands(s.1) }) { continue }
         w.report("boat-missing-disk-ready", j.line, "job ${quoted(j.key)} reads vars.CI_RUNNER, so it can land on a runner whose snapshot disk is still swapping in, but no step uses Automancer-Ltd/estate-checks/disk-ready before the work. The job can then die with uv_cwd / 'Unable to read current working directory'. Put `- uses: Automancer-Ltd/estate-checks/disk-ready@v1` as the first step, before actions/checkout.")
@@ -127,7 +147,11 @@ fn runs_commands(script: str) -> bool {
     for line in script.lines() {
         let l = line.trim_start()
         for start in ["./", "scripts/", "bash ", "sh ", "uv ", "npm ", "npx ", "make ", "blood "] { if l.starts_with(start) { return true } }
-        if l.starts_with("python") { let i: u64 = 6; while i < l.len() && source.is_digit(l.byte(i)) { i += 1 }; if i < l.len() && source.is_space(l.byte(i)) { return true } }
+        if l.starts_with("python") {
+            let i: u64 = 6
+            while i < l.len() && source.is_digit(l.byte(i)) { i += 1 }
+            if i < l.len() && source.is_space(l.byte(i)) { return true }
+        }
     }
     false
 }

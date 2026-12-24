@@ -44,7 +44,9 @@ pub fn check(move tree: script.Tree, path: str, key: std.crypto.SipKey) -> Vec<F
 }
 
 fn Linter.step(mut l: Linter) fails { source.TooMuch } { l.may.step(0)? }
-fn Linter.report(mut l: Linter, rule: str, id: script.Id, move message: str) { l.out.push(Finding { rule: rule.clone(), at: l.t.start(id), end: l.t.node(id).end, message }) }
+fn Linter.report(mut l: Linter, rule: str, id: script.Id, move message: str) {
+    l.out.push(Finding { rule: rule.clone(), at: l.t.start(id), end: l.t.node(id).end, message })
+}
 
 /// Asks each rule about the kinds of node it cares about.
 fn Linter.visit(mut l: Linter, id: script.Id) fails { source.TooMuch } {

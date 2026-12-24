@@ -51,7 +51,10 @@ fn Reader.step(mut r: Reader) fails { Syntax, source.TooMuch } {
 @inline
 fn Reader.is(r: Reader, text: str) -> bool { r.t.kind != .Text && source.same(r.source, r.t.start, r.t.end, text) }
 fn Reader.peek(mut r: Reader) -> Token fails { Syntax, source.TooMuch } { r.after(r.t)? }
-fn Reader.after(mut r: Reader, t: Token) -> Token fails { Syntax, source.TooMuch } { r.may.step(r.t.start)?; next_token(r.source, t.end, mut r.comments)? }
+fn Reader.after(mut r: Reader, t: Token) -> Token fails { Syntax, source.TooMuch } {
+    r.may.step(r.t.start)?
+    next_token(r.source, t.end, mut r.comments)?
+}
 fn Reader.token_is(r: Reader, t: Token, text: str) -> bool { t.kind != .Text && source.same(r.source, t.start, t.end, text) }
 fn Reader.next_is(mut r: Reader, text: str) -> bool fails { Syntax, source.TooMuch } { let t = r.peek()?; r.token_is(t, text) }
 fn Reader.eat(mut r: Reader, text: str) -> bool fails { Syntax, source.TooMuch } { if r.is(text) { r.step()?; true } else { false } }

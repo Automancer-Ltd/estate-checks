@@ -12,7 +12,10 @@ fn World.new(name: str, before: Vec<(str, str)>, change: Vec<(str, str)>, moves:
     let folder = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/journeys/$name"
     let release = std.sys.Env.var("JOURNEYS_RELEASE") ?? fail NotKnown { what: "which release to run. tools/check makes one and names it in JOURNEYS_RELEASE" }
     // An earlier run may have left folders that nobody can look into.
-    if std.sys.Fs.exists(folder)? { let _ = bash("/", "chmod -R u+rwX \"$$OLD\"", ["PATH=/usr/bin:/bin", "OLD=$folder"])?; std.sys.Fs.remove_tree(folder)? }
+    if std.sys.Fs.exists(folder)? {
+        let _ = bash("/", "chmod -R u+rwX \"$$OLD\"", ["PATH=/usr/bin:/bin", "OLD=$folder"])?
+        std.sys.Fs.remove_tree(folder)?
+    }
     let w = World { folder: folder.clone(), release, base: "" }
     std.sys.Fs.make_dir_all("$folder/work")?
     let _ = w.sh("git init -q -b main work")?
@@ -31,7 +34,9 @@ fn World.write(w: World, files: Vec<(str, str)>) needs { std.sys.Fs } fails { st
     }
 }
 /// Commits all there is, and says which commit that is.
-fn World.commit(w: World, message: str) -> str needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } { w.sh("cd work && git add -A && git commit -qm $message --allow-empty && git rev-parse HEAD")?.trim().clone() }
+fn World.commit(w: World, message: str) -> str needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
+    w.sh("cd work && git add -A && git commit -qm $message --allow-empty && git rev-parse HEAD")?.trim().clone()
+}
 /// Runs bash in the runner's folder.
 fn World.sh(w: World, script: str) -> str needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
     let r = bash(w.folder, "$GIT\n$script", ["PATH=${std.sys.Env.var("PATH") ?? ""}", "HOME=${w.folder}", "GIT_CONFIG_NOSYSTEM=1"])?
@@ -45,11 +50,15 @@ fn World.spoil(mut w: World, script: str) needs { std.sys.Process, std.sys.Env }
 }
 
 /// The event of a pull request from the first commit.
-fn World.pull(w: World) -> str { "{\"pull_request\":{\"number\":3,\"labels\":[],\"base\":{\"sha\":\"${w.base}\"}},\"repository\":{\"default_branch\":\"main\"}}" }
+fn World.pull(w: World) -> str {
+    "{\"pull_request\":{\"number\":3,\"labels\":[],\"base\":{\"sha\":\"${w.base}\"}},\"repository\":{\"default_branch\":\"main\"}}"
+}
 const PUSH: str = "{\"ref\":\"refs/heads/main\",\"repository\":{\"default_branch\":\"main\"}}"
 
 /// Runs an action and takes it apart from the machine it ran on.
-fn World.run(w: World, move c: Caller) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { NotKnown, flow.Broken, std.sys.IoError, std.json.Bad, std.Malformed } { w.anywhere(perform(w.release, w.folder, c)?) }
+fn World.run(w: World, move c: Caller) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { NotKnown, flow.Broken, std.sys.IoError, std.json.Bad, std.Malformed } {
+    w.anywhere(perform(w.release, w.folder, c)?)
+}
 fn World.anywhere(w: World, move o: Outcome) -> Outcome {
     // Bash names the number of a process that a signal ended.
     o.log = std.text.join(["$l\n" for l in o.log.replace(w.folder, "FOLDER").lines() if !l.starts_with("FOLDER/release/run.sh: line ")], "")

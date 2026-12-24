@@ -31,16 +31,25 @@ fn python_names(s: [u8]) -> Map<str, str> {
     for i in 0..lines.len() {
         let line = lines[i].split("#")[0].clone()
         if line.starts_with("import ") {
-            for part in line[7..line.len()].clone().split(",") { let w = words(part); if w.len() == 3 && w[1] == "as" { out.insert(w[2].clone(), w[0].clone()) } }
+            for part in line[7..line.len()].clone().split(",") {
+                let w = words(part)
+                if w.len() == 3 && w[1] == "as" { out.insert(w[2].clone(), w[0].clone()) }
+            }
         }
         let k = line.find(" import ") ?? line.len()
         if !line.starts_with("from ") || k == line.len() || k < 5 { continue }
         let module = line[5..k].trim().clone()
         let names = line[k + 8..line.len()].clone()
         let next = i + 1
-        while names.contains("(") && !names.contains(")") && next < lines.len() && next < i + 200 { names = "$names ${lines[next].split("#")[0]}"; next += 1 }
+        while names.contains("(") && !names.contains(")") && next < lines.len() && next < i + 200 {
+            names = "$names ${lines[next].split("#")[0]}"
+            next += 1
+        }
         if names.trim() == "*" { for name in WAITING { if waits("$module.$name").is_some() { out.insert(name.clone(), "$module.$name") } }; continue }
-        for part in names.replace("(", " ").replace(")", " ").split(",") { let w = words(part); if w.len() > 0 { out.insert(w[w.len() - 1].clone(), "$module.${w[0]}") } }
+        for part in names.replace("(", " ").replace(")", " ").split(",") {
+            let w = words(part)
+            if w.len() > 0 { out.insert(w[w.len() - 1].clone(), "$module.${w[0]}") }
+        }
     }
     out
 }
@@ -51,7 +60,15 @@ fn python_space(s: [u8], from: u64, inside: bool) -> u64 {
     let i = from
     loop {
         let c = source.at(s, i)
-        if c == ' ' || c == '\t' || c == '\r' || (inside && c == '\n') { i += 1 } else if c == '\\' && source.at(s, i + 1) == '\n' { i += 2 } else if inside && c == '#' { i = source.line_end(s, i) } else { return i }
+        if c == ' ' || c == '\t' || c == '\r' || (inside && c == '\n') {
+            i += 1
+        } else if c == '\\' && source.at(s, i + 1) == '\n' {
+            i += 2
+        } else if inside && c == '#' {
+            i = source.line_end(s, i)
+        } else {
+            return i
+        }
     }
     i
 }
@@ -112,7 +129,10 @@ fn python_between(s: [u8], from: u64, to: u64, names: Map<str, str>, mut may: so
             let word = source.text(s, i, word_end)
             let next = python_space(s, word_end, open.len() > 0)
             if fresh && open.len() > 0 && source.at(s, next) == '=' && source.at(s, next + 1) != '=' {
-                if word == "timeout" { let g = open.len() - 1; if is_none(s, python_space(s, next + 1, true)) { open[g].unlimited = true } else { open[g].limited = true } }
+                if word == "timeout" {
+                    let g = open.len() - 1
+                    if is_none(s, python_space(s, next + 1, true)) { open[g].unlimited = true } else { open[g].limited = true }
+                }
                 fresh = false
                 path = ""
                 i = next + 1
@@ -120,18 +140,46 @@ fn python_between(s: [u8], from: u64, to: u64, names: Map<str, str>, mut may: so
             }
             if fresh { count_plain(mut open); fresh = false }
             // `def run(` and `class Run(` name what they make; `.run` after a bracket belongs to its result.
-            if path == "." || word == "def" || word == "class" { path = if word == "def" || word == "class" { "." } else { "" } } else if path.ends_with(".") { path = "$path$word" } else { path = names.get_cloned(word) ?? word; path_at = i }
+            if path == "." || word == "def" || word == "class" {
+                path = if word == "def" || word == "class" { "." } else { "" }
+            } else if path.ends_with(".") {
+                path = "$path$word"
+            } else {
+                path = names.get_cloned(word) ?? word
+                path_at = i
+            }
             i = word_end
             let after = source.at(s, next)
-            if after == '(' { open.push(Open { path: if path.ends_with(".") { "" } else { path.clone() }, at: path_at }); fresh = true; path = ""; i = next + 1 } else if after == '.' { path = if path == "" { "." } else { "$path." }; i = next + 1 } else if path != "." { path = "" }
+            if after == '(' {
+                open.push(Open { path: if path.ends_with(".") { "" } else { path.clone() }, at: path_at })
+                fresh = true
+                path = ""
+                i = next + 1
+            } else if after == '.' {
+                path = if path == "" { "." } else { "$path." }
+                i = next + 1
+            } else if path != "." {
+                path = ""
+            }
             continue
         }
-        if c == '(' || c == '[' || c == '{' { if fresh { count_plain(mut open) }; open.push(Open { path: "", at: i }); fresh = true; path = "" } else if c == ')' || c == ']' || c == '}' {
+        if c == '(' || c == '[' || c == '{' {
+            if fresh { count_plain(mut open) }
+            open.push(Open { path: "", at: i })
+            fresh = true
+            path = ""
+        } else if c == ')' || c == ']' || c == '}' {
             if (try open.pop()).ok() is .Some(o) { if python_rule(o) is .Some(rule) { out.push(Call { rule, at: o.at, end: i + 1 }) } }
             fresh = false
             path = ""
         } else if c == ',' { fresh = true; path = "" } else if c == '.' { path = "." } else {
-            if c == '*' && source.at(s, i + 1) == '*' && fresh && open.len() > 0 { let g = open.len() - 1; open[g].spread = true; i += 1 } else if fresh { count_plain(mut open) }
+            if c == '*' && source.at(s, i + 1) == '*' && fresh && open.len() > 0 {
+                let g = open.len() - 1
+                open[g].spread = true
+                i += 1
+            } else if fresh {
+                count_plain(mut open)
+            }
             fresh = false
             path = ""
         }

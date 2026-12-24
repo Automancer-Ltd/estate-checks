@@ -30,7 +30,9 @@ pub fn read(move bytes: Vec<u8>) -> File fails { Broken } {
 /// The documents in the file, without empty ones.
 pub fn File.documents(f: File) -> Vec<yaml.NodeId> {
     let out: Vec<yaml.NodeId> = []
-    for i in 0..f.doc.doc_count() { if f.doc.doc_root(i) is .Some(id) && !(f.doc.kind(id) == .Scalar && f.text(id) == "" && f.doc.scalar_style(id) == .Plain) { out.push(id) } }
+    for i in 0..f.doc.doc_count() {
+        if f.doc.doc_root(i) is .Some(id) && !(f.doc.kind(id) == .Scalar && f.text(id) == "" && f.doc.scalar_style(id) == .Plain) { out.push(id) }
+    }
     out
 }
 pub fn File.is_mapping(f: File, id: yaml.NodeId) -> bool { f.doc.kind(id) == .Map }

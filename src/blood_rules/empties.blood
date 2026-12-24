@@ -16,7 +16,9 @@ fn unreadable_as_empty(c: Code) -> Vec<Fault> {
                 let gone = if what == "read_text" { "\"\"" } else { "[]" }
                 out.push(c.fault(EMPTY, c.place(k), "What cannot be read counts as empty here: with a refused permission or a broken disk the program goes on with nothing. Let only a missing one be empty: `catch { std.sys.IoError { kind: .NotFound, .. } => $gone, _ => ? }`."))
             }
-            if what == "exists" && is_dropped(c, after, true) { out.push(c.fault(EMPTY, c.place(k), "A path that nobody may look at counts as not there. Pass the failure on with `?`, or write `?? true` if that is the safe side.")) }
+            if what == "exists" && is_dropped(c, after, true) {
+                out.push(c.fault(EMPTY, c.place(k), "A path that nobody may look at counts as not there. Pass the failure on with `?`, or write `?? true` if that is the safe side."))
+            }
         }
     }
     out

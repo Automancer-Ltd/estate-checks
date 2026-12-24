@@ -48,7 +48,11 @@ pub fn Decision.reused(d: Decision) -> Option<u64> {
 /// Every changed path that is still there, for linting or testing.
 pub fn Decision.changed(d: Decision) -> Vec<str> { sorted([f.path.clone() for f in d.files if f.status != .Removed]) }
 /// Every path the change touched, gone ones and old names too, for deciding whether a step runs.
-pub fn Decision.touched(d: Decision) -> Vec<str> { let out: Vec<str> = []; for f in d.files { for p in f.paths() { out.push(p.clone()) } }; sorted(out) }
+pub fn Decision.touched(d: Decision) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in d.files { for p in f.paths() { out.push(p.clone()) } }
+    sorted(out)
+}
 pub fn Decision.tests(d: Decision) -> Vec<str> { match d.tier { .Core { tests } => tests.list(), _ => [] } }
 
 fn sorted(move list: Vec<str>) -> Vec<str> { list.sort(); list.dedup(); list }

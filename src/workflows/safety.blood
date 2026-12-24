@@ -8,7 +8,11 @@ const OWN_ACTIONS: str = "Automancer-Ltd/estate-checks"
 fn Workflow.token_writes(w: Workflow, j: Job) -> Option<bool> {
     let said = if w.f.find(j.node, "permissions") is .Some(e) { Option<flow.Entry>.Some(e) } else { w.f.find(w.root, "permissions") }
     let .Some(p) = said else { return .None }
-    if w.f.is_mapping(p.value) { .Some(w.f.entries(p.value).any({ e => w.f.text(e.value).trim() == "write" })) } else { .Some(w.f.text(p.value).trim() == "write-all") }
+    if w.f.is_mapping(p.value) {
+        .Some(w.f.entries(p.value).any({ e => w.f.text(e.value).trim() == "write" }))
+    } else {
+        .Some(w.f.text(p.value).trim() == "write-all")
+    }
 }
 
 /// Whether a job holds something worth stealing: a secret, an environment, or a token that writes.
@@ -40,20 +44,30 @@ fn Workflow.actions_are_pinned(mut w: Workflow) {
             for i in 0..uses.len() { if uses.byte(i) == '@' { cut = i } }
             let (name, ref) = if cut < uses.len() { (uses[0..cut].clone(), uses[cut + 1..uses.len()].trim().clone()) } else { ("", uses.clone()) }
             if name.starts_with(OWN_ACTIONS) {
-                if ref != "v1" { w.report("tag-pinned-action-in-secret-job", line, "job ${quoted(j.key)} runs ${quoted(uses)}. Every repository follows estate-checks by its v1 tag, so each release reaches it at once: use `uses: $name@v1`.") }
+                if ref != "v1" {
+                    w.report("tag-pinned-action-in-secret-job", line, "job ${quoted(j.key)} runs ${quoted(uses)}. Every repository follows estate-checks by its v1 tag, so each release reaches it at once: use `uses: $name@v1`.")
+                }
                 continue
             }
             if !is_movable(uses) { continue }
             let owner = name.split("/")
-            let lookup = if !uses.starts_with("docker://") && owner.len() > 1 && ref.len() > 0 { " (`gh api repos/${owner[0]}/${owner[1]}/commits/$ref --jq .sha`)" } else { "" }
+            let lookup = if !uses.starts_with("docker://") && owner.len() > 1 && ref.len() > 0 {
+                " (`gh api repos/${owner[0]}/${owner[1]}/commits/$ref --jq .sha`)"
+            } else {
+                ""
+            }
             w.report("tag-pinned-action-in-secret-job", line, "job ${quoted(j.key)} holds a secret other than GITHUB_TOKEN, names an environment, or has a write permission, but runs ${quoted(uses)} by a tag or branch. Anyone who can write to that repository, or a leaked token of an app installed there, can move the name, and the next run executes the new code beside the key. Pin it by its 40-character commit SHA with the tag in a comment, `uses: ${if name.is_empty() { uses.clone() } else { name.clone() }}@<sha> # ${if ref.is_empty() { "tag" } else { ref.clone() }}`$lookup.")
         }
     }
 }
 
-fn Workflow.is_action(w: Workflow, step: yaml.NodeId, action: str) -> bool { source.lower(w.f.text_at(step, "uses").trim().split("@")[0].clone()) == action }
+fn Workflow.is_action(w: Workflow, step: yaml.NodeId, action: str) -> bool {
+    source.lower(w.f.text_at(step, "uses").trim().split("@")[0].clone()) == action
+}
 /// An entry of a step's `with:`.
-fn Workflow.given(w: Workflow, step: yaml.NodeId, key: str) -> Option<flow.Entry> { if w.f.find(step, "with") is .Some(e) { w.f.find(e.value, key) } else { .None } }
+fn Workflow.given(w: Workflow, step: yaml.NodeId, key: str) -> Option<flow.Entry> {
+    if w.f.find(step, "with") is .Some(e) { w.f.find(e.value, key) } else { .None }
+}
 
 fn Workflow.checkouts_drop_credentials(mut w: Workflow) needs { Scripts } {
     for j in w.jobs() {
@@ -67,7 +81,11 @@ fn Workflow.checkouts_drop_credentials(mut w: Workflow) needs { Scripts } {
             if reaches_remote(later) || runs_script_that_reaches(later) { continue }
             let line = if w.f.find(steps[i], "uses") is .Some(e) { e.line } else { j.line }
             if w.is_allowed("checkout-persists-credentials", line) { continue }
-            let power = if w.token_writes(j) ?? false { "This job's token can write to the repository, so any later step, a package's install script included, can push code, move tags or edit releases with it." } else { "Any later step, a package's install script included, can use it as this job, and it gains write access the day this job's `permissions:` does." }
+            let power = if w.token_writes(j) ?? false {
+                "This job's token can write to the repository, so any later step, a package's install script included, can push code, move tags or edit releases with it."
+            } else {
+                "Any later step, a package's install script included, can use it as this job, and it gains write access the day this job's `permissions:` does."
+            }
             w.report("checkout-persists-credentials", line, "job ${quoted(j.key)} checks out with the default persist-credentials: true, so actions/checkout leaves the job's token configured for git (in .git/config, or since checkout v6 a file under $$RUNNER_TEMP that .git/config points to) until the job ends. $power No later `run:` step in this job, nor a repository script one runs, pushes or fetches, so add `with: persist-credentials: false` to this checkout; Estate Checks fetches a pull request's base with its own token. A job whose scripts need git credentials later can justify it inline with `# estate-checks-allow: checkout-persists-credentials <reason>`.")
         }
     }
@@ -98,7 +116,9 @@ fn runs_script_that_reaches(text: str) -> bool needs { Scripts } {
         if word.is_empty() || word.contains("$") || word.starts_with("/") || word.starts_with("-") { continue }
         let known = match paths.ending(word) { ".sh" | ".bash" | ".py" | ".mjs" | ".cjs" | ".js" | ".ts" | ".blood" => true, _ => false }
         if !known && !word.starts_with("./") { continue }
-        if Scripts.text(if word.starts_with("./") { word[2..word.len()].clone() } else { word.clone() }) is .Some(t) && reaches_remote(t) { return true }
+        if Scripts.text(if word.starts_with("./") { word[2..word.len()].clone() } else { word.clone() }) is .Some(t) && reaches_remote(t) {
+            return true
+        }
     }
     false
 }

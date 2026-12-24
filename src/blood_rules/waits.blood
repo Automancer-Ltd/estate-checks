@@ -36,10 +36,16 @@ fn endless_waits(c: Code) -> Vec<Fault> {
             look(c, k, mut w, mut out)
         }
         if !w.made || w.limited { continue }
-        for k in w.runs { out.push(c.fault(NO_LIMIT, c.place(k), "This program has no time limit: one that hangs holds this one for ever. Give the command one with `std.sys.timeout(mut cmd, ns)` or `timeout_ns:`.")) }
+        for k in w.runs {
+            out.push(c.fault(NO_LIMIT, c.place(k), "This program has no time limit: one that hangs holds this one for ever. Give the command one with `std.sys.timeout(mut cmd, ns)` or `timeout_ns:`."))
+        }
         let .Some(k) = w.starts else { continue }
-        if w.waits.is_some() && w.within.is_none() { out.push(c.fault(NO_LIMIT, c.place(k), "This program has no time limit, and `${c.text(f.name)}` waits for it: one that hangs holds this one for ever. Give the command one with `std.sys.timeout(mut cmd, ns)` or `timeout_ns:`. A server that is meant to run needs a comment that says so.")) }
-        if w.feeds is .Some(fed) && w.within is .Some(first) && fed < first { out.push(c.fault(LATE_LIMIT, c.place(fed), "The time limit starts only after this input is written, and a program that does not read holds the writing for ever. Give the command itself a limit with `std.sys.timeout(mut cmd, ns)`. Input that is always small, under 64 KB, does not wait: a comment can say so.")) }
+        if w.waits.is_some() && w.within.is_none() {
+            out.push(c.fault(NO_LIMIT, c.place(k), "This program has no time limit, and `${c.text(f.name)}` waits for it: one that hangs holds this one for ever. Give the command one with `std.sys.timeout(mut cmd, ns)` or `timeout_ns:`. A server that is meant to run needs a comment that says so."))
+        }
+        if w.feeds is .Some(fed) && w.within is .Some(first) && fed < first {
+            out.push(c.fault(LATE_LIMIT, c.place(fed), "The time limit starts only after this input is written, and a program that does not read holds the writing for ever. Give the command itself a limit with `std.sys.timeout(mut cmd, ns)`. Input that is always small, under 64 KB, does not wait: a comment can say so."))
+        }
     }
     out
 }
@@ -51,7 +57,9 @@ fn look(c: Code, k: u64, mut w: Waiting, mut out: Vec<Fault>) {
     let word = c.text(last)
     let open = last + 1
     if word == "timeout_ns" && (c.is(open, ":") || c.is(open, "=")) && c.text(open + 1) != "0" { w.limited = true }
-    if word == "total_ms" && c.is(open, ":") && c.text(open + 1) == "0" { out.push(c.fault(HTTP, c.place(last), "`total_ms: 0` turns the time limit of this request off: a server that stalls holds this program for ever. Give a limit, or leave the field out to keep 60 seconds.")) }
+    if word == "total_ms" && c.is(open, ":") && c.text(open + 1) == "0" {
+        out.push(c.fault(HTTP, c.place(last), "`total_ms: 0` turns the time limit of this request off: a server that stalls holds this program for ever. Give a limit, or leave the field out to keep 60 seconds."))
+    }
     if name == "std.sys.Command" && c.is(open, "{") { w.made = true }
     if !c.is(open, "(") { return }
     let close = c.other_end(open)
@@ -67,7 +75,9 @@ fn look(c: Code, k: u64, mut w: Waiting, mut out: Vec<Fault>) {
     }
     if name.ends_with("Process.run") || name.ends_with("Process.run_status") { w.runs.push(k) }
     if name.ends_with(".timeout") || word == "with_timeout" { w.limited = true }
-    if name.ends_with("Net.connect") && c.is(close - 1, "None") { out.push(c.fault(CONNECT, c.place(k), "This connection has no time limit: a host that never answers holds this program for ever. Pass `.Some(ns)` in place of `.None`.")) }
+    if name.ends_with("Net.connect") && c.is(close - 1, "None") {
+        out.push(c.fault(CONNECT, c.place(k), "This connection has no time limit: a host that never answers holds this program for ever. Pass `.Some(std.os.Timespec { sec: 10, nsec: 0 })` in place of `.None`."))
+    }
     if w.starts.is_none() || !(name == "${w.child}.$word" || name.ends_with("IoChild.$word") || name.ends_with("PipeChild.$word")) { return }
     match word {
         "wait" | "close" | "close_exit" | "read_stdout_some" | "read_stderr_some" => { if w.waits.is_none() { w.waits = .Some(k) } }
