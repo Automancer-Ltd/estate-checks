@@ -59,6 +59,7 @@ any line says that something is missing or poorer.
 | Files over 1 MB are skipped without a word | Every size is read | no | Nothing is passed over in silence | `kinds` |
 | A file Semgrep cannot parse is skipped, mostly without a word | It is named in the log and the summary | no |  | `unread`, `files` |
 | `exclude-paths hides server code` | the same | no |  | `exclude` |
+| Two calls of one rule on one line count as one finding | Each counts, with a row of its own | no | Mending one no longer hides the other | `limits_tests.blood` |
 
 ## Rules: workflows
 
@@ -125,6 +126,9 @@ Each of our 44 rules is counted through the action against `contract/lint/expect
 | fallow obeys the repository's `.fallowrc.json` and `.gitignore`. A `.gitignore` with `*` leaves it nothing to find | the same: it only warns, and a reviewer sees both files | no |  | `fallow-settings` |
 | fallow leaves a cache, `.fallow/`, in the checkout, and reads one that is there | The cache is kept outside the checkout | no | Later steps see only what they had, and a pull request cannot bring results of its own | `fallow-push`, `fallow-pull` |
 | A `.gitattributes` line such as `*.ts -diff`, an `.eslintignore`, or a zero byte in a file hides new lint findings on a pull request | None of them hides anything | no | What a pull request adds cannot be hidden by what else it adds | `journeys_tests.blood` |
+| From the tenth warning of a step on, GitHub drops the rest, and the last lines, such as the total, are the first to go | What could not be read, and the total, come first, and the summary says when some are not shown | no | Nothing is lost without a word | `limits_tests.blood` |
+| `exclude-paths hides server code` names ten files and is silent about more | It says how many there are | no |  | `checks_tests.blood` |
+| A pull request that changes no workflow: a count of 0 and not a word | The log and the summary say that the workflow check did not run | no |  | `pull` |
 | A file that is very large, deeply nested or not UTF-8: read, or passed over without a word | Read, or named as not read | no | Nothing unread looks clean | `giants` |
 | `Install timeouts: N unbounded install step(s)`, `install-timeout-count=N`, table | the same | no |  | `install` |
 | `X skipped (check-x: false).` in the log only | the same, and `X did not run` in the summary | no | A check that was off cannot be taken for one that passed | `off` |

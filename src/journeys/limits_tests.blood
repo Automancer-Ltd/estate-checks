@@ -82,18 +82,21 @@ test "two findings on one line, and two files with one name, stay apart" {
 test "a second run in the same folder, on another pull request and another base, answers as if it were alone" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let first: Vec<(str, str)> = [("src/index.ts", "fetch(\"https://example.invalid/new\")\ndebugger\n"), ("src/dead2.ts", "export const dead2 = 1\n"), ("ops/call.sh", "true\n"), ("app/package.blood", "Package { name: \"app\", toolchain: \"0.0.20\" }\n")]
-        let second: Vec<(str, str)> = [("src/a.ts", "export const a = (x: number) => x + 2\nexport const unused = 2\ndebugger\n"), ("ops/more.sh", "curl https://example.invalid/more\ncurl https://example.invalid\n")]
+        let second: Vec<(str, str)> = [("src/a.ts", "export const a = (x: number) => x + 2\nexport const unused = 2\ndebugger\n"), ("ops/more.sh", "curl https://example.invalid/more\ncurl https://example.invalid\n"), ("ops/call.sh", "curl https://example.invalid/kept\ntrue\n")]
+        // The same file has another past there, with a call that this change does not add.
+        let other = [if f.0 == "ops/call.sh" { (f.0.clone(), "curl https://example.invalid/kept\n") } else { f.clone() } for f in faulty()]
         let shared = World.new("shared", faulty(), first, "")?
         let one = shared.run(Caller { event: shared.pull() })?
         // Another repository takes the place of the first. What the first run left beside it stays.
         for event_name in ["pull_request", "push"] {
-            let alone = World.new("alone", faulty(), second, "")?
+            let alone = World.new("alone", other, second, "")?
             let _ = shared.sh("rm -rf work summary.md && cp -a ../alone/work work")?
             shared.base = alone.base.clone()
             let make = Caller { event_name: event_name.clone(), event: if event_name == "push" { PUSH } else { alone.pull() } }
             let again = Caller { event_name: event_name.clone(), event: if event_name == "push" { PUSH } else { alone.pull() } }
             let (by_itself, after) = (alone.run(move make)?, shared.run(move again)?)
             assert by_itself.show() == after.show() && by_itself.show() != one.show()
+            assert event_name == "push" || !after.log.contains("file=ops/call.sh")
         }
     }
 }

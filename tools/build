@@ -24,6 +24,7 @@ if [ "${2:-release}" = trial ]; then
   kind=X64
   [ "$(uname -m)" = x86_64 ] || kind=ARM64
   blood build src/checks --release -o "$out/bin/Linux-$kind"
+  [ -x "$out/bin/Linux-$kind" ] || { echo "tools/build: blood made no program" >&2; exit 1; }
   exit 0
 fi
 
