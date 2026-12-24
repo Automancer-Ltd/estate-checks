@@ -30,8 +30,12 @@ convex-tested: core: small change: 1 files, 1 lines, 1 test files name the chang
 code-untested: standard: small change: 1 files, 1 lines, but no test names src/lone.ts, so the planner cannot say which tests it affects, running the full suite
 a-test-left-out: standard: small change: 1 files, 1 lines, but no test names src/cost.ts, so the planner cannot say which tests it affects, 1 test files could not be read, such as tests/cost.test.ts, running the full suite
 a-config-left-out: standard: small change: 1 files, 1 lines, but jest.config.js, which may name test setup, could not be searched, running the full suite
-a-reader-left-out: standard: 1 files that may read the changed docs are not in this checkout or too large to search, such as tools/show.py
-document-read-by-code: core: small change: 1 files, 1 lines, docs read by code: docs/guide.md tools/show.py, 0 test files name the changed code
+a-reader-left-out: standard: 1 files that may read the changed docs or media could not be searched, such as tools/show.py
+document-read-by-untested-code: standard: small change: 1 files, 1 lines, docs read by code: docs/guide.md tools/show.py, but no test names docs/guide.md or all that reads it tools/show.py, running the full suite
+document-read-by-tested-code: core: small change: 1 files, 1 lines, docs read by code: docs/guide.md tools/show.py, 1 test files name the changed code
+source-of-another-language: standard: small change: 1 files, 1 lines, but no test names src/total.cpp, so the planner cannot say which tests it affects, running the full suite
+source-nobody-knows: standard: small change: 1 files, 1 lines, but no test names src/total.made-up, so the planner cannot say which tests it affects, running the full suite
+one-of-two-covered: standard: small change: 2 files, 2 lines, but no test names src/total.cpp, so the planner cannot say which tests it affects, running the full suite
 document-unread: none: all 1 changed files are documentation no code reads
 ci-full-input: standard: repository variable CI_FULL is set
 ci-full-variable: standard: repository variable CI_FULL is set

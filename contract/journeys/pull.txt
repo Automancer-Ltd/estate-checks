@@ -26,7 +26,6 @@ Running differential scan against baseline commit: e61ec54fddfb5dfbbb601bfd1a083
 ::warning file=src/index.ts,line=5,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
 ::warning file=src/index.ts,line=6,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
 Total findings: 2
-Estate check completed successfully.
 ## Run Workflow Standards Check
 Workflow standards: this pull request changes no workflow.
 ## Run Shared Lint
@@ -46,7 +45,7 @@ install-timeout-count=0
 --- summary
 ## Estate Checks: Unbounded Outside Calls
 
-:warning: **Warning:** this pull request adds **2** call(s) without a time limit (relative to baseline `e61ec54f`). Not blocking; please address.
+:warning: **Warning only:** this change adds 2 call(s) without a time limit. It is compared with `e61ec54f`. This does not fail the job.
 
 | Rule | Location | Description & Fix |
 |---|---|---|
@@ -63,7 +62,7 @@ install-timeout-count=0
 
 Automancer's shared rules. **Warning only; this never blocks.**
 
-1 finding(s) on lines this pull request adds, in 2 changed file(s) checked.
+:warning: **Warning only:** 1 finding(s) on lines this pull request adds, in 2 changed file(s) checked. This does not fail the job.
 
 | Rule | Findings |
 |---|---|
@@ -73,7 +72,7 @@ Automancer's shared rules. **Warning only; this never blocks.**
 
 Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs/fallow). **Warning only; this never blocks.**
 
-1 finding(s) this pull request introduces.
+:warning: **Warning only:** 1 finding(s) that this pull request introduces. This does not fail the job.
 
 | Category | Findings |
 |---|---|
@@ -83,11 +82,11 @@ Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs
 
 What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns, on lines this pull request adds.
 
-No findings in 2 file(s).
+:white_check_mark: **Passed:** No findings in 2 file(s).
 
 ## Install timeouts: no unbounded installs
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
-Every package install in this repository's workflows is bounded.
+:white_check_mark: **Passed:** every package install in this repository's workflows is bounded.
 

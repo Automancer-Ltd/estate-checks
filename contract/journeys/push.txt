@@ -5,7 +5,7 @@ Run Unbounded Calls Check
 Run Workflow Standards Check
 Run Shared Lint
 Run Fallow
-Keep Fallow Report: actions/upload-artifact, name=fallow-report, path=FOLDER/temp/estate-checks-fallow-report, retention-days=30, overwrite=true
+Keep Fallow Report: actions/upload-artifact, name=fallow-report, path=FOLDER/temp/.fallow.blood-tmp/report, retention-days=30, overwrite=true
 Run Blood Checks
 Run Install Timeout Check
 
@@ -27,7 +27,6 @@ Running full repository scan (no baseline commit specified).
 ::warning file=ops/tool,line=2,title=Unbounded outside call (shell-wget-no-timeout)::Unbounded wget command: `wget` invoked without `--timeout`. Stalled remote hosts will hold the download process indefinitely. Fix: Add `--timeout=<seconds>` or `-T <seconds>` to the wget command.
 ::warning file=src/index.ts,line=3,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
 Total findings: 5
-Estate check completed successfully.
 ## Run Workflow Standards Check
 ::warning title=Workflow standards::4 ci-standards rule warning(s) in this repository's workflows — see the annotations and job summary. Warning only; this does not block the PR.
 ::warning file=.github/workflows/ci.yml,line=3,title=Job declares no timeout-minutes::job 'check' declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes.
@@ -36,7 +35,6 @@ Estate check completed successfully.
 ::warning file=.github/workflows/ci.yml,line=1,title=push is not filtered to a branch::`push:` carries no branch filter, so every branch push bills the whole matrix a second time alongside the pull request. Filter it to the default branch.
 Workflow standards: 4 warning(s) across 1 workflow file(s).
 workflow-standards-count=4
-Workflow standards check completed successfully.
 ## Run Shared Lint
 Shared lint: 1 finding(s) across 3 file(s) checked.
        1  eslint/no-debugger
@@ -59,7 +57,7 @@ install-timeout-count=0
 --- summary
 ## Estate Checks: Unbounded Outside Calls
 
-:warning: **Report:** Found **5** unbounded call(s) on default branch (non-blocking).
+:warning: **Warning only:** 5 call(s) without a time limit in what was read. This does not fail the job.
 
 | Rule | Location | Description & Fix |
 |---|---|---|
@@ -77,6 +75,8 @@ install-timeout-count=0
 
 Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
 
+:warning: **Warning only:** 4 warning(s) in this repository's workflows. This does not fail the job.
+
 | Where | Rule | What to fix |
 |---|---|---|
 | `.github/workflows/ci.yml:3` | Job declares no timeout-minutes | job 'check' declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes. |
@@ -88,7 +88,8 @@ Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `p
 
 Automancer's shared rules. **Warning only; this never blocks.**
 
-1 finding(s) across 3 file(s) checked. Counts only; pull requests annotate the lines they add.
+:warning: **Warning only:** 1 finding(s) across 3 file(s) checked. This does not fail the job.
+Counts only; pull requests annotate the lines they add.
 
 | Rule | Findings |
 |---|---|
@@ -98,7 +99,8 @@ Automancer's shared rules. **Warning only; this never blocks.**
 
 Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs/fallow). **Warning only; this never blocks.**
 
-2 finding(s) across the repository. Counts only; pull requests annotate what they introduce when the repository has a `.fallowrc.json`.
+:warning: **Warning only:** 2 finding(s) across the repository. This does not fail the job.
+Counts only; pull requests annotate what they introduce when the repository has a `.fallowrc.json`.
 
 | Category | Findings |
 |---|---|
@@ -108,6 +110,8 @@ Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs
 ## Estate Checks: Blood code
 
 What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns.
+
+:warning: **Warning only:** 2 finding(s). This does not fail the job.
 
 | Where | Rule | What to do |
 |---|---|---|
@@ -120,5 +124,5 @@ If one is meant, say why on its line or right above: `// estate-checks-allow: <r
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
-Every package install in this repository's workflows is bounded.
+:white_check_mark: **Passed:** every package install in this repository's workflows is bounded.
 

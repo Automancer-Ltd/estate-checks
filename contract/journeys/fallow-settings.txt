@@ -11,11 +11,11 @@ report-dir:
 --- log
 ## Check out the repository
 ## Run Fallow
-::warning title=Fallow could not run::fallow exited 2: failed to load config 'FOLDER/temp/estate-checks/fallow/settings.json': extends must be a string or an array of strings, got a number (in FOLDER/work/.fallowrc.json)
 fallow-count=0
+::warning title=Fallow could not run::fallow exited 2: failed to load config 'FOLDER/temp/.estate-checks.blood-tmp/settings.json': extends must be a string or an array of strings, got a number (in FOLDER/work/.fallowrc.json)
 
 --- summary
 ## Estate Checks: Fallow
 
-:warning: **The check could not run:** fallow exited 2: failed to load config 'FOLDER/temp/estate-checks/fallow/settings.json': extends must be a string or an array of strings, got a number (in FOLDER/work/.fallowrc.json)
+:warning: **The check could not run:** fallow exited 2: failed to load config 'FOLDER/temp/.estate-checks.blood-tmp/settings.json': extends must be a string or an array of strings, got a number (in FOLDER/work/.fallowrc.json)
 

@@ -42,7 +42,7 @@ install-timeout-count=0
 --- summary
 ## Estate Checks: Unbounded Outside Calls
 
-:warning: **Warning:** this pull request adds **1** call(s) without a time limit (relative to baseline `e1d4274b`). Not blocking; please address.
+:x: **Failed:** this change adds 1 call(s) without a time limit. It is compared with `e1d4274b`. This fails the job.
 
 | Rule | Location | Description & Fix |
 |---|---|---|
@@ -58,5 +58,5 @@ install-timeout-count=0
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
-Every package install in this repository's workflows is bounded.
+:white_check_mark: **Passed:** every package install in this repository's workflows is bounded.
 

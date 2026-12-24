@@ -26,8 +26,8 @@ Fetching baseline commit 0000000000000000000000000000000000000000...
 ## Run Workflow Standards Check
 Workflow standards: this pull request changes no workflow.
 ## Run Shared Lint
-::warning title=Shared lint could not run::git could not list the files to check (git diff failed: fatal: Invalid symmetric difference expression 0000000000000000000000000000000000000000...HEAD). A pull request needs checkout with fetch-depth: 0.
 shared-lint-count=0
+::warning title=Shared lint could not run::git could not list the files to check (git diff failed: fatal: Invalid symmetric difference expression 0000000000000000000000000000000000000000...HEAD). A pull request needs checkout with fetch-depth: 0.
 ## Run Fallow
 Fallow: no package.json at the repository root; skipped.
 fallow-count=0
@@ -52,5 +52,5 @@ install-timeout-count=0
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
-Every package install in this repository's workflows is bounded.
+:white_check_mark: **Passed:** every package install in this repository's workflows is bounded.
 

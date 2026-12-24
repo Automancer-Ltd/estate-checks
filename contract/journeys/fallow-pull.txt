@@ -23,7 +23,7 @@ fallow-count=1
 
 Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs/fallow). **Warning only; this never blocks.**
 
-1 finding(s) this pull request introduces.
+:warning: **Warning only:** 1 finding(s) that this pull request introduces. This does not fail the job.
 
 | Category | Findings |
 |---|---|

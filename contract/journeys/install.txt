@@ -20,13 +20,11 @@ install-timeout-count: 1
 ## Run Unbounded Calls Check
 Running full repository scan (no baseline commit specified).
 Total findings: 0
-Estate check completed successfully.
 ## Run Workflow Standards Check
 ::warning title=Workflow standards::1 ci-standards rule warning(s) in this repository's workflows — see the annotations and job summary. Warning only; this does not block the PR.
 ::warning file=.github/workflows/ci.yml,line=4,title=Job declares no timeout-minutes::job 'check' declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes.
 Workflow standards: 1 warning(s) across 1 workflow file(s).
 workflow-standards-count=1
-Workflow standards check completed successfully.
 ## Run Shared Lint
 Shared lint: no JavaScript or TypeScript files to check.
 shared-lint-count=0
@@ -50,6 +48,8 @@ install-timeout-count=1
 
 Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
 
+:warning: **Warning only:** 1 warning(s) in this repository's workflows. This does not fail the job.
+
 | Where | Rule | What to fix |
 |---|---|---|
 | `.github/workflows/ci.yml:4` | Job declares no timeout-minutes | job 'check' declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes. |
@@ -57,6 +57,8 @@ Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `p
 ## Install timeouts: 1 unbounded install step(s)
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
+
+:x: **Failed:** 1 unbounded install step(s), 0 workflow(s) that could not be read. This fails the job.
 
 | Where | Rule | What to fix |
 |---|---|---|

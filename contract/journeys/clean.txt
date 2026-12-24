@@ -23,7 +23,6 @@ install-timeout-count: 0
 ## Run Unbounded Calls Check
 Running differential scan against baseline commit: e1d4274b99d1a6c7462228204f94517c28a4f6cb
 Total findings: 0
-Estate check completed successfully.
 ## Run Workflow Standards Check
 Workflow standards: this pull request changes no workflow.
 ## Run Shared Lint
@@ -49,12 +48,12 @@ install-timeout-count=0
 
 Automancer's shared rules. **Warning only; this never blocks.**
 
-0 finding(s) on lines this pull request adds, in 1 changed file(s) checked.
+:white_check_mark: **Passed:** 0 finding(s) on lines this pull request adds, in 1 changed file(s) checked.
 
 
 ## Install timeouts: no unbounded installs
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
-Every package install in this repository's workflows is bounded.
+:white_check_mark: **Passed:** every package install in this repository's workflows is bounded.
 

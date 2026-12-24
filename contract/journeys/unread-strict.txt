@@ -26,11 +26,10 @@ Running differential scan against baseline commit: e1d4274b99d1a6c7462228204f945
 Total findings: 0
 ::error::Estate check failed: 2 file(s) could not be read.
 ## Run Workflow Standards Check
-::warning title=Workflow standards::1 ci-standards rule warning(s) in this repository's workflows — see the annotations and job summary. Warning only; this does not block the PR.
+::warning title=Workflow standards::1 ci-standards rule warning(s) that this pull request adds — see the annotations and job summary. Warning only; this does not block the PR.
 ::warning file=.github/workflows/x.yml,line=1,title=Workflow could not be checked::This workflow could not be parsed (line 2: unterminated flow collection), so the workflow standards check skipped it.
-Workflow standards: 1 warning(s) across 2 workflow file(s).
+Workflow standards: 1 warning(s) across 1 workflow file(s).
 workflow-standards-count=1
-Workflow standards check completed successfully.
 ## Run Shared Lint
 ::warning title=Shared lint could not run::1 file(s) could not be read, so nothing is known about them: b.ts (line 1: expected a name)
 ::warning file=b.ts,line=1,title=Shared lint (warning only)%3A unknown::Unexpected token
@@ -47,6 +46,7 @@ Install timeout check skipped (check-installs: false).
 --- summary
 ## Estate Checks: Unbounded Outside Calls
 
+:x: **Failed:** 2 file(s) could not be read. This fails the job.
 
 :warning: **2 file(s) could not be read**, so nothing is known about them:
 
@@ -59,6 +59,8 @@ Install timeout check skipped (check-installs: false).
 
 Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
 
+:warning: **Warning only:** 1 warning(s) that this pull request adds. This does not fail the job.
+
 | Where | Rule | What to fix |
 |---|---|---|
 | `.github/workflows/x.yml:1` | Workflow could not be checked | This workflow could not be parsed (line 2: unterminated flow collection), so the workflow standards check skipped it. |
@@ -67,7 +69,7 @@ Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `p
 
 Automancer's shared rules. **Warning only; this never blocks.**
 
-1 finding(s) on lines this pull request adds, in 1 changed file(s) checked.
+:warning: **Warning only:** 1 finding(s) on lines this pull request adds, in 1 changed file(s) checked. This does not fail the job.
 
 | Rule | Findings |
 |---|---|

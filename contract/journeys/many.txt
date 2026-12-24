@@ -36,7 +36,6 @@ Running differential scan against baseline commit: e1d4274b99d1a6c7462228204f945
 ::warning file=m.ts,line=22,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
 ::warning file=m.ts,line=24,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
 Total findings: 12
-Estate check completed successfully.
 ## Run Workflow Standards Check
 Workflow standards: this pull request changes no workflow.
 ## Run Shared Lint
@@ -64,7 +63,7 @@ install-timeout-count=0
 --- summary
 ## Estate Checks: Unbounded Outside Calls
 
-:warning: **Warning:** this pull request adds **12** call(s) without a time limit (relative to baseline `e1d4274b`). Not blocking; please address.
+:warning: **Warning only:** this change adds 12 call(s) without a time limit. It is compared with `e1d4274b`. This does not fail the job.
 
 GitHub shows the first 10 annotations of a step; the table counts them all.
 
@@ -93,7 +92,7 @@ GitHub shows the first 10 annotations of a step; the table counts them all.
 
 Automancer's shared rules. **Warning only; this never blocks.**
 
-12 finding(s) on lines this pull request adds, in 1 changed file(s) checked.
+:warning: **Warning only:** 12 finding(s) on lines this pull request adds, in 1 changed file(s) checked. This does not fail the job.
 GitHub shows the first 10 annotations of a step; the table counts them all.
 
 
@@ -105,5 +104,5 @@ GitHub shows the first 10 annotations of a step; the table counts them all.
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
-Every package install in this repository's workflows is bounded.
+:white_check_mark: **Passed:** every package install in this repository's workflows is bounded.
 

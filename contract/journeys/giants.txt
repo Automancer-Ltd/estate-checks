@@ -25,21 +25,19 @@ Running full repository scan (no baseline commit specified).
 ::warning file=latin.sh,line=1,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
 ::warning file=long.sh,line=2,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
 Total findings: 3
-Estate check completed successfully.
 ## Run Workflow Standards Check
 Workflow standards: 0 warning(s) across 0 workflow file(s).
 workflow-standards-count=0
-Workflow standards check completed successfully.
 ## Run Shared Lint
-::warning title=Shared lint could not run::oxlint was stopped, perhaps at its limit of 4096 MB, so its findings are not shown
 shared-lint-count=0
+::warning title=Shared lint could not run::oxlint was stopped, perhaps at its limit of 4096 MB, so its findings are not shown
 ## Run Fallow
 Fallow: no package.json at the repository root; skipped.
 fallow-count=0
 ## Run Blood Checks
 ::warning title=Blood code could not be checked::1 file(s) could not be read, so nothing is known about them: wide.blood (it is not UTF-8)
 ::warning file=deep.blood,line=2,title=Blood%3A blood-process-no-timeout::This program has no time limit: one that hangs holds this one for ever. Give the command one with `std.sys.timeout(mut cmd, ns)` or `timeout_ns:`.
-Blood: 1 finding(s) in 2 file(s), and 0 meant.
+Blood: 1 finding(s) in 1 file(s), and 0 meant.
 ## Run Install Timeout Check
 Install timeouts: 0 unbounded install step(s) across 0 workflow file(s).
 install-timeout-count=0
@@ -47,7 +45,7 @@ install-timeout-count=0
 --- summary
 ## Estate Checks: Unbounded Outside Calls
 
-:warning: **Report:** Found **3** unbounded call(s) on default branch (non-blocking).
+:warning: **Warning only:** 3 call(s) without a time limit in what was read. This does not fail the job.
 
 | Rule | Location | Description & Fix |
 |---|---|---|
@@ -67,11 +65,11 @@ install-timeout-count=0
 | `wide.py` | it is not UTF-8 |
 | `wide.sh` | it is not UTF-8 |
 
-## Workflow standards: no warnings
+## Workflow standards: no workflows
 
 Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
 
-Every workflow in this repository satisfies the mechanical rules.
+:heavy_minus_sign: **Nothing to check:** there is no file here that this check is for.
 
 ## Estate Checks: Shared lint
 
@@ -80,6 +78,8 @@ Every workflow in this repository satisfies the mechanical rules.
 ## Estate Checks: Blood code
 
 What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns.
+
+:warning: **Warning only:** 1 finding(s). This does not fail the job.
 
 | Where | Rule | What to do |
 |---|---|---|
@@ -93,9 +93,9 @@ If one is meant, say why on its line or right above: `// estate-checks-allow: <r
 |---|---|
 | `wide.blood` | it is not UTF-8 |
 
-## Install timeouts: no unbounded installs
+## Install timeouts: no workflows
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
-Every package install in this repository's workflows is bounded.
+:heavy_minus_sign: **Nothing to check:** there is no file here that this check is for.
 

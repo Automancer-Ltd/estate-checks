@@ -27,7 +27,6 @@ Running differential scan against baseline commit: 8c58bb18bc7e08f1a5a9b07adb144
 ::warning file=kind.sh,line=1,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
 ::warning file=new.sh,line=7,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
 Total findings: 3
-Estate check completed successfully.
 ## Run Workflow Standards Check
 Workflow standards: this pull request changes no workflow.
 ## Run Shared Lint
@@ -45,7 +44,7 @@ install-timeout-count=0
 --- summary
 ## Estate Checks: Unbounded Outside Calls
 
-:warning: **Warning:** this pull request adds **3** call(s) without a time limit (relative to baseline `8c58bb18`). Not blocking; please address.
+:warning: **Warning only:** this change adds 3 call(s) without a time limit. It is compared with `8c58bb18`. This does not fail the job.
 
 | Rule | Location | Description & Fix |
 |---|---|---|
@@ -63,13 +62,13 @@ install-timeout-count=0
 
 Automancer's shared rules. **Warning only; this never blocks.**
 
-0 finding(s) on lines this pull request adds, in 2 changed file(s) checked.
+:white_check_mark: **Passed:** 0 finding(s) on lines this pull request adds, in 2 changed file(s) checked.
 The changed files hold 1 older finding(s); none is on an added line.
 
 
-## Install timeouts: no unbounded installs
+## Install timeouts: no workflows
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
-Every package install in this repository's workflows is bounded.
+:heavy_minus_sign: **Nothing to check:** there is no file here that this check is for.
 

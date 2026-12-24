@@ -29,12 +29,12 @@ Workflow standards: this pull request changes no workflow.
 Shared lint: 0 finding(s) on added lines (0 in the changed files).
 shared-lint-count=0
 ## Run Fallow
-Fallow: no package.json at the repository root; skipped.
 fallow-count=0
+::warning title=Fallow could not run::git could not list the files: git ls-files failed: fatal: made up
 ## Run Blood Checks
 ::warning title=Blood code could not be checked::Git could not list the files to check: git ls-files failed: fatal: made up
 ## Run Install Timeout Check
-::warning title=Install timeout check could not run::Nobody knows whether this checkout holds every workflow: git ls-files failed: fatal: made up
+::warning title=Install timeout check could not run::Git could not list the workflows (git ls-files failed: fatal: made up). Those in the folder were read, and nobody knows whether one is missing.
 Install timeouts: 0 unbounded install step(s) across 1 workflow file(s).
 install-timeout-count=0
 
@@ -49,16 +49,22 @@ install-timeout-count=0
 
 Automancer's shared rules. **Warning only; this never blocks.**
 
-0 finding(s) on lines this pull request adds, in 1 changed file(s) checked.
+:white_check_mark: **Passed:** 0 finding(s) on lines this pull request adds, in 1 changed file(s) checked.
 
+
+## Estate Checks: Fallow
+
+:warning: **The check could not run:** git could not list the files: git ls-files failed: fatal: made up
 
 ## Estate Checks: Blood code
 
 :warning: **The check could not run:** Git could not list the files to check: git ls-files failed: fatal: made up
 
-## Install timeouts: no unbounded installs
+## Install timeouts: not proven
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
-Every package install in this repository's workflows is bounded.
+:warning: **Not all checked:** nothing was found in what was read, and that was not everything.
+
+Git could not list the workflows (git ls-files failed: fatal: made up). Those in the folder were read, and nobody knows whether one is missing.
 

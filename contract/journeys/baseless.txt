@@ -22,9 +22,9 @@ install-timeout-count: 0
 ## Run Unbounded Calls Check
 ::warning title=Estate check could not run::Pull request scanning requires a baseline commit SHA. To enable differential scanning, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0').
 ## Run Workflow Standards Check
+::warning title=Workflow could not be checked::Every warning is shown, old ones too, since they could not be compared with the base: the pull request's base is not in this checkout. A pull request needs checkout with fetch-depth: 0.
 Workflow standards: 0 warning(s) across 1 workflow file(s).
 workflow-standards-count=0
-Workflow standards check completed successfully.
 ## Run Shared Lint
 Shared lint: no JavaScript or TypeScript files to check.
 shared-lint-count=0
@@ -46,11 +46,13 @@ install-timeout-count=0
 
 Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
 
-Every workflow in this repository satisfies the mechanical rules.
+:white_check_mark: **Passed:** every workflow in this repository satisfies the mechanical rules.
+
+Every warning is shown, old ones too, since they could not be compared with the base: the pull request's base is not in this checkout. A pull request needs checkout with fetch-depth: 0.
 
 ## Install timeouts: no unbounded installs
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
-Every package install in this repository's workflows is bounded.
+:white_check_mark: **Passed:** every package install in this repository's workflows is bounded.
 

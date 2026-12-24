@@ -3,11 +3,11 @@ The job goes on.
 --- steps
 Check out the repository: actions/checkout, fetch-depth=0, persist-credentials=false
 Run Fallow
-Keep Fallow Report: actions/upload-artifact, name=fallow-report, path=FOLDER/temp/estate-checks-fallow-report, retention-days=30, overwrite=true
+Keep Fallow Report: actions/upload-artifact, name=fallow-report, path=FOLDER/temp/.fallow.blood-tmp/report, retention-days=30, overwrite=true
 
 --- outputs
 findings-count: 2
-report-dir: FOLDER/temp/estate-checks-fallow-report
+report-dir: FOLDER/temp/.fallow.blood-tmp/report
 
 --- log
 ## Check out the repository
@@ -24,7 +24,8 @@ fallow-report.json
 
 Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs/fallow). **Warning only; this never blocks.**
 
-2 finding(s) across the repository. Counts only; pull requests annotate what they introduce when the repository has a `.fallowrc.json`.
+:warning: **Warning only:** 2 finding(s) across the repository. This does not fail the job.
+Counts only; pull requests annotate what they introduce when the repository has a `.fallowrc.json`.
 
 | Category | Findings |
 |---|---|

@@ -20,11 +20,9 @@ install-timeout-count: 0
 ## Run Unbounded Calls Check
 Running full repository scan (no baseline commit specified).
 Total findings: 0
-Estate check completed successfully.
 ## Run Workflow Standards Check
 Workflow standards: 0 warning(s) across 0 workflow file(s).
 workflow-standards-count=0
-Workflow standards check completed successfully.
 ## Run Shared Lint
 Shared lint: no JavaScript or TypeScript files to check.
 shared-lint-count=0
@@ -40,19 +38,19 @@ install-timeout-count=0
 --- summary
 ## Estate Checks: Unbounded Outside Calls
 
-:white_check_mark: **Passed:** No unbounded network or subprocess calls detected.
+:heavy_minus_sign: **Nothing to check:** there is no file here that this check is for.
 
-## Workflow standards: no warnings
+## Workflow standards: no workflows
 
 Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
 
-Every workflow in this repository satisfies the mechanical rules.
+:heavy_minus_sign: **Nothing to check:** there is no file here that this check is for.
 
 ## Estate Checks: Blood code
 
 What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns.
 
-No findings in 12 file(s).
+:white_check_mark: **Passed:** No findings in 12 file(s).
 
 2 meant, by a comment beside them:
 
@@ -61,9 +59,9 @@ No findings in 12 file(s).
 | `shop/more.blood:2` | `blood-package-unlisted` | only a trial |
 | `trials/one/package.blood:2` | `blood-tests-never-run` | a copy, and it is tested where it comes from |
 
-## Install timeouts: no unbounded installs
+## Install timeouts: no workflows
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
-Every package install in this repository's workflows is bounded.
+:heavy_minus_sign: **Nothing to check:** there is no file here that this check is for.
 
