@@ -261,11 +261,11 @@ Nothing they write, and no name they read. These differ:
 | `semgrep-version` | Accepted and ignored, with one log line |
 | Findings | The differences listed [above](#same-findings-as-semgrep) and in [RULES.md](RULES.md) |
 | `fail-on-findings: true` | A file that could not be read now fails the job. Semgrep passed it in silence. None of the 84 repositories sets this |
-| Files over 1 MB, and files a sparse checkout leaves out | Still not read, and now counted in the summary and the log. The 84 repositories hold 5 large ones |
+| Files over 1 MB, and files a sparse checkout leaves out | Still not read, and now counted in the summary and the log. The 84 repositories hold 5 large ones. The lint reads up to 5 MB, and above that oxlint still does |
 | `tier` with a sparse checkout that leaves out code | A changed document is `standard`, because nobody could search that code for its readers. Two of the 84 repositories leave some out |
 | `disk-ready` with a `timeout` that is no number, or one over 999999 | A warning, and 180 is used. Bash made 0 of a word and could count past the largest number |
 | An older git with a partial clone | The old files were not fetched, and nobody was told. They are fetched now |
-| Message text | Titles stay. Some messages name people and past incidents; a public tool should not, so those say only the rule and the fix |
+| Message text | Titles stay. Some messages name people and past incidents; a public tool should not, so those say only the rule and the fix. The two `landmines` rules no longer print a `Budget:` line. It was the key for a list of exceptions, which this action has never read |
 | Python, `uv`, PyYAML, Semgrep | No longer appear on the runner. A job that used our copy by accident would notice. None was found |
 
 ## Proof

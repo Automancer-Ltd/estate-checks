@@ -34,7 +34,7 @@ struct Place { root: str, owner: str = "", branch: str = "", repository: str = "
 @derive(std.Json)
 struct Work { place: Place, first: u64, jobs: Vec<Job> }
 
-/// Files over this are not read: they are data, or somebody's bundle.
+/// Files over this are not read for calls, workflows or scripts: they are data, or somebody's bundle. Lint has a limit of its own.
 const MAX_BYTES: u64 = 1_000_000
 
 /// Limits for one worker. Reading everything in the largest repository seen takes one worker five seconds.

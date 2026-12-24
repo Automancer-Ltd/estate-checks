@@ -58,7 +58,7 @@ Automancer's shared rules. **Warning only; this never blocks.**
 | `TS/7059` | 2 |
 | `anti-slop/no-reflect-get` | 1 |
 
-1 file(s) over 1 MB were read by oxlint alone.
+1 file(s) over 5 MB were read by oxlint alone.
 ## Install timeouts: no unbounded installs
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.

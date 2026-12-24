@@ -103,7 +103,7 @@ test "each kind of JavaScript file is read as what it is, and bundles and large 
             ("a.js", ours.clone()), ("b.min.js", ours.clone()), ("casts.mts", "export const n = <const>\"n\"\n"), ("casts.cts", "export const n = <const>\"n\"\n"), ("casts.ts", "export const n = <const>\"n\"\n"),
             ("view.tsx", "export const V = () => <div>text</div>\n"), ("view.jsx", "export const V = () => <div>text</div>\n"), ("generic.ts", "export const id = <T>(x: T) => x\n"),
         ]
-        let w = World.new("kinds", files, [], "(printf '$$OURS'; seq 1 200000 | sed 's/^/\\/\\/ /') > large.js".replace("$$OURS", ours.replace("\n", "\\n")))?
+        let w = World.new("kinds", files, [], "(printf '$$OURS'; seq 1 650000 | sed 's/^/\\/\\/ /') > large.js".replace("$$OURS", ours.replace("\n", "\\n")))?
         assert is_kept("kinds", w.run(Caller { event_name: "push", event: PUSH })?)?
         let b = World.new("blood-alone", [("app/package.blood", "Package { name: \"app\" }\n")], [], "")?
         assert b.run(Caller { event_name: "push", event: PUSH })?.output("lint-findings-count") == "1"
