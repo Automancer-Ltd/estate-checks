@@ -16,10 +16,10 @@ any line says that something is missing or poorer.
 | Root `exclude-paths`, `exclude-test-paths` | the same | no |  | `exclude` |
 | Root `check-workflows`, `check-installs`, `check-lint`, `check-fallow` | the same | no | The summary says that a check was switched off | `off` |
 | None | Root `check-blood` | no | New: checks Blood code | `off`, `blood` |
-| Root `token`: fetches the base | the same | no | Reaches Git alone, and is masked in the log | `private`, `private-refused` |
+| Root `token`: fetches the base | the same | no | Reaches Git alone, and is masked in the log. A server with an unknown certificate never gets it | `private`, `private-refused`, `private-unknown` |
 | tier `docs-paths`, `docs-exclude`, `docs-include`, `full-paths`, `test-globs`, `small-max-files`, `small-max-lines`, `core-max-tests`, `ci-full` | the same | no | A limit that is not a number is named | `tier_tests.blood`, `tier-doubts` |
 | tier `sparse-checkout`, `sparse-checkout-cone-mode` | the same | no | A reader that the checkout left out means the full suite | `tier_tests.blood`, `tier-reasons` |
-| tier `token` | the same | no | Never follows a redirect | `tier-doubts` |
+| tier `token` | the same | no | Never follows a redirect, and never goes to a server with an unknown certificate | `tier-doubts`, `tier-unknown` |
 | tier `job-name`: has no effect | the same | no |  | `tier-small` |
 | fallow `check-fallow`, `baseline-commit`, `token` | the same | no |  | `fallow-pull`, `fallow-plain` |
 | disk-ready `timeout`, `path` | the same | no | A limit that is not a number is told, and 180 is used | `journeys_tests.blood` |
@@ -124,8 +124,13 @@ Each of our 44 rules is counted through the action against `contract/lint/expect
 | `Shared lint: no JavaScript or TypeScript files to check.` | the same | no |  | `install` |
 | fallow: counts for each category; what the pull request introduces; no `package.json`; no `.fallowrc.json` | the same | no | The summary says why fallow did not run | `fallow-push`, `fallow-pull`, `install`, `fallow-plain` |
 | fallow obeys the repository's `.fallowrc.json` and `.gitignore`. A `.gitignore` with `*` leaves it nothing to find | the same: it only warns, and a reviewer sees both files | no |  | `fallow-settings` |
-| fallow leaves a cache, `.fallow/`, in the checkout, and reads one that is there | The cache is kept outside the checkout | no | Later steps see only what they had, and a pull request cannot bring results of its own | `fallow-push`, `fallow-pull` |
-| A `.gitattributes` line such as `*.ts -diff`, an `.eslintignore`, or a zero byte in a file hides new lint findings on a pull request | None of them hides anything | no | What a pull request adds cannot be hidden by what else it adds | `journeys_tests.blood` |
+| fallow keeps its cache outside the checkout | the same | no | In a folder of the run's own, so two runs never share one | `fallow-push`, `fallow-pull`, `cover_tests.blood` |
+| Shared lint: a `.gitattributes`, an `.eslintignore`, a zero byte, an odd file name, a `++` line or a lone carriage return hides nothing | the same | no |  | `journeys_tests.blood`, `cover_tests.blood`, `checks_tests.blood` |
+| `Shared lint could not check a file` for a script that is not UTF-8 | A warning that names the file, and the summary says it too | no | The summary no longer passes what oxlint could not read | `cover_tests.blood` |
+| A pull request that touches a workflow gets every warning of that file, old ones too | Only the warnings it adds. A push gets them all | no | Nobody is asked to mend what they did not touch | `cover_tests.blood` |
+| The summary says `Passed` when files were left out of the checkout or could not be read | `Not all checked`, with how many | no | Nothing unread looks clean | `cover_tests.blood` |
+| With `fail-on-findings: true`, the calls check fails the job, and its summary says `Not blocking` | `Failed`, and `This fails the job.` | no | The words and the result agree | `strict` |
+| Two runs at once on one machine share a folder for the lint and one for fallow | Each has a folder of its own, and removes it | no | Neither can read or spoil the other's answer | `cover_tests.blood` |
 | From the tenth warning of a step on, GitHub drops the rest, and the last lines, such as the total, are the first to go | What could not be read, and the total, come first, and the summary says when some are not shown | no | Nothing is lost without a word | `limits_tests.blood` |
 | `exclude-paths hides server code` names ten files and is silent about more | It says how many there are | no |  | `checks_tests.blood` |
 | A pull request that changes no workflow: a count of 0 and not a word | The log and the summary say that the workflow check did not run | no |  | `pull` |
@@ -177,6 +182,13 @@ Full, core and none are the tiers `standard`, `core` and `none`.
 | `oxlint-disable` and `eslint-disable`, with a reason after `--` | the same | no |  | `journeys_tests.blood` |
 | A row in `install-timeout-allowlist.tsv` | the same | no |  | `journeys_tests.blood` |
 | None | `// estate-checks-allow: RULE - reason` in Blood code | no | New. The reason must be given, and the report shows it | `blood-meant` |
+
+## Scripts that other repositories fetch
+
+| Today | Ours | Missing or poorer | Better | Seen in |
+|---|---|---|---|---|
+| `scripts/scan-secrets.sh`: gitleaks, and a failure when it read no commit | the same file | no |  | `scripts/test-scan-secrets.sh` |
+| `scripts/fetch-gitleaks.sh`: gitleaks 8.30.1, checked by its sum | the same file | no |  | `scripts/test-scan-secrets.sh` |
 
 ## Commands for a person at a keyboard
 

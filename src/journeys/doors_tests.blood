@@ -173,7 +173,7 @@ test "each line about today's version names a run that shows it, and none is mis
             assert names.len() > 2
             for i in 0..names.len() {
                 if i % 2 == 0 { continue }
-                let at_: Vec<str> = if names[i].ends_with(".blood") { ["src/journeys/${names[i]}", "src/checks/${names[i]}"].to_vec() } else { ["contract/journeys/${names[i]}.txt"].to_vec() }
+                let at_: Vec<str> = if names[i].contains("/") { [names[i].clone()].to_vec() } else if names[i].ends_with(".blood") { ["src/journeys/${names[i]}", "src/checks/${names[i]}"].to_vec() } else { ["contract/journeys/${names[i]}.txt"].to_vec() }
                 assert "${names[i]} ${at_.any({ f => std.sys.Fs.exists(f) ?? false })}" == "${names[i]} true"
             }
         }
