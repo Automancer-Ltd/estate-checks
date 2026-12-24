@@ -199,6 +199,42 @@ class SharedLint(unittest.TestCase):
                 counts.append(len(warnings))
         self.assertEqual(len(set(counts)), 1)
 
+    def test_added_content_cannot_hide_added_lines(self):
+        """t44663: an added line that looks like a diff header, a lone carriage return, and
+        bytes that are not UTF-8 in another file (an image, a Latin-1 note) hide nothing."""
+        for case, first, files in [
+            ("plus-plus", b"++n\n++ n\n", {}),
+            ("carriage-returns", b"// a" + b"\r" * 20 + b"\n", {}),
+            ("header-after-carriage-return", b"// a\r// +++ /dev/null\n", {}),
+            ("image", b"", {"logo.png": b"\x89PNG\r\n\x1a\n\x00\xff\n"}),
+            ("latin-1-beside", b"", {"notes.txt": b"caf\xe9\n"}),
+        ]:
+            with self.subTest(case=case):
+                old = "export const start = 1\n" + "".join(f"export const k{i} = {i}\n" for i in range(9))
+                root = self.repo({"src/x.ts": old})
+                base = git(root, "rev-parse", "HEAD")
+                head, rest = old.encode().split(b"\n", 1)
+                for name, data in {"src/x.ts": head + b"\n" + first + rest + ADDED.encode(), **files}.items():
+                    with open(os.path.join(root, name), "wb") as out:
+                        out.write(data)
+                git(root, "add", ".")
+                git(root, "commit", "-qm", "change")
+                proc, _ = self.run_check(root, base)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                line = 11 + first.count(b"\n")
+                self.assertIn(f"file=src/x.ts,line={line},title=Shared lint (warning only): anti-slop/no-chained", proc.stdout)
+
+    def test_a_source_file_that_is_not_utf8_warns(self):
+        """t44663: oxlint cannot open such a file; that is a warning naming it, never a silent zero."""
+        root = self.repo({"src/x.ts": CLEAN})
+        base = git(root, "rev-parse", "HEAD")
+        with open(os.path.join(root, "src/x.ts"), "ab") as out:
+            out.write(b"// caf\xe9\n" + ADDED.encode())
+        git(root, "commit", "-qam", "change")
+        proc, _ = self.run_check(root, base)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertRegex(proc.stdout, "::warning title=Shared lint could not check a file::.*src/x.ts")
+
     def test_added_lines_in_oddly_named_files(self):
         """t44616 item 4: git C-quotes `+++` names (backslash, quote, tab, non-ASCII) and
         oxlint reports a backslash name with a slash; added lines must still match."""

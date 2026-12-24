@@ -284,7 +284,9 @@ estate aims at, so its design is checked by a machine instead of remembered from
   it adds — the added-line diff is read with `git diff --text`, so a `*.ts -diff` line in `.gitattributes`
   or a zero byte in a file does not hide new lines either (t44616). A name git C-quotes on the `+++` line
   (a backslash, quote, tab or non-ASCII character) is unquoted, and oxlint's slash-normalised spelling of a
-  backslash name is matched back, so oddly named files keep their findings too.
+  backslash name is matched back, so oddly named files keep their findings too. Nor does added content: a line
+  such as `++ n` (`+++ n` in the diff), a lone carriage return or an image in the same pull request hides
+  nothing, and a source file that is not UTF-8 gets a "could not check a file" warning (t44663).
 
 ### What is in it
 

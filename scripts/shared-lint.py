@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import TypedDict
 
 SOURCE = re.compile(r"\.(?:[cm]?[jt]sx?)$")
+SOURCE_PATHS = [f"*.{prefix}{kind}s{x}" for prefix in ("", "c", "m") for kind in "jt" for x in ("", "x")]  # SOURCE, for git
 MIN_NODE = (20, 19)
 MAX_ANNOTATIONS = 10  # GitHub shows ten warning annotations per step.
 CHUNK = 400  # files per oxlint call, well under any argument limit.
@@ -51,9 +52,10 @@ class Finding(TypedDict):
 
 
 def git(root: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=root, check=True, capture_output=True, text=True, timeout=60
-    ).stdout
+    """Git's output as written: a byte that is not UTF-8 must not stop the check, and a lone
+    carriage return is content, not the end of a row (`text=True` would get both wrong)."""
+    out = subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, timeout=60).stdout
+    return out.decode("utf-8", errors="surrogateescape")
 
 
 def node_ok() -> bool:
@@ -112,22 +114,25 @@ def added_lines(root: Path, base: str, patterns: list[str]) -> dict[str, set[int
     `--text` (and no textconv): a `*.ts -diff` line in the pull request's own
     `.gitattributes`, or a zero byte in a file, would otherwise make git call the
     file binary and show no added lines at all, hiding its findings (t44616).
+    Only source paths are asked for, so `--text` never prints an image.
     """
-    diff = git(root, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "-U0", "--diff-filter=ACMR", f"{base}...HEAD")
+    diff = git(root, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "-U0", "--diff-filter=ACMR",
+               f"{base}...HEAD", "--", *SOURCE_PATHS)
     lines: dict[str, set[int]] = {}
     current = ""
-    for row in diff.splitlines():
-        # A diff line starting with `+` inside a hunk is content, not a header:
-        # `+++ ` there must not rename the file (the Blood version counts hunk lines).
-        if row.startswith("+++ "):
+    content = 0  # rows left in this hunk: an added `++ n` reads `+++ n` there and is not a file name (t44663)
+    for row in diff.split("\n"):
+        if content and row.startswith(("+", "-")):
+            content -= 1
+        elif row.startswith("+++ "):
             name = unquote(row[4:])
             current = name[2:] if name.startswith("b/") else ""
             if current and (not SOURCE.search(current) or excluded(current, patterns)):
                 current = ""
-        elif current and row.startswith("@@"):
-            hunk = re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", row)
-            if hunk:
-                start, count = int(hunk[1]), int(hunk[2] or "1")
+        elif hunk := re.match(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", row):
+            start, count = int(hunk[2]), int(hunk[3] or "1")
+            content = int(hunk[1] or "1") + count
+            if current:
                 lines.setdefault(current, set()).update(range(start, start + count))
     return {path: rows for path, rows in lines.items() if rows and (root / path).is_file()}
 
@@ -148,15 +153,14 @@ def install(lint_dir: Path, work: Path) -> Path:
     return work / "node_modules" / ".bin" / "oxlint"
 
 
-def line_of(source: str, offset: int) -> int:
-    return source.count("\n", 0, offset) + 1
-
-
 def lint(root: Path, oxlint: Path, config: Path, files: list[str]) -> tuple[list[Finding], int]:
     """Findings, and how many files oxlint checked after the config's ignore patterns."""
     findings: list[Finding] = []
     checked = 0
-    sources: dict[str, str] = {}
+    names: dict[str, list[str]] = {}
+    for name in files:
+        names.setdefault(oxlint_name(name), []).append(name)
+    sources: dict[str, bytes] = {}
     for i in range(0, len(files), CHUNK):
         # Read the exit code directly; never through a pipe, which would hide a failure.
         # `--ignore-path=/dev/null`: the caller's `.eslintignore` must not hide files
@@ -174,15 +178,20 @@ def lint(root: Path, oxlint: Path, config: Path, files: list[str]) -> tuple[list
         diagnostics = data.get("diagnostics", [])
         for diag in diagnostics if isinstance(diagnostics, list) else []:
             path = diag.get("filename", "")
+            if not path:  # a file oxlint could not open (not UTF-8): say so, never a silent zero (t44663)
+                reason = diag.get("message", "").replace(f"{root}/", "")
+                print(f"::warning title=Shared lint could not check a file::{escape(reason)}")
+                continue
             span = (diag.get("labels") or [{}])[0].get("span", {})
-            line = span.get("line", 0)
-            if not line:
-                if path not in sources:
-                    try:
-                        sources[path] = (root / path).read_text(encoding="utf-8", errors="replace")
-                    except OSError:
-                        sources[path] = ""
-                line = line_of(sources[path], span.get("offset", 0))
+            # Git's line number, from the byte offset: oxlint also ends a line at a lone carriage
+            # return, which would move a finding off the lines the diff says were added (t44663).
+            if path not in sources:
+                real = names.get(path, [])
+                try:
+                    sources[path] = (root / real[0]).read_bytes() if len(real) == 1 else b""
+                except OSError:
+                    sources[path] = b""
+            line = sources[path].count(b"\n", 0, span.get("offset", 0)) + 1 if sources[path] else span.get("line", 1)
             rule = re.sub(r"^([\w-]+)\((.+)\)$", r"\1/\2", diag.get("code", "unknown"))
             message = diag.get("message", "")
             if diag.get("help"):
