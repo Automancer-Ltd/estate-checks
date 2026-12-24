@@ -11,7 +11,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
     let own = try new_folder("estate-checks")
     // With no folder of its own a run can still answer: whatever it cannot write there is said to be missing.
     let at = if own is .Ok(f) { f.path() } else { "${temporary()}/no folder of its own" }
-    let code = provide { std.tasks.PoolTasks, Programs.Live(inherited()), OnDisk(at) } {
+    let code = provide { std.tasks.PoolTasks, Programs.Live(inherited(std.sys.Env.vars())), OnDisk(at) } {
         let r = Run.from_runner()
         match command {
             "base" => base_step(r, variable("FETCH_TOKEN")),

@@ -111,9 +111,14 @@ test "a reader that dies is started again after the file that killed it, and tha
 
 fn seen(sees: Sees) -> str needs { Programs } fails { NoStart } { Programs.run(Call { program: "env", args: [], folder: "/", sees, seconds: 9 })?.text() }
 
+test "nobody inherits a token that one of the steps was given" {
+    let env: Vec<(str, str)> = [("PATH", "/bin"), ("INPUT_TOKEN", "a"), ("FETCH_TOKEN", "b"), ("INPUT_TOKENS", "c")]
+    assert inherited(env) == [("PATH", "/bin"), ("INPUT_TOKENS", "c")]
+}
+
 /// The real thing, with a token among this program's settings.
 test "another program sees no more than it should, and stopping early or saying too much is no answer" {
-    provide { std.sys.Host, Programs.Live([("PATH", "/usr/bin:/bin"), ("HOME", "/h"), ("SECRET", "s"), ("HTTPS_PROXY", "p")]) } {
+    provide { std.sys.Host, Programs.Live([("PATH", "/usr/bin:/bin"), ("HOME", "/h"), ("SECRET", "s"), ("GITHUB_TOKEN", "t"), ("GH_TOKEN", "t"), ("ACTIONS_RUNTIME_TOKEN", "t"), ("INPUT_TOKEN", "t"), ("NODE_OPTIONS", "n"), ("HTTPS_PROXY", "p")]) } {
         assert seen(.Everything)?.contains("SECRET=s")
         assert seen(.Nothing)? == "PATH=/usr/bin:/bin\nHOME=/h\n"
         assert seen(.Network)? == "PATH=/usr/bin:/bin\nHOME=/h\nHTTPS_PROXY=p\n"

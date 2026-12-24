@@ -30,6 +30,9 @@ test "a program started through promisify needs a limit, whatever the new name i
         let rule = if head.contains("got") { "got" } else { "child-process" }
         assert "$head: ${broken("$head\nawait $call)\n")?}" == "$head: $rule"
         assert "$head: ${broken("$head\nawait $call, { env: {} })\n")?}" == "$head: $rule"
+        // Node and axios take 0 for no limit.
+        for none in ["timeout: 0", "'timeout': 0, env: {}", "timeout: 0 as number"] { assert "$head, $none: ${broken("$head\nawait $call, { $none })\n")?}" == "$head, $none: ${if rule == "got" { "" } else { rule.clone() }}" }
+        assert "$head: ${broken("$head\nawait $call, { timeout: 0, signal: s })\n")?}" == "$head: "
         for limit in ["timeout: 5", "signal: s", "env: {}, timeout: LIMIT"] { assert "$head: ${broken("$head\nawait $call, { $limit })\n")?}" == "$head: " }
     }
 }

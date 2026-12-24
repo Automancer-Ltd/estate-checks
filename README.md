@@ -34,7 +34,8 @@ A check that could not run, or a file that could not be read, is always a warnin
 The summary also says which checks did not run, and why. One check that fails does not stop the others.
 
 Each check's part of the summary begins with one of five words. **Passed** means that every file it is for was read. **Not all checked** means that
-nothing was found and some files were not read, such as those a sparse checkout leaves out. **Nothing to check** means that there was no such file.
+nothing was found and some files were not read, such as those a sparse checkout leaves out. **Nothing to check** means that there was no such file,
+or that `exclude-paths` leaves out all of them. What the exclusions leave out is counted every time.
 **Warning only** and **Failed** come with findings, and only **Failed** ends the job. Whatever was not read is counted, also beside findings.
 
 ### Inputs
@@ -57,7 +58,7 @@ nothing was found and some files were not read, such as those a sparse checkout 
 
 ## The six checks
 
-On a pull request each one shows what the change adds. On any other event it looks at the whole repository. Findings are annotations on the
+On a pull request each one shows what the change adds since it left its base, so nobody is told of what the base did meanwhile. On any other event it looks at the whole repository. Findings are annotations on the
 lines they are about, and rows in the job's summary.
 
 ### Calls that can hang
@@ -67,7 +68,7 @@ A call to the outside with no time limit can hold a job, a worker or a page for 
 | Rule | It finds | The fix |
 |---|---|---|
 | `fetch-no-signal` | `fetch(...)` with no `signal` | `signal: AbortSignal.timeout(ms)` |
-| `axios-no-timeout`, `got-no-timeout` | Calls and clients with no `timeout` or `signal` | `timeout: ms` |
+| `axios-no-timeout`, `got-no-timeout` | Calls and clients with no `timeout` or `signal`. To axios and Node, a `timeout` of 0 is none | `timeout: ms` |
 | `node-http-no-timeout` | `http` and `https` `request` and `get` with neither. A later `req.setTimeout()` is not seen | `timeout: ms` |
 | `child-process-no-timeout` | `exec`, `execFile`, `spawnSync` with neither | `timeout: ms` |
 | `python-requests-no-timeout`, `python-httpx-no-timeout`, `python-urllib-no-timeout` | No `timeout=`, or `timeout=None` | `timeout=seconds` |
@@ -126,7 +127,7 @@ What `blood check`, `blood lint` and `blood test` accept, and should not. A repo
 
 | Rule | It finds | Fails the job |
 |---|---|---|
-| `blood-tests-never-run` | Tests in a package that its workspace does not name, so `blood test` passes whatever they say. A script, a workflow or a Dockerfile that tests the folder by name counts | Yes |
+| `blood-tests-never-run` | Tests in a package that its workspace does not name, so `blood test` passes whatever they say. A command that tests that folder, in a script, a workflow or a Dockerfile, counts. Words that only mention it do not, and `exclude-paths` does not switch this off | Yes |
 | `blood-package-unlisted` | A package that is used and not listed in `package.blood`. Blood then holds it to no limit, even under `caps: []` | Yes |
 | `blood-process-no-timeout` | A function that makes a command and waits for it with no limit. One that arrives as an argument is its maker's business | No |
 | `blood-process-late-timeout` | A limit that starts only after the input is written. Whether the input is small enough to be safe cannot be seen, so the message says when it is | No |
@@ -148,7 +149,7 @@ For a package that must stay as it came, the reason stands in `workspace.blood`:
 
 **This one fails the job**, whatever `fail-on-findings` says: a `run:` step that installs packages (`pip install`, `uv pip install`, `npm ci`,
 `npm install`, `apt-get install`, `go install`) while neither the step nor its job has `timeout-minutes`. So does a workflow nobody could read.
-A command inside `timeout 300 ...` is fine. An exception is a row, with its reason, in
+`timeout 300 npm ci` is fine, and bounds that one command only. A `timeout-minutes` that is no number above 0 is no limit. An exception is a row, with its reason, in
 [`install-timeout-allowlist.tsv`](install-timeout-allowlist.tsv) here.
 
 ### Shared lint

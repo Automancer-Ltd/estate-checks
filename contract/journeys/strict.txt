@@ -19,7 +19,6 @@ install-timeout-count: 0
 
 --- log
 ## Prepare pull request baseline
-::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
 ## Run Unbounded Calls Check
 Running differential scan against baseline commit: e1d4274b99d1a6c7462228204f94517c28a4f6cb
 ::warning file=a.sh,line=1,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
@@ -53,6 +52,12 @@ install-timeout-count=0
 > `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.
 
 :heavy_minus_sign: **The workflow check did not run:** this pull request changes no workflow. Its count of 0 says nothing.
+
+:heavy_minus_sign: **Shared lint: nothing to check.** There is no JavaScript or TypeScript among the changed files.
+
+:heavy_minus_sign: **Fallow: nothing to check.** This repository has no `package.json` at its root.
+
+:heavy_minus_sign: **Blood: nothing to check.** There is no Blood code here.
 
 ## Install timeouts: no unbounded installs
 

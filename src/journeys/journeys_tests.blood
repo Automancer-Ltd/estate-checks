@@ -406,7 +406,7 @@ test "no name or text in a repository can give the runner an order" {
 
 // When something is missing or dies
 
-test "with no program every step says so, and only the gate fails the job" {
+test "with no program every step says so, and none fails the job where it has nothing to guard" {
     provide { std.sys.Host } {
         let ways: Vec<(str, str)> = [("no-program", "rm bin/*"), ("source-only", "rm -r bin"), ("dead-program", "for f in bin/*; do printf '#!/bin/sh\\nkill -KILL $$$$\\n' > $$f; done"), ("not-a-program", "for f in bin/*; do head -c 100000 $$f > x; cat x > $$f; done; rm x")]
         for (name, how) in ways {

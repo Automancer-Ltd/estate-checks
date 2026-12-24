@@ -19,7 +19,6 @@ install-timeout-count: 0
 
 --- log
 ## Prepare pull request baseline
-::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
 ## Run Unbounded Calls Check
 ::warning title=Estate check could not run::rules-path names a Semgrep rules file, and this check no longer uses Semgrep. Remove the input.
 ## Run Workflow Standards Check
@@ -42,6 +41,12 @@ install-timeout-count=0
 :warning: **The check could not run:** rules-path names a Semgrep rules file, and this check no longer uses Semgrep. Remove the input.
 
 :heavy_minus_sign: **The workflow check did not run:** this pull request changes no workflow. Its count of 0 says nothing.
+
+:heavy_minus_sign: **Shared lint: nothing to check.** There is no JavaScript or TypeScript among the changed files.
+
+:heavy_minus_sign: **Fallow: nothing to check.** This repository has no `package.json` at its root.
+
+:heavy_minus_sign: **Blood: nothing to check.** There is no Blood code here.
 
 ## Install timeouts: no unbounded installs
 

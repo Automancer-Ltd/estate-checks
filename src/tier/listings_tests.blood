@@ -29,6 +29,8 @@ test "a program that lists a folder or uses a pattern reads every document it co
         ("docs/guide/y.md", "src/s.ts", "exec(\"prettier --check docs/guide/*.md\")"),
         ("docs/x.md", "a.py", "for p in Path('docs').iterdir(): print(p)"),
         ("docs/x.md", "a.py", "for p in (ROOT / \"docs\").rglob(\"*.md\"): print(p)"),
+        ("SPEC.md", "a.ts", "globSync(\"SP*\")"),
+        ("docs/x.md", "a.rs", "for e in walkdir::WalkDir::new(\"docs\") {}"),
         ("docs/x.md", "a.py", "os.listdir(\"docs\")"),
         ("docs/x.md", "a.go", "filepath.WalkDir(\"docs\", f)"),
         ("docs/x.md", "a.rs", "std::fs::read_dir(\"docs\")"),
@@ -103,6 +105,9 @@ test "a list of what to pass over, a word that is no path, and what a workflow s
         ("docs/x.md", "README.md", "glob(\"docs/*.md\")"),
         ("docs/x.md", ".gitignore", "docs/*.md"),
         ("docs/x.md", "a.csv", "docs/*.md"),
+        ("SPEC.md", "a.ts", "const spared = [\"SP*\", \"* hound\"]"),
+        ("docs/x.md", "a.ts", "<input pattern=\"[0-9]*\" />\nglob(\"src/*.ts\")"),
+        ("docs/x.md", "a.ts", "globalThis.kinds = [\"docs\", \"walks\"]\nstartWalkthrough(\"docs\")"),
         ("content/x.md", "LICENSE", "see the content of this file"),
     ]
     for (document, path, text) in all { assert "$path: $text: ${read_by(document, path, text)}" == "$path: $text: false" }

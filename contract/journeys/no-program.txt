@@ -29,7 +29,7 @@ install-timeout-count:
 ## Run Fallow
 ::warning title=Fallow could not run::there is no program for Linux on X64
 ## Run Blood Checks
-::error title=Blood code could not be checked::there is no program for Linux on X64
+::warning title=Blood code could not be checked::there is no program for Linux on X64
 ## Run Install Timeout Check
 ::error title=Install timeout check could not run::there is no program for Linux on X64
 

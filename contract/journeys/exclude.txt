@@ -20,6 +20,7 @@ install-timeout-count: 0
 ## Run Unbounded Calls Check
 semgrep-version is no longer used: nothing here runs Semgrep.
 Running full repository scan (no baseline commit specified).
+The exclusions leave out 1 file(s), and nobody read those.
 ::warning title=Unbounded outside calls::2 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 ::warning file=server/a.ts,line=1,title=exclude-paths hides server code::This file looks server-side (API route, server action, worker or backend folder) but exclude-paths skips it. Narrow exclude-paths to browser-only code.
 ::warning file=web/a.test.ts,line=1,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
@@ -29,6 +30,7 @@ Total findings: 2
 Workflow standards: 0 warning(s) across 0 workflow file(s).
 workflow-standards-count=0
 ## Run Shared Lint
+The exclusions leave out 1 file(s), and nobody read those.
 Shared lint: 0 finding(s) across 2 file(s) checked.
 shared-lint-count=0
 ## Run Fallow
@@ -43,7 +45,7 @@ install-timeout-count=0
 --- summary
 ## Estate Checks: Unbounded Outside Calls
 
-:warning: **Warning only:** 2 call(s) without a time limit in what was read. This does not fail the job.
+:warning: **Warning only:** 2 call(s) without a time limit in what was read. This does not fail the job. The exclusions leave out 1 file(s), and nobody read those.
 
 | Rule | Location | Description & Fix |
 |---|---|---|
@@ -64,9 +66,13 @@ Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `p
 
 Automancer's shared rules. **Warning only; this never blocks.**
 
-:white_check_mark: **Passed:** 0 finding(s) across 2 file(s) checked.
+:white_check_mark: **Passed:** 0 finding(s) across 2 file(s) checked. The exclusions leave out 1 file(s), and nobody read those.
 Counts only; pull requests annotate the lines they add.
 
+
+:heavy_minus_sign: **Fallow: nothing to check.** This repository has no `package.json` at its root.
+
+:heavy_minus_sign: **Blood: nothing to check.** There is no Blood code here.
 
 ## Install timeouts: no workflows
 

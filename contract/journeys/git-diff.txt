@@ -19,7 +19,6 @@ install-timeout-count: 0
 
 --- log
 ## Prepare pull request baseline
-::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
 ## Run Unbounded Calls Check
 Running differential scan against baseline commit: e1d4274b99d1a6c7462228204f94517c28a4f6cb
 ::warning title=Estate check could not run::git diff failed: fatal: made up. A pull request needs checkout with fetch-depth: 0.
@@ -55,6 +54,10 @@ Every warning is shown, old ones too, since they could not be compared with the 
 ## Estate Checks: Shared lint
 
 :warning: **The check could not run:** git could not list the files to check (git diff failed: fatal: made up). A pull request needs checkout with fetch-depth: 0.
+
+:heavy_minus_sign: **Fallow: nothing to check.** This repository has no `package.json` at its root.
+
+:heavy_minus_sign: **Blood: nothing to check.** There is no Blood code here.
 
 ## Install timeouts: no unbounded installs
 

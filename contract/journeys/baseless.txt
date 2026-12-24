@@ -50,6 +50,12 @@ Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `p
 
 Every warning is shown, old ones too, since they could not be compared with the base: the pull request's base is not in this checkout. A pull request needs checkout with fetch-depth: 0.
 
+:heavy_minus_sign: **Shared lint: nothing to check.** There is no JavaScript or TypeScript among the changed files.
+
+:heavy_minus_sign: **Fallow: nothing to check.** This repository has no `package.json` at its root.
+
+:heavy_minus_sign: **Blood: nothing to check.** There is no Blood code here.
+
 ## Install timeouts: no unbounded installs
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.

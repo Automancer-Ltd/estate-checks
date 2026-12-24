@@ -38,7 +38,7 @@ fn oxlint_findings(r: Run, files: Vec<str>) -> Linted needs { Programs, Desk, st
     while from < files.len() {
         let to = std.num.min(from + FILES_AT_ONCE, files.len())
         // Without `--ignore-path`, an `.eslintignore` in the repository would hide files from it.
-        let args: Vec<str> = ["-c", "${r.home}/lint/oxlint.json", "--ignore-path=/dev/null", "--disable-nested-config", "-f", "json", "--"]
+        let args: Vec<str> = ["-c", "${r.home}/lint/oxlint.json", "--ignore-path=/dev/null", "-f", "json", "--"]
         for i in from..to { args.push(files[i].clone()) }
         let report = oxlint_report(std.text.from_utf8_lossy(ask(e, program, r.root, args)?))?
         out.read += report.number_of_files

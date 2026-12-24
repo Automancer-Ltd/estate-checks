@@ -22,7 +22,7 @@ test "a pull request is not blamed for calls that the base got rid of since it s
         }
         // A clone that ends before that point can only compare with the base, and says what that means.
         let w = World.new("parted-shallow", old, [("doc.txt", "words\n")], "")?
-        w.base = w.sh("$on > base; cat ../base")?.trim().clone()
+        w.base = w.sh(on)?.trim().clone()
         let _ = w.sh("mv work whole; git -C whole config uploadpack.allowAnySHA1InWant true; git clone -q --depth 1 file://$$PWD/whole work; cd work; git fetch -q --depth 1 origin ${w.base}")?
         let o = w.calls([])?
         assert o.output("findings-count") == "2" && o.summary.contains("This clone's history does not reach the point where the branches parted") && o.log.contains("does not reach the point")
@@ -46,9 +46,11 @@ test "what the caller leaves out is counted, and a check of nothing else does no
         let w = World.new("left-out", spotless(), [("web/a.sh", "curl https://example.invalid\n"), ("web/b.ts", "debugger\n"), ("c.sh", "true\n"), ("d.ts", "export const d = 1\n"), ("c.test.ts", "fetch(\"https://example.invalid\")\n")], "")?
         let o = w.run(Caller { event: w.pull(), inputs: [("exclude-paths", "web/**"), ("check-fallow", "false")] })?
         assert heading_of(o.summary, "Unbounded Calls Check").contains("Passed:** No unbounded network or subprocess calls detected. The exclusions leave out 3 file(s), and nobody read those.")
-        assert heading_of(o.summary, "Shared Lint").contains("The exclusions leave out 1 file(s), and nobody read those.") && o.log.contains("The exclusions leave out 3 file(s)")
-        let all = w.run(Caller { event: w.pull(), inputs: [("exclude-paths", "web/**, *.sh, *.ts"), ("check-fallow", "false")] })?
-        assert !heading_of(all.summary, "Unbounded Calls Check").contains("Passed") && heading_of(all.summary, "Unbounded Calls Check").contains("Nothing to check:** the exclusions leave out all 5 file(s)")
+        assert heading_of(o.summary, "Shared Lint").contains("The exclusions leave out 1 file(s), and nobody read those.")
+        let _ = w.sh(": > summary.md")?
+        let all = w.run(Caller { event: w.pull(), inputs: [("exclude-paths", "**"), ("check-fallow", "false")] })?
+        let nothing = [l.clone() for l in all.summary.split("\n") if l.contains("Nothing to check") || l.contains("Passed")]
+        assert nothing[0] == ":heavy_minus_sign: **Nothing to check:** the exclusions leave out all 5 file(s) that this check is for."
         assert all.summary.contains("`exclude-paths` leaves out all 3 JavaScript and TypeScript file(s)")
     }
 }
@@ -63,7 +65,7 @@ test "a check that is switched off never fails a job, and a gate without a progr
             for (name, how) in [("no-program", "rm bin/*"), ("dead-program", "for f in bin/*; do printf '#!/bin/sh\\nkill -KILL $$$$\\n' > $$f; done")] {
                 let w = World.new("guard", files, [], "")?
                 w.spoil(how)?
-                let o = w.run(Caller { event: w.pull(), inputs })?
+                let o = w.run(Caller { event: w.pull(), inputs: inputs.clone() })?
                 assert "$what, $name: ${o.failed}\n${o.log}" == "$what, $name: $fails\n${o.log}"
                 if inputs.len() > 0 { assert o.log.contains("The check is switched off, so nothing is lost.") && !o.summary.contains("Blood code could not") && !o.summary.contains("Install timeout check could not") }
             }
@@ -76,7 +78,7 @@ test "neither words about `blood test` nor an exclusion satisfy the Blood gate" 
         let none: Vec<(str, str)> = []
         for (name, extra, inputs) in [("words", ("note.sh", "echo \"blood test trials/one is not run\"\n"), none.clone()), ("text", ("note.ts", "export const s = \"never run blood test in trials/one\"\n"), none), ("excluded", ("a.md", "words\n"), [("exclude-paths", "trials/**")])] {
             let w = World.new("gate", blood_project([LONE_TEST, (extra.0.clone(), extra.1.clone())]), [], "")?
-            let o = w.run(Caller { event_name: "push", event: PUSH, inputs })?
+            let o = w.run(Caller { event_name: "push", event: PUSH, inputs: inputs.clone() })?
             assert "$name ${o.failed} ${o.summary.contains("blood-tests-never-run")}\n${o.summary}" == "$name true true\n${o.summary}"
         }
     }

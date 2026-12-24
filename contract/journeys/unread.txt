@@ -19,7 +19,6 @@ install-timeout-count: 1
 
 --- log
 ## Prepare pull request baseline
-::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
 ## Run Unbounded Calls Check
 Running differential scan against baseline commit: e1d4274b99d1a6c7462228204f94517c28a4f6cb
 ::warning title=Estate check could not run::2 file(s) could not be read, so nothing is known about them: .github/workflows/x.yml (line 2: unterminated flow collection); b.ts (line 1: expected a name)
@@ -82,6 +81,10 @@ Automancer's shared rules. **Warning only; this never blocks.**
 | File | Why |
 |---|---|
 | `b.ts` | line 1: expected a name |
+
+:heavy_minus_sign: **Fallow: nothing to check.** This repository has no `package.json` at its root.
+
+:heavy_minus_sign: **Blood: nothing to check.** There is no Blood code here.
 
 ## Install timeouts: 1 unbounded install step(s)
 

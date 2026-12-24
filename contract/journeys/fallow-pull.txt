@@ -12,7 +12,6 @@ report-dir:
 --- log
 ## Check out the repository
 ## Prepare pull request baseline
-::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
 ## Run Fallow
 ::warning file=src/more.ts,line=1,title=Fallow (warning only)%3A unused_files::unused files: src/more.ts
 Fallow: 1 finding(s) introduced by this pull request.

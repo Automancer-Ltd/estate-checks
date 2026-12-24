@@ -19,7 +19,6 @@ install-timeout-count: 0
 
 --- log
 ## Prepare pull request baseline
-::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
 ## Run Unbounded Calls Check
 Running differential scan against baseline commit: e1d4274b99d1a6c7462228204f94517c28a4f6cb
 ::warning title=Unbounded outside calls::12 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
@@ -99,6 +98,10 @@ GitHub shows the first 10 annotations of a step; the table counts them all.
 | Rule | Findings |
 |---|---|
 | `eslint/no-debugger` | 12 |
+
+:heavy_minus_sign: **Fallow: nothing to check.** This repository has no `package.json` at its root.
+
+:heavy_minus_sign: **Blood: nothing to check.** There is no Blood code here.
 
 ## Install timeouts: no unbounded installs
 

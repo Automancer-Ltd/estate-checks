@@ -19,7 +19,6 @@ install-timeout-count: 0
 
 --- log
 ## Prepare pull request baseline
-::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
 ## Run Unbounded Calls Check
 Running differential scan against baseline commit: e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68
 ::warning title=Unbounded outside calls::2 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.

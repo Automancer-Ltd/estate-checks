@@ -75,6 +75,8 @@ Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `p
 
 :warning: **The check could not run:** oxlint was stopped, perhaps at its limit of 4096 MB, so its findings are not shown
 
+:heavy_minus_sign: **Fallow: nothing to check.** This repository has no `package.json` at its root.
+
 ## Estate Checks: Blood code
 
 What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns.

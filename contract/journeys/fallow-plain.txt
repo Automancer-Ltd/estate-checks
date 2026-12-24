@@ -12,7 +12,6 @@ report-dir:
 --- log
 ## Check out the repository
 ## Prepare pull request baseline
-::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
 ## Run Fallow
 Fallow: this repository has no .fallowrc.json, so pull requests get no fallow annotations.
 fallow-count=0

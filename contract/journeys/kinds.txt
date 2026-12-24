@@ -60,6 +60,10 @@ Counts only; pull requests annotate the lines they add.
 | `TS/7059` | 2 |
 | `anti-slop/no-reflect-get` | 2 |
 
+:heavy_minus_sign: **Fallow: nothing to check.** This repository has no `package.json` at its root.
+
+:heavy_minus_sign: **Blood: nothing to check.** There is no Blood code here.
+
 ## Install timeouts: no workflows
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.

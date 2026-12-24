@@ -5,7 +5,19 @@ namespace tier
 struct Reach { places: Vec<str>, patterns: Vec<str>, lists: bool }
 
 /// Words that list a folder, or search a tree, in the languages programs are written in.
-const LISTS: [str; 24] = ["readdir", "readDir", "ReadDir", "opendir", "listdir", "list_dir", "iterdir", "scandir", "read_dir", "glob", "Glob", "walk", "Walk", "ls-files", "Fs.list", "list_files", "listFiles", "Dir.children", "Dir.entries", "Dir.each", "DirectoryIterator", "EnumerateFiles", "GetFiles", "require.context"]
+const LISTS: [str; 27] = ["readdir", "readDir", "ReadDir", "opendir", "listdir", "list_dir", "iterdir", "scandir", "read_dir", "glob", "Glob", "walk", "Walk", "walkdir", "walker", "Walker", "ls-files", "Fs.list", "list_files", "listFiles", "Dir.children", "Dir.entries", "Dir.each", "DirectoryIterator", "EnumerateFiles", "GetFiles", "require.context"]
+
+/// Whether a word of `LISTS` is there as a word of a name: `globSync` and `rglob` hold `glob`, and `global` does not.
+fn calls_on(code: str, word: str) -> bool {
+    let at: u64 = 0
+    loop {
+        let i = code.find_from(word, at) ?? code.len()
+        let end = i + word.len()
+        if end > code.len() { return false }
+        if end == code.len() || code.byte(end) < 'a' || code.byte(end) > 'z' { return true }
+        at = end
+    }
+}
 
 /// What a list of things to pass over is called.
 fn passes_over(name: str) -> bool { let n = source.lower(name); ["ignore", "exclude", "skip", "omit"].to_vec().any({ w => n.contains(w) }) }
@@ -29,7 +41,7 @@ fn reach(path: str, text: str, code: str) -> Reach fails { source.TooMuch } {
         _ => {
             if is_prose(name) { return out }
             if has_bare_paths(path, text) && (paths.ending(path) == "" || text.starts_with("#!")) { out.shell(text)? } else { out.quoted(code) }
-            for w in LISTS { if code.contains(w) { out.lists = true; break } }
+            out.lists = out.lists || LISTS.to_vec().any({ w => calls_on(code, w) })
         },
     }
     out
@@ -47,7 +59,8 @@ fn Reach.take(mut r: Reach, word: str, joined: bool) {
     if left.is_empty() { return }
     if left.contains("*") || (left.contains("{") && left.contains(",")) {
         // `*` alone says nothing of documents, and `***` hides a word. `**/*` is all there is.
-        if left.contains("**/") || left.contains("/**") || has_letter(left) { r.patterns.push(without_sets(left)) }
+        let pattern = without_sets(left)
+        if left.contains("**/") || left.contains("/**") || has_letter(pattern) { r.patterns.push(pattern) }
     } else { r.places.push(left) }
 }
 
@@ -209,6 +222,8 @@ fn Reach.reads(r: Reach, path: str, document: str) -> bool {
         for a in asked { if a == p && (p.contains("/") || r.lists) { return !is_common(p) || r.lists } ; if r.lists && a.starts_with("$p/") { return true } }
     }
     for p in r.patterns {
+        // `"sp*"` in a program that lists nothing is any word.
+        if !r.lists && !p.contains("/") && !p.contains(".") { continue }
         let g = paths.Glob.of(p) catch { paths.TooMany { .. } => { return true } }
         if !p.contains("/") && g.matches(paths.file_name(document)) { return true }
         if asked.any({ a => g.matches(a) }) { return true }

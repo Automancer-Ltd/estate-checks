@@ -23,6 +23,7 @@ Each is a package under `src/`, and only the last two touch the world.
 |---|---|
 | `script` | Reads JavaScript, TypeScript and JSX into one flat tree, with the names in it |
 | `flow` | A workflow file as jobs, steps and triggers, with the line of each |
+| `shell` | Reads shell lines as commands: which program, which options are whose, what `timeout` or `sudo` stands before, and what is only text. The install gate, the calls check, `tier` and the Blood gate all ask it |
 | `source` | Lines, characters, and the allowance of steps and depth that every reader works within |
 | `paths` | The three kinds of patterns that callers write |
 | `calls` | Calls that can hang, in scripts, Python, shell and workflows |
@@ -34,9 +35,11 @@ Each is a package under `src/`, and only the last two touch the world.
 | `journeys` | Tests only: a small stand-in for GitHub's runner that reads the real manifests and runs all four actions |
 
 - **Every other program starts in one place**, the service `Programs`. A test can make any of them fail, stop half way, or never end.
+- **There is one door to git**, `start_git`. It switches off hooks, watchers, filters, outside diff programs and text converters, whoever set them, and
+  gives the token only for the server that the checkout came from. A test fails when any other code starts git.
 - **Wrong states are hard to write.** Each step fills in one `Cover`: files read, absent and unreadable, and what else is unknown. One function
   makes a `Verdict` of that and the findings, and the log, the summary, their level and the exit code all come from it. Only a whole cover gives
-  "passed".
+  "passed", and what the caller excluded is counted in it.
 - **A run writes in its own folder**, the service `Desk`, under a name that no other run has, and takes it away at the end. The one file that must
   outlive a step, the first look of `tier`, has a folder of its own, and its name goes to the second step as an output.
 - **Each project is indexed once.** `Project` holds the packages, folders and workspaces of all Blood code, and the workers share it. A source
@@ -89,7 +92,8 @@ lines and cannot see arguments.
 `pkg/yaml` reads workflows. It agreed with PyYAML on 482 of 482 readable files and refused the same five. One very large
 file was left out. It cannot say what line a value is on, so 80 lines of ours work that out: right for all 340,723 values.
 
-**Pull requests** compare as before: a finding is new unless the base has one with the same rule on the same text. Both sides are read by the
+**Pull requests** compare with the commit where the branch left its base. A clone whose history does not reach that far compares with the base
+itself, and says so. A finding is new unless the base has one with the same rule on the same text. Both sides are read by the
 same code, and equal ones are counted, so a third copy of an old call is one new finding. **Workflow findings** are matched by rule and by the
 names of the job and step; then by the place of the step in its job; then by the text of the whole job, for a job with another name. A renamed file is compared with its old self. 346 pull requests rebuilt from history went through both: 171 findings in both,
 one only in Semgrep (a limit on a continued line), and one only here (`promisify(execFile)`).
@@ -153,7 +157,9 @@ versions of Ubuntu, gave the same X64 program, and two gave the same Arm one.
 - `tier` is the only command that reads the API token. It reads the API and the event file, and runs `git ls-files`.
 - oxlint and fallow start with a clean environment: a path, a home, a temporary folder and nothing else. Today they inherit the
   job's.
-- Git runs with no external diff, no text conversion and no prompts, so a repository's settings cannot start a program.
+- Git runs with no hook, watcher, filter, external diff, text conversion or prompt, so neither a repository's settings nor those of an earlier step
+  can start a program. Even `git-lfs` is not started: large files count as they are stored.
+- The token goes only to the server that the caller named, and only when the checkout came from there.
 - **Every call to the network goes through the runner's `curl`**, and a token is given to it on standard input. Blood's own
   encryption has had no outside review, so no token goes through it. Downloads would be safe there, since the checksum decides, but one way out is
   clearer than two. `curl` also reads the usual proxy variables, as npm and pip did.
@@ -186,12 +192,12 @@ change, and the tests cut, double and swap parts of real code thousands of times
 |---|---|---|---|---|---|
 | Findings | warn. Two rules for Blood code **fail** | **fail** | **fail** | | |
 | Could not run, or lost a file | warn, by name | **fail** | **fail** | `standard` | |
-| The program itself died | warn, from the manifest | **fail** | **fail** | `standard` | **fail** |
+| The program itself died | warn, from the manifest. Blood code **fails** where there is any | **fail** where there are workflows | **fail** | `standard` | **fail** |
 | The disk never came | | | | | **fail** |
 
 `run.sh`, one short file that every manifest calls, covers the third row. The program answers 0 for "carry on" and 10 for "fail this job".
 Anything else means that it is missing or died, and is loud. Installing an engine can no longer fail a job. A step that
-fails does not stop the checks after it. A check that did not run at all has a line of its own in the summary, so that its 0 is not taken for a pass.
+fails does not stop the checks after it. A check that is switched off can fail nothing, also when the program is missing. A check that did not run at all has a line of its own in the summary, so that its 0 is not taken for a pass.
 
 ### `disk-ready` on a disk that is being swapped
 
@@ -226,7 +232,8 @@ Properties, over made-up repositories, changes and API answers:
 2. Any one failure, at any call, gives `standard`. So does a file that is there and cannot be read, and a program, setting, list or test that
    the search needed and the checkout does not hold. Data that is left out is passed over. So is a list over 2 MB, as before.
 3. `core` lists every test that names a changed file, or that names a program which reads a changed document. Every changed file must have one.
-4. `none` for documents means no other tracked file uses their paths.
+4. `none` for documents means no other tracked file uses their paths. A program that lists a folder or uses a pattern reads every document that
+   could match, and a list of what to leave out, such as `"ignorePatterns": ["docs/**"]`, reads none.
 5. A pass is reused only for the same tree, repository, workflow file and conclusion, all read fresh from GitHub. The run's notice says which
    tier it was. Any step can print a notice, so where two with that title differ, neither counts.
 6. The commit that is searched is the commit under test. A checkout that failed can leave another one behind.

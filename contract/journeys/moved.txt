@@ -19,7 +19,6 @@ install-timeout-count: 0
 
 --- log
 ## Prepare pull request baseline
-::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
 ## Run Unbounded Calls Check
 Running differential scan against baseline commit: 8c58bb18bc7e08f1a5a9b07adb1440338de9cf99
 ::warning title=Unbounded outside calls::3 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
@@ -65,6 +64,10 @@ Automancer's shared rules. **Warning only; this never blocks.**
 :white_check_mark: **Passed:** 0 finding(s) on lines this pull request adds, in 2 changed file(s) checked.
 The changed files hold 1 older finding(s); none is on an added line.
 
+
+:heavy_minus_sign: **Fallow: nothing to check.** This repository has no `package.json` at its root.
+
+:heavy_minus_sign: **Blood: nothing to check.** There is no Blood code here.
 
 ## Install timeouts: no workflows
 

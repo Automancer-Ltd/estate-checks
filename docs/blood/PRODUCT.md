@@ -10,15 +10,15 @@ Each line has a number, so the rebuild can be checked against it.
 
 | # | Promise |
 |---|---|
-| P1 | A finding warns. Only the four cases under [What can fail a job](#what-can-fail-a-job) turn a job red |
+| P1 | A finding warns. Only the four cases under [What can fail a job](#what-can-fail-a-job) turn a job red, and a check that is switched off never does |
 | P2 | A check that could not run says so loudly, in the log and the summary. It never looks like a clean result |
 | P3 | `tier` never fails a job, and anything it is unsure of runs the full suite |
 | P4 | On a pull request, only what the pull request adds is reported. Elsewhere, everything is |
 | P5 | The token used to fetch history never reaches the code that reads the repository, a command line or `.git/config` |
 | P6 | Nothing is installed or run unless its exact content is pinned here, and nothing about the repository is sent out |
-| P7 | The scanned repository's own code, scripts and lint settings are never run. fallow alone reads the repository's `.fallowrc.json` |
+| P7 | The scanned repository's own code, scripts and lint settings are never run, and neither is a program that somebody set for git. fallow alone reads the repository's `.fallowrc.json` |
 | P8 | A run leaves the checkout and git's settings as they were. Only `.git` gains the commits that a comparison needs |
-| P9 | A check says "passed" only when it read every file it is for. Its words, their level and the job's result always agree |
+| P9 | A check says "passed" only when it read every file it is for. Files that the caller excludes are counted beside it. Its words, their level and the job's result always agree |
 | P10 | Runs at the same moment, on one machine or in one checkout, each answer as if alone |
 
 ## What callers depend on
@@ -99,9 +99,9 @@ Each step shows at most ten warnings, which is GitHub's limit, so every check ke
 | # | Case |
 |---|---|
 | F1 | `fail-on-findings: 'true'`, when hanging calls are found or that check could not run |
-| F2 | The install check, when it finds an unbounded install, cannot read a workflow, or its allowlist is damaged |
+| F2 | The install check, when it finds an unbounded install, cannot read a workflow, its allowlist is damaged, or it cannot run in a repository with workflows |
 | F3 | `disk-ready`, when the real disk does not arrive in time |
-| F4 | New: Blood tests that nothing runs, a Blood package that is used and not listed, or a Blood manifest nobody can read |
+| F4 | New: Blood tests that nothing runs, a Blood package that is used and not listed, a Blood manifest nobody can read, or a Blood check that cannot run in a repository with Blood code |
 
 Before, installing Semgrep could fail the job too, which broke P1.
 

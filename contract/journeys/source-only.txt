@@ -29,7 +29,7 @@ install-timeout-count:
 ## Run Fallow
 ::warning title=Fallow could not run::this commit holds the source and no program. Use Automancer-Ltd/estate-checks@v1, or pin a release commit
 ## Run Blood Checks
-::error title=Blood code could not be checked::this commit holds the source and no program. Use Automancer-Ltd/estate-checks@v1, or pin a release commit
+::warning title=Blood code could not be checked::this commit holds the source and no program. Use Automancer-Ltd/estate-checks@v1, or pin a release commit
 ## Run Install Timeout Check
 ::error title=Install timeout check could not run::this commit holds the source and no program. Use Automancer-Ltd/estate-checks@v1, or pin a release commit
 

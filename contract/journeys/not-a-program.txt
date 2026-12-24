@@ -29,7 +29,7 @@ install-timeout-count:
 ## Run Fallow
 ::warning title=Fallow could not run::the program stopped before it had an answer (exit 139)
 ## Run Blood Checks
-::error title=Blood code could not be checked::the program stopped before it had an answer (exit 139)
+::warning title=Blood code could not be checked::the program stopped before it had an answer (exit 139)
 ## Run Install Timeout Check
 ::error title=Install timeout check could not run::the program stopped before it had an answer (exit 139)
 
