@@ -39,7 +39,8 @@ program() {
   [ -x "$program" ] || return
   proof disk bash disk-ready/test-wait.sh "$program" &
   proof engines engines
-  proof tests blood test
+  # One journey runs the action some forty times, so on a busy machine it can pass the usual 30 s. Only one that hangs reaches this.
+  proof tests blood test --timeout=180
   wait
 }
 
