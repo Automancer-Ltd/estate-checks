@@ -1,0 +1,84 @@
+The job goes on.
+
+--- steps
+Run Unbounded Calls Check
+Run Workflow Standards Check
+Run Shared Lint
+Run Fallow
+Run Install Timeout Check
+
+--- outputs
+findings-count: 4
+workflow-warnings-count: 4
+lint-findings-count: 0
+fallow-findings-count: 0
+install-timeout-count: 0
+
+--- log
+## Run Unbounded Calls Check
+Running full repository scan (no baseline commit specified).
+::warning file=.github/workflows/a.yaml,line=6,title=Unbounded outside call (workflow-curl-no-timeout)::Unbounded curl command in workflow: GitHub Actions `run:` step invokes `curl` without `--max-time` or `-m`. A hung request can exhaust runner minutes up to job timeout limits. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
+::warning file=deep/er/two.bash,line=1,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
+::warning file=one.sh,line=1,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
+::warning file=é ü.sh,line=1,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
+1 file(s) over 1 MB were not read.
+Total findings: 4
+::warning title=Estate check could not run::1 file(s) could not be read, so nothing is known about them: deep.ts (it needs too much nesting)
+::warning title=Unbounded outside calls::4 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
+Estate check completed successfully.
+## Run Workflow Standards Check
+::warning file=.github/workflows/a.yaml,line=3,title=Job declares no timeout-minutes::job 'check' declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes.
+::warning file=.github/workflows/a.yaml,line=4,title=runs-on names a hosted runner label::job 'check' runs on the literal label 'ubuntu-latest'. An organisation job takes `runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}` so the monthly runner switch reaches it.
+::warning file=.github/workflows/a.yaml,line=1,title=Workflow declares no concurrency group::This workflow declares no concurrency group, so every push runs the whole matrix to completion. Add the standard block (group keyed on workflow, event and pull-request number or ref; cancel-in-progress true only on pull requests). A deploy scheduler or worker keeps its own group with cancel-in-progress: false.
+::warning file=.github/workflows/a.yaml,line=1,title=push is not filtered to a branch::`push:` carries no branch filter, so every branch push bills the whole matrix a second time alongside the pull request. Filter it to the default branch.
+Workflow standards: 4 warning(s) across 2 workflow file(s).
+workflow-standards-count=4
+::warning title=Workflow standards::4 ci-standards rule warning(s) in this repository's workflows — see the annotations and job summary. Warning only; this does not block the PR.
+Workflow standards check completed successfully.
+## Run Shared Lint
+Shared lint skipped (check-lint: false).
+## Run Fallow
+Fallow: no package.json at the repository root; skipped.
+fallow-count=0
+## Run Install Timeout Check
+Install timeouts: 0 unbounded install step(s) across 2 workflow file(s).
+install-timeout-count=0
+
+--- summary
+## Estate Checks: Unbounded Outside Calls
+
+:warning: **Report:** Found **4** unbounded call(s) on default branch (non-blocking).
+
+| Rule | Location | Description & Fix |
+|---|---|---|
+| `workflow-curl-no-timeout` | `.github/workflows/a.yaml:6` | Unbounded curl command in workflow: GitHub Actions `run:` step invokes `curl` without `--max-time` or `-m`. A hung request can exhaust runner minutes up to job timeout limits. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
+| `shell-curl-no-timeout` | `deep/er/two.bash:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
+| `shell-curl-no-timeout` | `one.sh:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
+| `shell-curl-no-timeout` | `é ü.sh:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
+
+> [!TIP]
+> If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:
+> `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.
+
+:warning: **1 file(s) could not be read**, so nothing is known about them:
+
+| File | Why |
+|---|---|
+| `deep.ts` | it needs too much nesting |
+
+1 file(s) over 1 MB were not read.
+## Workflow standards: 4 warning(s)
+
+Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
+
+| Where | Rule | What to fix |
+|---|---|---|
+| `.github/workflows/a.yaml:3` | Job declares no timeout-minutes | job 'check' declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes. |
+| `.github/workflows/a.yaml:4` | runs-on names a hosted runner label | job 'check' runs on the literal label 'ubuntu-latest'. An organisation job takes `runs-on: ${{ fromJSON(vars.CI_RUNNER \|\| '"ubuntu-latest"') }}` so the monthly runner switch reaches it. |
+| `.github/workflows/a.yaml:1` | Workflow declares no concurrency group | This workflow declares no concurrency group, so every push runs the whole matrix to completion. Add the standard block (group keyed on workflow, event and pull-request number or ref; cancel-in-progress true only on pull requests). A deploy scheduler or worker keeps its own group with cancel-in-progress: false. |
+| `.github/workflows/a.yaml:1` | push is not filtered to a branch | `push:` carries no branch filter, so every branch push bills the whole matrix a second time alongside the pull request. Filter it to the default branch. |
+## Install timeouts: no unbounded installs
+
+Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
+
+Every package install in this repository's workflows is bounded.

@@ -103,7 +103,7 @@ fn ask(e: Engine, program: str, folder: str, args: Vec<str>) -> Vec<u8> needs { 
     let r = Programs.run(Call { program: program.clone(), args: args.clone(), folder: folder.clone(), sees: .Nothing, with: ["FALLOW_TELEMETRY=off", "NO_COLOR=1", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0"], seconds: ENGINE_SECONDS, megabytes: .Some(ENGINE_MEGABYTES) }) catch { NoStart { why } => fail EngineFailed { why } }
     match r.end {
         .Code { code } if code < 2 => r.out.clone(),
-        .Code { code } => { let said = if r.err.is_empty() { complaint(r.text()) } else { r.err.clone() }; fail EngineFailed { why: "${e.name} exited $code: ${said[0..said.floor_char_boundary(std.num.min(said.len(), 300))]}" } },
+        .Code { code } => { let said = if r.err.is_empty() { complaint(r.text()) } else { r.err.clone() }; fail EngineFailed { why: "${e.name} exited $code: ${said[0..said.floor_char_boundary(std.num.min(said.len(), 2_000))]}" } },
         .TimeOut => fail EngineFailed { why: "${e.name} took over $ENGINE_SECONDS seconds, so its findings are not shown" },
         .Killed => fail EngineFailed { why: "${e.name} was stopped, perhaps at its limit of $ENGINE_MEGABYTES MB, so its findings are not shown" },
     }

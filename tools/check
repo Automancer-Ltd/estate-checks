@@ -7,6 +7,8 @@ cd "$(dirname "$0")/.." || exit 1
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export JOURNEYS_RELEASE="${1:-$work/release}"
+# oxlint and fallow, kept with Blood's own store, so they are fetched once and not by every journey.
+export JOURNEYS_TOOLS="${JOURNEYS_TOOLS:-$PWD/.blood/engines}"
 
 proof() { # <name> <command...>: its output is shown only if it fails, or if it says what was skipped
   local from=$SECONDS name="$1"
@@ -22,11 +24,19 @@ proof() { # <name> <command...>: its output is shown only if it fails, or if it 
 # Lint stops on a warning. Its advice, most of it about packages, is for `blood lint` by hand.
 types() { blood check && blood lint --format=compact; }
 shells() { shellcheck run.sh disk-ready/*.sh tools/*; }
+engines() ( # fetches both by using them on a repository of two files
+  git init -q "$work/two" && cd "$work/two" && echo '{}' > package.json && echo 'export {};' > a.ts && git add . || exit 1
+  for step in lint fallow; do env -u GITHUB_EVENT_NAME -u EVENT_NAME GITHUB_WORKSPACE="$PWD" RUNNER_TEMP="$work" RUNNER_TOOL_CACHE="$JOURNEYS_TOOLS" "$program" $step; done > "$work/said"
+  cat "$work/said"
+  ! grep -q 'could not run' "$work/said"
+)
 # Neither the journeys nor the disk's wait can start before there is a program.
 program() {
   proof build tools/build "$JOURNEYS_RELEASE" trial
-  [ -x "$(echo "$JOURNEYS_RELEASE"/bin/Linux-*)" ] || return
-  proof disk bash disk-ready/test-wait.sh "$(echo "$JOURNEYS_RELEASE"/bin/Linux-*)" &
+  program="$(cd "$JOURNEYS_RELEASE" && echo "$PWD"/bin/Linux-*)"
+  [ -x "$program" ] || return
+  proof disk bash disk-ready/test-wait.sh "$program" &
+  proof engines engines
   proof tests blood test
   wait
 }

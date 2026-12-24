@@ -13,13 +13,13 @@ pub struct Allowance { priv steps: u64, priv depth: u64 = 0 }
 pub fn Allowance.for_bytes(size: u64, each: u64) -> Allowance { Allowance { steps: 100_000 + size.saturating_mul(each) } }
 
 pub fn Allowance.step(mut a: Allowance, at: u64) fails { TooMuch } {
-    if a.steps == 0 { fail TooMuch { at, what: "steps" } }
+    if a.steps == 0 { fail TooMuch { at, what: "too many steps" } }
     a.steps -= 1
 }
 /// Goes one level in. Every way out calls `shallower`, or sets the depth back.
 pub fn Allowance.deeper(mut a: Allowance, at: u64) fails { TooMuch } {
     a.depth += 1
-    if a.depth > MAX_DEPTH { fail TooMuch { at, what: "nesting" } }
+    if a.depth > MAX_DEPTH { fail TooMuch { at, what: "too much nesting" } }
 }
 pub fn Allowance.shallower(mut a: Allowance) { a.depth -= 1 }
 pub fn Allowance.depth_now(a: Allowance) -> u64 { a.depth }

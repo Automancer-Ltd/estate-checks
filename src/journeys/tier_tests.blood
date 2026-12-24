@@ -67,7 +67,10 @@ test "whatever GitHub, git or the checkout do, doubt is the full suite" {
         let more = changing(["src/cost.ts"])
         // It says there is another page, and has none.
         more[0].more = true
+        let renamed = changing(["src/cost.ts"])
+        renamed[0].body = renamed[0].body.replace("modified", "renamed")
         let cases: Vec<(str, Vec<Answer>, Caller)> = [
+            ("old-name-missing", renamed, Caller { checkout: CHECKOUT }),
             ("no-answer", none, Caller {}),
             ("cut-short", cut_short, Caller {}),
             ("refused", refused, Caller {}),
@@ -84,6 +87,9 @@ test "whatever GitHub, git or the checkout do, doubt is the full suite" {
             ("first-look-lost", small.clone(), Caller { checkout: "$CHECKOUT; rm \"$$RUNNER_TEMP\"/*tier.json" }),
             ("first-look-damaged", small.clone(), Caller { checkout: "$CHECKOUT; for f in \"$$RUNNER_TEMP\"/*tier.json; do head -c 40 $$f > x; mv x $$f; done" }),
         ]
+        cases.push(("shut-folder", changing(["docs/guide.md"]), Caller { checkout: "$CHECKOUT; chmod 000 src" }))
+        cases.push(("shut-file", changing(["docs/guide.md"]), Caller { checkout: "$CHECKOUT; chmod 000 src/cost.ts" }))
+        cases.push(("bad-number", small.clone(), Caller { checkout: CHECKOUT, inputs: [("small-max-files", "three")] }))
         let seen = ""
         for (name, answers, c) in move cases {
             let w = World.new("tier-$name", tested(), [], "")?
@@ -94,6 +100,17 @@ test "whatever GitHub, git or the checkout do, doubt is the full suite" {
             seen = "$seen$name: ${o.output("reason")}\n"
         }
         assert is_kept("tier-doubts", Outcome { failed: false, ran: [], outputs: [], log: seen, summary: "" })?
+    }
+}
+
+test "a link counts as the file it leads to, and one to a folder is no file" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let files = tested()
+        files.push(("setup/shared", "export default { setupFiles: [\"./src/cost.ts\"] }\n"))
+        for (link, want) in [("ln -s setup/shared jest.config.js", "standard"), ("ln -s src jest.config.js", "core")] {
+            let w = World.new("tier-link", files, [], link)?
+            assert "$link: ${w.tier(changing(["src/cost.ts"]), Caller { event: w.pull(), checkout: CHECKOUT })?.output("tier")}" == "$link: $want"
+        }
     }
 }
 

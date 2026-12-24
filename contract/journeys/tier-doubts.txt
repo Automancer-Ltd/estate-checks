@@ -6,6 +6,7 @@ The job goes on.
 --- outputs
 
 --- log
+old-name-missing: src/cost.ts is a renamed code file, only the full suite finds what still uses it
 no-answer: could not classify GitHub answered 404, running the full suite
 cut-short: could not classify an answer that is not what was asked for, running the full suite
 refused: could not classify GitHub answered 403, running the full suite
@@ -20,5 +21,8 @@ empty-checkout: could not classify git rev-parse failed: fatal: not a git reposi
 git-dies: could not classify git ls-files failed, running the full suite
 first-look-lost: could not classify the first look was not saved, running the full suite
 first-look-damaged: could not classify the first look cannot be read, running the full suite
+shut-folder: could not classify src/cost.ts could not be looked at, running the full suite
+shut-file: could not classify src/cost.ts could not be read, running the full suite
+bad-number: could not classify small-max-files is not a number, running the full suite
 
 --- summary

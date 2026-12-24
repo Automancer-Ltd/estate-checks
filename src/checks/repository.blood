@@ -9,7 +9,7 @@ const GIT_SECONDS: u64 = 60
 
 /// Asks git something. No prompt, no diff program and no text converter, so nothing the repository says can start a program.
 fn git(folder: str, args: Vec<str>, input: str) -> Vec<u8> needs { Programs } fails { GitFailed } {
-    let all: Vec<str> = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false"]
+    let all: Vec<str> = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
     for a in args { all.push(a.clone()) }
     let r = Programs.run(Call { program: "git", args: all, folder: folder.clone(), input: input.clone(), with: ["GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0"], seconds: GIT_SECONDS }) catch { NoStart { why } => fail GitFailed { why } }
     if !r.is_ok() { fail GitFailed { why: if r.end == .TimeOut { "git ${args[0]} took over $GIT_SECONDS seconds" } else { "git ${args[0]} failed${if r.err.is_empty() { "" } else { ": ${r.err.split("\n")[0]}" }}" } } }

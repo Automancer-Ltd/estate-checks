@@ -12,6 +12,13 @@ fn workflow_jobs(r: Run, asks: Asks) -> Vec<Job> needs { std.sys.Fs } fails { st
     [Job { asks, path: "$WORKFLOWS/$n" } for n in names]
 }
 
+/// Says which workflows git has and a sparse checkout left out: they are not known to be right.
+fn tell_absent(r: Run, title: str) needs { Programs, std.sys.Fs, std.sys.Stdio } {
+    let n: u64 = 0
+    for t in tracked(r.root) ?? [] { if t.path.starts_with("$WORKFLOWS/") && size_of("${r.root}/${t.path}").is_none() { n += 1 } }
+    if n > 0 { warn(title, "$n file(s) in $WORKFLOWS are not in this checkout, so nothing is known about them.") }
+}
+
 const WORKFLOWS_TITLE: str = "Workflow could not be checked"
 
 fn workflows_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
@@ -29,6 +36,7 @@ fn workflows_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.s
     p.unread(read.unread)
     p.publish()
     tell_unread(WORKFLOWS_TITLE, read.unread)
+    tell_absent(r, WORKFLOWS_TITLE)
     output("warnings_count", "$found")
     say("Workflow standards: $found warning(s) across ${jobs.len()} workflow file(s).")
     say("workflow-standards-count=$found")
@@ -57,6 +65,7 @@ fn installs_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sy
     if found > 0 { p.table(["Where", "Rule", "What to fix"], [[code_cell("${f.path}:${f.line}"), cell(workflows.title(f.rule)), cell(f.message)] for f in read.found]) } else if read.unread.is_empty() && blocked.is_empty() { p.line("Every package install in this repository's workflows is bounded.") }
     p.unread(read.unread)
     p.publish()
+    tell_absent(r, INSTALLS_TITLE)
     output("count", "$found")
     say("Install timeouts: $found unbounded install step(s) across ${jobs.len()} workflow file(s).")
     say("install-timeout-count=$found")

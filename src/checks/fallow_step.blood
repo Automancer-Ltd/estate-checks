@@ -69,7 +69,10 @@ fn fallow_report(r: Run, own: str, has_own: bool) -> std.json.Value needs { Prog
     if written.is_none() { fail EngineFailed { why: "the shared settings could not be written to $folder" } }
     let args: Vec<str> = if r.is_pull() { ["audit", "--base", r.base.clone()] } else { [] }
     for a in ["--root", r.root.clone(), "--config", settings.clone(), "--format", "json", "--quiet"] { args.push(a.clone()) }
-    let said = ask(e, program, r.root, args)?
+    report_in(ask(e, program, r.root, args)?)?
+}
+/// A report, unless fallow says in it that it failed: it may do that and still exit like a success.
+fn report_in(said: [u8]) -> std.json.Value fails { EngineFailed } {
     let report = std.json.Value.parse_bytes(said) catch { _ => fail EngineFailed { why: "fallow gave an answer nobody can read" } }
     if !report.is_object() || truth(report, "error") { fail EngineFailed { why: "fallow reported an error: ${words(report, "message")}" } }
     report

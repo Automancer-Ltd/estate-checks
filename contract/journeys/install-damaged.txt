@@ -30,7 +30,7 @@ shared-lint-count=0
 Fallow: no package.json at the repository root; skipped.
 fallow-count=0
 ## Run Install Timeout Check
-::error title=Install timeout check could not run::allowlist row 15 is not `repo<TAB>workflow<TAB>job<TAB>reason`
+::error title=Install timeout check could not run::allowlist row 9 is not `repo<TAB>workflow<TAB>job<TAB>reason`
 Install timeouts: 0 unbounded install step(s) across 1 workflow file(s).
 install-timeout-count=0
 ::error title=Install timeouts::the install-timeout check failed this run — see the annotations and job summary.

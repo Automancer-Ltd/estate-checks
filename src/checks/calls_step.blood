@@ -1,8 +1,8 @@
 // Calls with no time limit: the step that warns about them.
 namespace checks
 
-/// The files that count for a finding, and those left out for their size.
-struct Selection { jobs: Vec<Job>, large: u64 }
+/// The files to read, how many are left out for their size, and how many this checkout does not hold.
+struct Selection { jobs: Vec<Job>, large: u64 = 0, absent: u64 = 0 }
 
 /// Joins jobs with what the base had, by writing each old text to a file for the workers.
 fn with_old_texts(r: Run, move jobs: Vec<Job>) -> Vec<Job> needs { Programs, std.sys.Env, std.sys.Fs } fails { GitFailed } {
@@ -46,13 +46,13 @@ fn calls_step(move r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.
     say(if base.is_empty() { "Running full repository scan (no baseline commit specified)." } else { "Running differential scan against baseline commit: ${escaped(base)}" })
     let run = Run { base, ..r.clone() }
     let excludes = paths.listed(variable("INPUT_EXCLUDE_PATHS"))
-    let picked = try { let s = pick_calls(run, excludes)?; Selection { jobs: with_old_texts(run, s.jobs)?, large: s.large } } catch { GitFailed { why } => { could_not_run(CALLS_TITLE, CALLS_HEADING, "$why. A pull request needs checkout with fetch-depth: 0."); return stop } }
+    let picked = try { let s = pick_calls(run, excludes)?; Selection { jobs: with_old_texts(run, s.jobs)?, large: s.large, absent: s.absent } } catch { GitFailed { why } => { could_not_run(CALLS_TITLE, CALLS_HEADING, "$why. A pull request needs checkout with fetch-depth: 0."); return stop } }
     let read = read_all(run.place(), picked.jobs, std.tasks.Tasks.width())
     warn_of_hidden_servers(run, excludes)
     for f in read.found { annotate(.Warning, f.path, f.line, "Unbounded outside call (${f.rule})", f.message) }
     let count = read.found.len()
     output("findings_count", "$count")
-    publish_calls(run, read, picked.large)
+    publish_calls(run, read, picked)
     say("Total findings: $count")
     tell_unread(CALLS_TITLE, read.unread)
     if strict && (count > 0 || read.unread.len() > 0) {
@@ -72,13 +72,13 @@ fn pick_calls(r: Run, excludes: Vec<str>) -> Selection needs { Programs, std.sys
     let changed = if r.base.is_empty() { [] } else { touched(r.root, r.base)? }
     let before: Map<str, str> = Map.new()
     for t in changed { before.insert(t.path.clone(), t.before.clone() ?? "") }
-    let out = Selection { jobs: [], large: 0 }
+    let out = Selection { jobs: [] }
     for t in tracked(r.root)? {
         if !r.base.is_empty() && !before.contains(t.path) { continue }
         let known = calls.language(t.path, false, "").is_some()
         // A file with no ending may still be a program: its first line says.
         if (!known && !(t.runs && paths.ending(t.path).is_empty())) || paths.ignored(t.path, hidden) { continue }
-        let .Some(size) = size_of("${r.root}/${t.path}") else { continue }
+        let .Some(size) = size_of("${r.root}/${t.path}") else { if known { out.absent += 1 }; continue }
         if size > MAX_BYTES { if known { out.large += 1 }; continue }
         out.jobs.push(Job { asks: .Calls, path: t.path.clone(), runs: t.runs, before_path: before.get_cloned(t.path) ?? "" })
     }
@@ -110,7 +110,7 @@ fn warn_of_hidden_servers(r: Run, excludes: Vec<str>) needs { Programs, std.sys.
     }
 }
 
-fn publish_calls(r: Run, read: Readings, large: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+fn publish_calls(r: Run, read: Readings, picked: Selection) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let p = Page.titled(CALLS_HEADING)
     let count = read.found.len()
     if count == 0 && read.unread.is_empty() { p.line(":white_check_mark: **Passed:** No unbounded network or subprocess calls detected.") } else if r.is_pull() && count > 0 { p.line(":warning: **Warning:** this pull request adds **$count** call(s) without a time limit (relative to baseline ${code_cell(r.base[0..std.num.min(r.base.len(), 8)])}). Not blocking; please address.") } else if count > 0 { p.line(":warning: **Report:** Found **$count** unbounded call(s) on default branch (non-blocking).") }
@@ -123,7 +123,9 @@ fn publish_calls(r: Run, read: Readings, large: u64) needs { std.sys.Env, std.sy
         p.line("> `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.")
     }
     p.unread(read.unread)
-    if large > 0 { p.line(""); p.line("$large file(s) over 1 MB were not read."); say("$large file(s) over 1 MB were not read.") }
+    for (n, why) in [(picked.large, "over 1 MB"), (picked.absent, "that this checkout does not hold")] {
+        if n > 0 { let left_out = "$n file(s) $why were not read."; p.line(""); p.line(left_out); say(left_out) }
+    }
     p.publish()
 }
 

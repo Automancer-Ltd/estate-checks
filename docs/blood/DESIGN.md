@@ -2,40 +2,38 @@
 
 One small program that is already there when the job starts. No Semgrep, Python, Node, npm or uv.
 
-Status: designed, and the risky parts tried on 84 real repositories. Nothing here is in the product yet.
+Status: built, and compared with the version before on 84 real repositories. [Not yet known](#not-yet-known) says what is left.
 [PRODUCT.md](PRODUCT.md) says what must stay the same; numbers such as P1 and C9 point there.
 
 ## What it can do that the old one could not
 
-1. **Start at once.** Nothing is installed. The median root action takes 11.0 s today, 6.3 s of it installing Semgrep.
-   Target: 3 s, with fallow.
+1. **Start at once.** Nothing is installed. The median root action took 11.0 s before, 6.3 s of it installing Semgrep.
 2. **Read every file.** Semgrep gave up on 33 of the 36,324 files it opened and read 512 only in part. It mentions that in its own
    output, which our summary never repeated. The new readers found 16 more real calls in those files.
-3. **Check Blood code**, which nothing does today.
+3. **Check Blood code**, which nothing did before.
 4. **Survive a hostile file.** One crafted file costs only itself, and is named.
 5. **Run on Arm**, and be rebuilt byte for byte by anyone who doubts it.
 6. **Run before you push.** The same program gives the same answer on a laptop, in under a second for most repositories.
 
 ## Parts
 
-| Part | Job | Touches the world |
-|---|---|---|
-| `checks.script` | Reads JavaScript, TypeScript and JSX into one flat tree | No |
-| `checks.python`, `checks.shell`, `checks.blood` | Read just enough of each language to find calls and commands | No |
-| `checks.flow` | A workflow file as jobs, steps and triggers, with the line of each | No |
-| `checks.rules` | Every rule: a function from what was read to findings | No |
-| `checks.tier` | How much testing a change needs, as one decision with its proof | No |
-| `checks.report` | Findings to annotations, summary, outputs and log lines. The only code that writes them | No |
-| `checks.Repo` | Service: tracked files, added lines, a file at the base | Git |
-| `checks.GitHub` | Service: the few API reads `tier` makes | Network, through `curl` |
-| `checks.Engine` | Service: fetch, check and run oxlint and fallow | Network, through `curl`; processes |
-| `checks.Reader` | Service: read files in a worker process | Processes |
-| `checks.main` | One command for each step, and the real layers | Everything |
+Each is a package under `src/`, and only the last two touch the world.
 
-- **Rules are data where they can be.** The twelve hanging-call rules are one table: which call, which argument holds the
-  options, which names count as a limit. A new client library is a new row.
-- **Wrong states cannot be written.** A check ends as `Clean`, `Found` with at least one finding, or `CouldNotRun` with a
-  reason. "No findings because nothing ran" has no way to be said, which is P2.
+| Package | Job |
+|---|---|
+| `script` | Reads JavaScript, TypeScript and JSX into one flat tree, with the names in it |
+| `flow` | A workflow file as jobs, steps and triggers, with the line of each |
+| `source` | Lines, characters, and the allowance of steps and depth that every reader works within |
+| `paths` | The three kinds of patterns that callers write |
+| `calls` | Calls that can hang, in scripts, Python, shell, workflows and Blood |
+| `lint` | Our 44 lint rules |
+| `workflows` | The rules for workflow files, and the install gate |
+| `tier` | How much testing a change needs, as one decision with its proof |
+| `checks` | The commands, and everything outside: git, `curl`, the engines, the worker processes, and the one file that writes logs, summaries and outputs |
+| `journeys` | Tests only: a small stand-in for GitHub's runner that reads the real manifests and runs all four actions |
+
+- **Every other program starts in one place**, the service `Programs`. A test can make any of them fail, stop half way, or never end.
+- **Wrong states are hard to write.** A file nobody could read is part of the answer (`Readings.unread`), so a step has to say it.
 - **`cheaper` needs proof.** See [Tier](#tier).
 
 ## The three outside engines
@@ -44,19 +42,13 @@ Status: designed, and the risky parts tried on 84 real repositories. Nothing her
 |---|---|---|---|
 | **Semgrep** | The rules are ours; the engine is others' | Replaced by our own readers | Same findings, below |
 | **oxlint**, 219 of its own rules | Others' | Kept. One pinned file, run directly | The same 206,546 findings with and without npm, in 111 s instead of 628 s |
-| **Our 44 lint rules**, run by oxlint as plugins | Ours: copied in, changed, and locked | Rebuilt in Blood | 5 rules tried on 42,303 files: none of 93,417 findings missed. The only extras are in generated files that oxlint skips |
-| **fallow** | Others' | Kept. One pinned file, run directly | Identical reports in 55 of 55 repositories, 80 ms instead of 616 ms |
+| **Our 44 lint rules**, run by oxlint as plugins | Ours: copied in, changed, and locked | Rebuilt in Blood | The same 153,376 findings on 42,100 files, none missed and none extra. [RULES.md](RULES.md) has a row for each |
+| **fallow** | Others' | Kept. One pinned file, run directly | Identical reports in 55 of 55 repositories, 244 ms instead of 447 ms |
 
-**The trap in oxlint.** Its single-file build ignores plugins without a word and exits 0. Given today's settings it runs 219
+**The trap in oxlint.** Its single-file build ignores plugins without a word and exits 0. Given our settings it runs 219
 rules, not 263, and drops 153,376 of 359,922 findings: 43%. Swapping the file in would have looked like a clean success.
-So our 44 rules are rebuilt first, and the program compares the number of rules oxlint says it ran with the number it
-expects. A mismatch is "could not run".
-
-**No finding is lost on the way.** A rule moves to Blood when it gives the same findings as today's rule on the 84
-repositories, or every difference has a written reason. [RULES.md](RULES.md) has a row for each. Until then the old route
-stays for that rule: oxlint's npm package, fetched by checksum, run by the runner's own Node 20.19 or newer. While any
-rule needs it, a caller needs Node for the shared lint, as today, and pays for it: 4.5 s instead of 0.5 s for a median
-repository scanned whole. When the last rule has moved, the route and that need go together.
+So our 44 rules moved first, and the program compares the number of rules oxlint says it ran with the number it expects. A mismatch is
+"could not run".
 
 ## Same findings as Semgrep
 
@@ -92,64 +84,61 @@ lines and cannot see arguments.
 `pkg/yaml` reads workflows. It agreed with PyYAML on 482 of 482 readable files and refused the same five. One very large
 file was left out. It cannot say what line a value is on, so 80 lines of ours work that out: right for all 340,723 values.
 
-**Pull requests** compare as today: a finding is new unless the base has one with the same rule, file and text. Both sides are
-read by the same code. A renamed file is compared with its old self.
+**Pull requests** compare as before: a finding is new unless the base has one with the same rule on the same text. Both sides are read by the
+same code. A renamed file is compared with its old self. 346 pull requests rebuilt from history went through both: 171 findings in both,
+none only here, and one only in Semgrep, which was wrong.
 
 ## How the program reaches the runner
 
-**It travels inside the action.** When a job says `@v1`, the runner downloads this repository at that commit before any
-step starts. The program is in that download, so there is no second one.
+**It travels inside the action.** When a job says `@v1`, the runner downloads this repository at that commit before any step starts. The
+program is in that download, so there is no second one.
 
-```yaml
-- run: '"$GITHUB_ACTION_PATH/bin/$RUNNER_OS-$RUNNER_ARCH" scan'
-```
-
-- **Releases are commits of their own.** `main` holds source and no programs. The release job builds both, then makes a
-  commit on top of the source commit holding the four manifests, `bin/Linux-X64`, `bin/Linux-ARM64`, the licence, the README and
-  the source commit's name. The numbered tag points there, and so does `v1`.
-- **Size:** the two trial programs are 1.75 MB and 1.26 MB, 1.4 MB together in the download. Every job that waits for its disk
-  downloads this too, so the release commit carries nothing else. Today's whole
-  download is 0.6 MB, so this one is bigger. A test holds it under 3 MB.
-- **What a pin fixes.** A pin to a release commit fixes every byte that runs, because the program is part of it. oxlint and
-  fallow are fixed too: their addresses, sizes and SHA-256 sums are compiled in. `@v1` fixes nothing. It means "whatever
-  this repository's writers last released", as it does now. A pin to a source commit finds no program and says to use `@v1`.
-- **Who vouches.** At run time, only GitHub's own checks that the commit is the commit. A checksum file beside the program would
-  prove nothing, since whoever changed one could change the other. The proof is made at release: two clean machines build
-  each program and must agree byte for byte, and GitHub signs where it was built. Four clean builds in two folders gave the
-  same file. Anyone can repeat it.
-- **A slow or failed download** is the runner's own, with its own retries, and fails the job before any step, as today.
+- **Releases are commits of their own.** `main` holds source and no programs. `tools/release` builds both and makes a commit on top of the
+  source that holds the manifests, `run.sh`, two settings files, the allowlist, the README, `bin/Linux-X64`, `bin/Linux-ARM64`, and the name of
+  the source commit. The numbered tag points there, and so does `v1`.
+- **Size:** 2.6 MB and 2.2 MB, 2.5 MB together in the download. Every job that waits for its disk downloads this too, so the release holds
+  nothing else. The download before was 0.6 MB, and then fetched 336 MB more. The build prints every file's size and refuses 3 MB.
+- **What a pin fixes.** A pin to a release commit fixes every byte that runs. oxlint and fallow are fixed too: their addresses, sizes and
+  SHA-256 sums are compiled in. `@v1` fixes nothing. It means "whatever this repository's writers last released", as before. A pin to a source
+  commit finds no program and says so.
+- **Who vouches.** At run time, only GitHub's own check that the commit is the commit. A checksum file beside the program would prove nothing,
+  since whoever changed one could change the other. The proof is made at release: another machine builds both programs again.
+- **A slow or failed download** is the runner's own, with its own retries, and fails the job before any step, as before.
 - **Static programs.** No C library to match, so any Linux works. They are built for any processor of their kind.
 
 | Runner | What happens |
 |---|---|
-| Linux x86-64 | Works. Tried on Ubuntu |
-| Linux Arm | Works. Tried on Debian on an Arm machine: the same output as x86-64 for 436 files, crafted ones included |
+| Linux x86-64 | Works. Tried on Ubuntu 24.04 and 26.04 |
+| Linux Arm | Works. Tried on Debian on an Arm machine |
 | Self-hosted | Works. Engines are kept in the tool cache by checksum, and checked again before each use |
 | No internet, only GitHub | Our own checks all work. oxlint and fallow say "could not run" unless they are already in the cache |
-| Only through a proxy | Works. `curl` reads the usual proxy variables, as npm and pip do today |
+| Only through a proxy | Works. `curl` reads the usual proxy variables, as npm and pip did |
 | macOS, Windows | No caller uses one. Warning checks say "could not run", `tier` answers `standard`, `disk-ready` has nothing to wait for, and the install check fails, since it is a gate |
 
 ### oxlint and fallow
 
-Fetched only when needed: oxlint when there are JavaScript or TypeScript files to check, fallow under its existing rule. The program
-downloads one file with `curl`, checks its size and sum, unpacks it and runs it. On our server oxlint (7.0 MB) is ready in about
-0.2 s and fallow (32 MB) in 0.8 s. A wrong sum is refused. Each try has 20 seconds, there are two tries, then "could not run".
+Fetched only when needed: oxlint when there are JavaScript or TypeScript files to check, fallow when the repository has a `package.json` at the
+top. The program downloads one file with `curl`, checks its size and sum, unpacks it, checks the program inside, and runs it. A wrong sum is
+refused and not tried again. Each try has 20 seconds, there are two tries, then "could not run".
 
-They read hostile files too, so they get limits: 60 s and 4 GB each, as whole process groups. Past either, that check says it could
-not run, names the limit, and reports none of its findings, because part of a list looks like all of it.
+They read hostile files too, so each gets 60 s and 4 GB. Past either, that check says it could not run, names the limit, and reports none of its
+findings, because part of a list looks like all of it.
 
 ### Proving a release before `v1` moves
 
-Nobody can review a program by eye. One command does it for any release, old ones included:
+Nobody can review a program by eye. One command does it for any release made this way:
 
 ```text
 tools/verify-release v2.0.0
 ```
 
-It reads the source commit's name from the release commit, checks that commit out clean, builds both programs with the compiler that
-commit pins, and compares every byte. It then checks that the release commit's parent is that source, and that it holds the
-expected files and no others, each manifest and document the same as the source's. The release job runs it on a second machine
-before the tag exists. A person runs it again before moving `v1`.
+It reads the source commit's name from the release, checks that this source is on `main` and is the release's parent, takes that source out
+clean, builds both programs the way that source says, and compares every file: names, bytes, and which may be run. Nothing else may be in the
+release. The workflow "Prove a release" does the same on GitHub's machine. It can only read.
+
+The bytes depend on four things, so the build fixes each: Blood, by `workspace.blood`; LLVM and its linker, 21.1.8 exactly; and Ubuntu's `musl`
+and `libgcc`, each fetched as one version with one sum. Every release build starts with an empty compiler store. Three machines, with two
+versions of Ubuntu, gave the same X64 program, and two gave the same Arm one.
 
 ## Next to the caller's token
 
@@ -169,8 +158,8 @@ Workflow files and source come from the pull request.
 
 | A crafted file could try to | What stops it |
 |---|---|
-| Use up time | Each reader has a budget of steps, set by the file's size. Each worker has 60 s |
-| Use up memory or the stack | Files over 1 MB are skipped, as today. Nesting stops at 600. YAML has limits on depth, nodes and aliases |
+| Use up time | Each reader has an allowance of steps, set by the file's size. Each worker has 120 s, and the whole step four minutes |
+| Use up memory or the stack | Files over 1 MB are not read, and counted. Each worker has 2 GB. Nesting stops at 600. YAML has limits on depth, nodes and aliases |
 | Crash the reader | Reading happens in a worker process. If it dies, that file is reported as unread and a new worker takes the rest |
 | Write its own log commands | One function writes annotations. It escapes `%`, line ends, `:` and `,` in every part: path, title and message |
 | Break the summary | One function writes table cells. It escapes pipes, line ends and markup, and stops at 1 MB, GitHub's limit |
@@ -179,8 +168,7 @@ Workflow files and source come from the pull request.
 | Make us run something | Nothing from the repository is run. P7 |
 
 335 crafted files were tried: deep nesting, unclosed text, alias bombs and random bytes. The JavaScript and YAML readers
-came through all of them, the slowest in 0.3 s. The trial shell and Python readers had no such limits and crashed on 19.
-That is why the limits belong to a shared base that every reader is built on, and why there is a worker.
+came through all of them, the slowest in 0.3 s. Now all the readers share one kind of allowance, and the tests cut, double and swap parts of real code thousands of times on every run.
 
 ## When something goes wrong
 
@@ -191,8 +179,8 @@ That is why the limits belong to a shared base that every reader is built on, an
 | The program itself died | warn, from the manifest | **fail** | **fail** | `standard` | **fail** |
 | The disk never came | | | | | **fail** |
 
-The manifest line that starts each command covers the third row, so even a missing program is loud. Installing an engine can no
-longer fail a job.
+`run.sh`, one short file that every manifest calls, covers the third row. The program answers 0 for "carry on" and 10 for "fail this job".
+Anything else means that it is missing or died, and is loud. Installing an engine can no longer fail a job.
 
 ### `disk-ready` on a disk that is being swapped
 
@@ -203,36 +191,35 @@ The program lies on the disk it is waiting for. So the manifest's shell asks the
 |---|---|
 | Is missing, or cannot be started | The shell tries again every half second, within the caller's own time limit |
 | Is half there | It cannot be started, or it dies. Both count as "try again" |
-| Vanishes while running | It holds all of itself in memory before it looks at anything. If it dies all the same, the shell tries again |
-| Runs out of time | It says so and fails the job. So does the shell, at the same moment, if the program never ran |
+| Vanishes while running | It looks once and ends, in a few milliseconds. If it dies, the shell tries again |
+| Runs out of time | The shell fails the job |
 
-Only the program's own "ready" ends the wait early, and only the time limit ends it in failure. A slow disk that passes today passes
-here.
+Only the program's own "ready" ends the wait early, and only the time limit ends it in failure. `disk-ready/test-wait.sh` plays eleven such
+machines on every run.
 
 ## Tier
 
 The rule: **`standard` is what you get. Anything cheaper has to be proved.**
 
 ```blood
-pub enum Tier { Standard { why: str }, Core { tests: NamedTests }, None { proof: NoneNeeded } }
-pub enum NoneNeeded { OnlyDocs { read_by_nobody: Vec<str> }, SameTreePassed { run: u64 } }
+pub enum Tier { Standard, Core { tests: Named }, None { why: NoneNeeded } }
+pub struct NoneNeeded { priv because: Because }
 ```
 
-`NamedTests` and `NoneNeeded` can only be made by the code that did the search. A failed read, an unreadable file, an API error or
+`Named` and `NoneNeeded` can only be made by the package that did the search. A failed read, an unreadable file, an API error or
 a short answer has nothing to make them from, so it becomes `Standard`.
 
 Properties, over made-up repositories, changes and API answers:
 
 1. Adding a file to a change never makes the tier cheaper.
-2. Any one failure, at any call, gives `standard`.
+2. Any one failure, at any call, gives `standard`. So does a file that is there and cannot be read. One that a sparse checkout leaves out is
+   passed over, as before, except a test: then the list of tests is not whole.
 3. `core` lists every test that names a changed file.
 4. `none` for documents means no other tracked file uses their paths.
 5. A pass is reused only for the same tree, repository and conclusion.
-6. The new answer is never cheaper than the old one on the recorded changes, unless it is on a short written list.
+6. The commit that is searched is the commit under test. A checkout that failed can leave another one behind.
 
-Planted mistakes that must be caught: reading an API error as "no files"; ignoring the next page; treating a deleted file as
-documentation; skipping an unreadable test; comparing the commit and not the tree; dropping one entry of the always-full
-list.
+On real changes it gives the old answer every time. The one kind that differs is a change to a Blood file, which the old lists did not know.
 
 ## Blood code
 
@@ -269,50 +256,52 @@ Nothing they write, and no name they read. These differ:
 | `semgrep-version` | Accepted and ignored, with one log line |
 | Findings | The differences listed [above](#same-findings-as-semgrep) and in [RULES.md](RULES.md) |
 | `fail-on-findings: true` | A file that could not be read now fails the job. Semgrep passed it in silence. None of the 84 repositories sets this |
-| Files over 1 MB | Still not read, but counted in the summary and the log. The 84 repositories hold 5 |
+| Files over 1 MB, and files a sparse checkout leaves out | Still not read, and now counted in the summary and the log. The 84 repositories hold 5 large ones |
+| An older git with a partial clone | The old files were not fetched, and nobody was told. They are fetched now |
 | Message text | Titles stay. Some messages name people and past incidents; a public tool should not, so those say only the rule and the fix |
 | Python, `uv`, PyYAML, Semgrep | No longer appear on the runner. A job that used our copy by accident would notice. None was found |
 
 ## Proof
 
-- **The contract is data.** `contract/` holds made-up repositories with the log, summary, outputs and exit code the current version
-  gives. The new program must match, line for line, except where a listed change says otherwise.
-- **The 84 repositories** go through both, whole and as pull requests rebuilt from their history. Only totals are published.
-- **Readers:** a file made from a random tree reads back as that tree. Cutting or changing bytes never crashes, and never passes
-  the budget.
-- **Rules:** each has code it must flag and code it must not, from today's fixtures.
-- **Failures:** Git, the API, the engines and the worker are services, so tests make each one fail at each call.
+- **The contract is data.** `contract/` holds what the version before said about made-up code: every rule, every pattern, every tier. The
+  program must say the same, except where a listed change says otherwise.
+- **Whole answers.** `contract/journeys/` holds the log, summary, outputs, steps and result of all four actions on made-up repositories, word
+  for word. The tests read the real manifests and run the real release.
+- **Failures.** Git, `curl`, oxlint, fallow and the readers are each made to die, lie, stop half way and never end.
+- **Readers.** Real code is cut, doubled and mixed. It is read or refused, and never crashes or passes its allowance.
+- **Planted mistakes.** Guards were taken away one at a time, most of them in the code that feeds a rule: which files are listed, which page is
+  read, which rows are kept. A test failed for each.
+- **The 84 repositories** went through both versions, whole and as pull requests rebuilt from their history. Only totals are published.
 
 ## CI for this repository
 
-One required job, `check`, at most a minute on a pull request. It always reports. Blood's cache is kept between runs, and there is one
-release build, used by everything after it.
+`tools/check` is the one command, before a push and in CI. CI has one job, `check`. It always reports, and builds the program once.
 
 | Proof | Protects | Runs |
 |---|---|---|
-| Check, lint, tests | Every rule, the tier, the report, failures of each service | Every pull request; Blood skips tests whose result cannot have changed |
-| The four actions, from their manifests, on made-up repositories | The contract with callers | Every pull request |
-| Hostile files, long run | Readers and limits | When a reader, a limit or its tests change |
-| Two clean builds compared | That a release can be rebuilt | When the build, the toolchain or packages change |
-| Release check on a second machine | `v1` | Every release |
-| Old against new on the 84 repositories | The same findings | By hand: it needs private code |
+| Blood's check and lint | Types, ownership, handled failures | Always |
+| Rules, readers, patterns, tier properties | What each rule finds, and that nothing gets cheaper by mistake | When the code under them changed. Blood keeps each verdict and says "cached" |
+| All four actions, from their manifests, over made-up repositories | The contract with callers | Always |
+| `disk-ready` on eleven made-up machines | The wait | Always |
+| `verify-release` on eleven made-up releases | That a wrong release is refused | Always |
+| The four actions on GitHub's own runner | That the stand-in runner tells the truth | Always, from the trial release |
+| Both programs built again and compared | `v1` | Before `v1` moves: the workflow "Prove a release" |
+| Old against new on 84 repositories | The same findings | By hand: it needs private code |
 
-The program picks the slow proofs itself, from the changed files. If it cannot tell, it runs them. A skipped proof says which and why.
-`tools/check` runs everything above the last two lines before a push.
+On four processors `tools/check` takes 36 s with nothing kept and 9 to 12 s with Blood's store from the run before, which CI keeps.
 
 ## Moving over, and back
 
-1. Release a numbered version. `v1` does not move.
-2. One consumer pull request uses that version by commit, next to `@v1`, and the two are compared.
-3. `v1` moves. Every caller has it on its next run.
-
-Going back is moving `v1` to the previous commit, which still holds everything it needs. No data moves.
+[README.md](../../README.md#releases) has the steps. A release is proved, then used by commit in one repository's pull request, then `v1`
+moves and every caller has it on its next run. Going back is moving `v1` to the commit before, which still holds everything it needs.
 
 ## What stays outside Blood
 
 | What | What forces it |
 |---|---|
-| Four `action.yml` files, with one line of shell for each step | GitHub starts actions this way |
+| Four `action.yml` files, and `run.sh` | GitHub starts actions this way, and something must be loud when the program is not there |
+| `disk-ready/wait.sh` | The program lies on the disk it waits for |
+| `tools/`: five short scripts | They build and prove the program, so they cannot be part of it |
 | `actions/checkout`, `actions/upload-artifact` | Only they can use the runner's checkout and artifact services in the ways we need |
 | `git` | Fetching, partial clones and sparse checkouts. `pkg/git` reads local repositories only |
 | `curl`, for every call to the network | A choice, not a limit: see [the token](#next-to-the-callers-token) |
@@ -320,5 +309,8 @@ Going back is moving `v1` to the previous commit, which still holds everything i
 
 ## Not yet known
 
-- The new times on a real runner. The figures here come from a busy server, and the 3 s is a target.
-- 39 of the 44 lint rules, and comparing a pull request with its base. Both are built and proved before anything else.
+- The times on GitHub's own runners. The figures here come from rented machines and a busy server.
+- Whether the new actions behave on a real runner exactly as on the stand-in. The first pull request, and step 3 of a release, show it.
+- macOS and Windows: no caller uses them, and there is no program for them.
+- A Linux kernel or processor that is unusually old. The programs are built for any processor of their kind, and were run on Ubuntu and Debian.
+

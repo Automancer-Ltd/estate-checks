@@ -32,7 +32,7 @@ Entry points: `estate-checks@v1`, `/tier@v1`, `/disk-ready@v1` and `/fallow@v1`.
 | I4 | root | `exclude-test-paths` | `*.test.*, *_test.py, tests/**, __tests__/**` | The same, for tests; hanging-call check only |
 | I5 | root | `check-workflows`, `check-installs`, `check-lint`, `check-fallow` | `true` | `false` skips that check |
 | I6 | root | `token` | the job's token | Only for fetching the base commit |
-| I7 | root | `rules-path`, `semgrep-version` | bundled | Another Semgrep rules file or version |
+| I7 | root | `rules-path`, `semgrep-version` | empty | Left from Semgrep. The first makes the calls check say that it could not run; the second is ignored |
 | I8 | tier | `docs-paths`, `docs-exclude`, `docs-include`, `full-paths`, `test-globs` | built-in lists | What counts as documentation, as always-full, and as a test |
 | I9 | tier | `small-max-files`, `small-max-lines`, `core-max-tests` | 3, 50, 30 | Limits of a small change |
 | I10 | tier | `sparse-checkout`, `sparse-checkout-cone-mode` | empty, `true` | Passed to the checkout that `tier` makes when it needs one |
@@ -97,7 +97,7 @@ Each step shows at most ten warnings, which is GitHub's limit, so every check ke
 | F2 | The install check, when it finds an unbounded install, cannot read a workflow, or its allowlist is damaged |
 | F3 | `disk-ready`, when the real disk does not arrive in time |
 
-Installing Semgrep can also fail the job today, which breaks P1. That is an accident, not a feature.
+Before, installing Semgrep could fail the job too, which broke P1.
 
 ## Where it runs
 
@@ -105,9 +105,9 @@ Linux, almost always x86-64, on GitHub's runners and two kinds of rented ones. I
 2026, 62 call the root action, 31 call `tier` and 66 call `disk-ready`, all at `@v1`. No macOS or Windows job calls any
 of them, nobody sets `rules-path` or `semgrep-version`, and no repository has a `.semgrepignore`.
 
-## What it costs today
+## What it cost before the rebuild
 
-From recent successful pull request jobs:
+From successful pull request jobs in December 2026:
 
 | Measure | Median | 90th percentile |
 |---|---:|---:|
@@ -124,3 +124,16 @@ From recent successful pull request jobs:
 
 The Semgrep install is 336 MB on disk. One 2,000-file scan used 207 MB of memory. This repository's own CI takes 59 s
 a pull request at the median and 91 s at the 90th percentile (51 runs).
+
+## For the owner
+
+Decided here with the more ambitious choice, and easy to change:
+
+| Decision | The other way |
+|---|---|
+| Semgrep, Python and Node are gone, and our own readers replace them | Keep Semgrep beside them for a while |
+| With `fail-on-findings: true`, a file nobody could read fails the job. No repository sets it today | Only warn |
+| Any changed Blood file means `standard` | Let `tier` pick Blood tests, as it does for other languages |
+| Files that a sparse checkout leaves out are counted out loud, also in the install check. They fail nothing | Fail the install check for them |
+| Fetching a Blood compiler is not added to the install gate, since that would turn green jobs red | Add it |
+| Messages no longer name people or past incidents, since the repository is public | |

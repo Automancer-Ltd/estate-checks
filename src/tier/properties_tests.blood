@@ -146,7 +146,35 @@ test "no answer from GitHub, wherever it happens, runs everything" {
     for broken in ["git/commits/pushed", "git/commits/head", "commits/pushed/pulls", "actions/runs?", "actions/runs/7/jobs", "check-runs/9/annotations"] { assert after_push(good, broken) == 2 }
 }
 
+test "only a push to the default branch looks for a pass" {
+    let good = Past { tree: 0, head: 0, event: 0, conclusion: 0, owner: 0, job: 0, note: 0, page: 0 }
+    for (ref, weight) in [("refs/heads/main", 0u64), ("refs/heads/other", 2u64), ("refs/tags/main", 2u64), ("", 2u64)] {
+        let o = Occasion { event_name: "push", event: "{\"ref\":\"$ref\",\"repository\":{\"default_branch\":\"main\"}}", repository: "o/r", sha: "pushed", ci_full: "" }
+        assert provide { Knows(good, "") } { plan(Rules.of(Inputs {})?, o)? } is .Decided { d } && d.tier.weight() == weight
+    }
+}
+
 // The list of changed files
+
+/// One file with this many lines added and removed.
+layer One(added: u64, removed: u64): GitHub {
+    fn get(path: str) -> Page fails { NoAnswer } { Page { body: if path.starts_with("git/") { "{\"tree\":{\"sha\":\"same\"}}" } else { "[{\"filename\":\"src/a.ts\",\"additions\":$added,\"deletions\":$removed,\"status\":\"modified\"}]" } } }
+}
+fn one_file(added: u64, removed: u64, label: str) -> Plan fails { NoAnswer, BadInput } {
+    let event = "{\"pull_request\":{\"number\":3,\"labels\":[{\"name\":\"$label\"}]}}"
+    provide { One(added, removed) } { plan(Rules.of(Inputs {})?, Occasion { event_name: "pull_request", event, repository: "o/r", sha: "m", ci_full: "" })? }
+}
+test "added and removed lines both count, and so does the label for everything" {
+    assert one_file(25, 25, "bug")? is .Search { .. }
+    assert one_file(25, 26, "bug")? is .Decided { d } && d.tier.weight() == 2
+    assert one_file(1, 0, "ci:full")? is .Decided { d } && d.reason == "label ci:full"
+}
+test "product text is never documentation, whatever a caller asks for, and a number is a number" {
+    let r = Rules.of(Inputs { docs: "**/*.md", docs_include: "**" })?
+    assert r.is_document(".agents/skills/a.md") && r.is_document("a.md")
+    for path in ["src/a.md", "web/content/a.md", "a/pages/b.md", "tests/a.md"] { assert !r.is_document(path) }
+    for bad in ["x", "-1", "3.5"] { assert (try Rules.of(Inputs { small_files: bad.clone() })).is_err() }
+}
 
 /// A pull request of many files, on as many pages as GitHub would use.
 layer Lists(move names: Vec<str>, counted: u64, lost: u64): GitHub {

@@ -12,7 +12,7 @@ Run Install Timeout Check
 findings-count: 1
 workflow-warnings-count: 0
 lint-findings-count: 0
-fallow-findings-count: 0
+fallow-findings-count: 1
 install-timeout-count: 0
 
 --- log
@@ -27,11 +27,12 @@ Total findings: 1
 Estate check completed successfully.
 ## Run Workflow Standards Check
 ## Run Shared Lint
-Shared lint: no JavaScript or TypeScript files to check.
+Shared lint: 0 finding(s) on added lines (0 in the changed files).
 shared-lint-count=0
 ## Run Fallow
-Fallow: 0 finding(s) introduced by this pull request.
-fallow-count=0
+::warning file=src/more.ts,line=1,title=Fallow (warning only)%3A unused_files::unused files: src/more.ts
+Fallow: 1 finding(s) introduced by this pull request.
+fallow-count=1
 ## Run Install Timeout Check
 Install timeouts: 0 unbounded install step(s) across 1 workflow file(s).
 install-timeout-count=0
@@ -48,12 +49,21 @@ install-timeout-count=0
 > [!TIP]
 > If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:
 > `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.
+## Estate Checks: Shared lint
+
+Automancer's shared rules. **Warning only; this never blocks.**
+
+0 finding(s) on lines this pull request adds, in 1 changed file(s) checked.
+
 ## Estate Checks: Fallow
 
 Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs/fallow). **Warning only; this never blocks.**
 
-0 finding(s) this pull request introduces.
+1 finding(s) this pull request introduces.
 
+| Category | Findings |
+|---|---|
+| `unused_files` | 1 |
 ## Install timeouts: no unbounded installs
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.

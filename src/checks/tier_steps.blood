@@ -36,8 +36,8 @@ const MAX_SEARCHED: u64 = 2_000_000
 layer InFolder(move root: str): tier.Checkout needs { Programs, std.sys.Fs } {
     fn tracked() -> Vec<str> fails { tier.Lost } { fields(git(root, ["ls-files", "-z"], "") catch { GitFailed { why } => fail tier.Lost { why } }) }
     fn read(path: str) -> Result<Vec<u8>, tier.Unread> fails { tier.Lost } {
-        // A link may lead anywhere, even to a file with no end.
-        let s = std.sys.Fs.lstat("$root/$path") catch { std.sys.IoError { .. } => { return .Err(.Missing) } }
+        // A link counts as what it leads to: a script may read a document through one. It may also lead to a folder, or a device with no end.
+        let s = led_to("$root/$path") catch { std.sys.IoError { kind, .. } => { if kind == .NotFound || kind == .NotDir { return .Err(.Missing) }; fail tier.Lost { why: "$path could not be looked at" } } }
         if s.kind != .File { return .Err(.Missing) }
         if s.len > MAX_SEARCHED { return .Err(.TooLarge) }
         .Ok(std.sys.Fs.read("$root/$path") catch { std.sys.IoError { .. } => fail tier.Lost { why: "$path could not be read" } })

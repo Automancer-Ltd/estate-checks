@@ -5,7 +5,7 @@ namespace checks
 layer Says(move says: Vec<(str, Ran)>): Programs {
     fn run(c: Call) -> Ran fails { NoStart } {
         // Git's own settings come before what it is asked.
-        let first: u64 = if c.program == "git" { 6 } else { 0 }
+        let first: u64 = if c.program == "git" { 4 } else { 0 }
         for (who, r) in says { if "${paths.file_name(c.program)} ${c.args[first]}".starts_with(who) { return r.clone() } }
         fail NoStart { why: "${paths.file_name(c.program)} could not be started" }
     }
@@ -43,6 +43,23 @@ test "added lines are read from a patch, also when code in it looks like a patch
     assert provide { Says([("git diff", ran("+++ somewhere\n@@ -1 +1 @@\n+a\n"))]) } { try gained("/", "base") }.is_err()
 }
 
+test "tracked files are the ordinary ones, once each, and which of them run" {
+    let rows = "100644 a 0\tplain\0100755 b 0\truns\0120000 c 0\tlink\0160000 d 0\tsubmodule\0100644 e 1\ttwo\0100644 f 2\ttwo\0100644 g 3\ttwo\0100644 h 0\ta\tb\0"
+    let t = provide { Says([("git ls-files", ran(rows))]) } { tracked("/")? }
+    assert ["${x.path} ${x.runs}" for x in t] == ["plain false", "runs true", "two false", "a\tb false"]
+}
+
+test "every old text is asked for, however many there are, and one that is missing is not a new file" {
+    let names = ["f$i" for i in 0..900]
+    assert provide { InTurn([many(400), many(400), many(100)]) } { at_base("/", "base", names)? }.len() == 900
+    let jobs: Vec<Job> = [Job { asks: .Calls, path: "a.sh", before_path: "a.sh" }]
+    let r = Run { root: "/", event: "pull_request", base: "base", home: "", owner: "", branch: "", repository: "" }
+    let lacking = provide { std.sys.MemFs, std.sys.Env.Test, Says([("git cat-file", ran("base:a.sh missing\n"))]) } { try { with_old_texts(r, move jobs)? } }
+    assert lacking is .Err(e) && e.why.contains("is not in this checkout")
+}
+
+fn many(n: u64) -> Ran { ran(std.text.join(["i blob 1\nx\n" for _ in 0..n], "")) }
+
 /// Reads four files with one reader that says `out`, then ends so.
 fn read_four(says: Vec<Ran>) -> Readings {
     let jobs = [Job { asks: .Calls, path: "f$i" } for i in 0..4u64]
@@ -70,8 +87,81 @@ test "a reader that dies is started again after the file that killed it, and tha
     let half = told(1)
     let cut = read_four([Ran { end: .Killed, out: std.bytes.of_str("${told(0)}${half[0..half.len() - 9]}") }])
     assert cut.found.len() == 1 && cut.unread.len() == 3
+    // After twenty deaths the rest are named and not tried.
+    let deadly = [Job { asks: .Calls, path: "f$i" } for i in 0..30u64]
+    let given_up = provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, InTurn([Ran { end: .Killed, out: std.bytes.of_str("reading\n") } for _ in 0..30u64]) } { read_all(Place { root: "/" }, deadly, 1) }
+    assert given_up.unread.len() == 30 && given_up.unread[19].1 == "the reader stopped at it" && given_up.unread[20].1.starts_with("too many files")
     let slow = read_four([Ran { end: .TimeOut, out: std.bytes.of_str("reading\n") }])
     assert slow.unread[0].1 == "reading it took over 120 seconds"
+}
+
+fn seen(sees: Sees) -> str needs { Programs } fails { NoStart } { Programs.run(Call { program: "env", args: [], folder: "/", sees, seconds: 9 })?.text() }
+
+/// The real thing, with a token among this program's settings.
+test "another program sees no more than it should, and stopping early or saying too much is no answer" {
+    provide { std.sys.Host, Programs.Live([("PATH", "/usr/bin:/bin"), ("HOME", "/h"), ("SECRET", "s"), ("HTTPS_PROXY", "p")]) } {
+        assert seen(.Everything)?.contains("SECRET=s")
+        assert seen(.Nothing)? == "PATH=/usr/bin:/bin\nHOME=/h\n"
+        assert seen(.Network)? == "PATH=/usr/bin:/bin\nHOME=/h\nHTTPS_PROXY=p\n"
+        assert Programs.run(Call { program: "sh", args: ["-c", "ulimit -d"], folder: "/", seconds: 9, megabytes: .Some(64) })?.text() == "65536\n"
+        // It goes without reading what it was given.
+        assert !Programs.run(Call { program: "true", args: [], folder: "/", input: "x".repeat(200_000), seconds: 9 })?.is_ok()
+        for piecemeal in [false, true] {
+            let slow = Programs.run(Call { program: "sh", args: ["-c", "echo so far; exec sleep 9"], folder: "/", seconds: 1, piecemeal })?
+            assert slow.end == .TimeOut && slow.text() == if piecemeal { "so far\n" } else { "" }
+        }
+        let much = std.sys.command("/bin/echo")
+        std.sys.arg(mut much, "0123456789")
+        assert quiet_run(much, 5)?.end == .Killed && quiet_run(much, 50)?.is_ok()
+    }
+}
+
+/// Takes only a run that is shown nothing and has both limits.
+layer Careful(): Programs {
+    fn run(c: Call) -> Ran fails { NoStart } { if c.sees is .Nothing && c.megabytes == .Some(4_096) && c.seconds == 60 { ran("fine") } else { fail NoStart { why: "it was given too much" } } }
+}
+test "an engine is shown nothing of the job, and has its limits" { assert provide { Careful() } { ask(SOME, "/x/oxlint", "/", ["-c"])? } == std.bytes.of_str("fine") }
+
+test "an engine runs only when both the archive and the program in it are the reviewed ones" {
+    provide { std.sys.Host } {
+        let folder = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/engine-test"
+        let tar_ = provide { Programs.Live([("PATH", "/usr/bin:/bin")]) } { Programs.run(Call { program: "sh", args: ["-c", "rm -rf '$folder' && mkdir -p '$folder' && cd '$folder' && printf program > it && tar -czf - it"], folder: "/", seconds: 9 })?.out }
+        let good = Engine { name: "made-up", version: "1", url: "https://a.example", size: tar_.len(), archive: sum_of(tar_), sum: sum_of(std.bytes.of_str("program")), member: "it" }
+        provide { std.sys.Env.Test, Says([("curl", Ran { end: .Code { code: 0 }, out: tar_.clone() })]) } {
+            std.sys.Env.Test.set("RUNNER_TOOL_CACHE", folder)
+            for bad in [Engine { sum: sum_of([1u8]), ..good.clone() }, Engine { archive: sum_of([1u8]), ..good.clone() }, Engine { size: 9, ..good.clone() }] { assert (try ready(bad)) is .Err(e) && e.why.contains("reviewed") }
+            let path = ready(good)?
+            assert std.sys.Fs.read(path)? == std.bytes.of_str("program")
+        }
+    }
+}
+
+test "oxlint's findings count only when it ran every rule" {
+    assert oxlint_report("{\"diagnostics\":[],\"number_of_files\":1,\"number_of_rules\":$OXLINT_RULES}")?.number_of_files == 1
+    for bad in ["{\"diagnostics\":[],\"number_of_files\":1,\"number_of_rules\":218}", "{\"diagnostics\":[]}", "", "Failed to parse"] { assert (try oxlint_report(bad)).is_err() }
+}
+
+test "an output is one line, whatever is in it" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.set("GITHUB_OUTPUT", "/out")
+        std.sys.write_text("/out", "")?
+        output("a", "1\nb=2\r\nc=3")
+        assert std.sys.Fs.read_text("/out")? == "a=1 b=2  c=3\n"
+    }
+}
+
+/// Starts a reader only with its limits, and only when what it says before its time is up is kept.
+layer Bounded(): Programs {
+    fn run(c: Call) -> Ran fails { NoStart } { if c.sees is .Nothing && c.megabytes == .Some(2_048) && c.seconds == 120 && c.piecemeal { ran("${told(0)}") } else { fail NoStart { why: "no limits" } } }
+}
+test "a reader sees nothing of the job, and has its limits" {
+    let r = provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, Bounded() } { read_all(Place { root: "/" }, [Job { asks: .Calls, path: "a" }], 1) }
+    assert r.unread.is_empty() && r.found.len() == 1
+}
+
+test "what fallow says it could not do is not a report" {
+    assert report_in(std.bytes.of_str("{\"check\":{}}"))?.is_object()
+    for bad in ["{\"error\":true,\"message\":\"no\"}", "[]", "", "{"] { assert (try report_in(std.bytes.of_str(bad))).is_err() }
 }
 
 test "no text can leave its place in the log, an output or a table" {

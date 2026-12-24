@@ -24,6 +24,8 @@ struct Call {
     with: Vec<str> = []
     seconds: u64
     megabytes: Option<u64> = .None
+    /// What it said before its time was up is worth having. What it says of its own errors is then not kept.
+    piecemeal: bool = false
 }
 
 /// What came of a run that started.
@@ -58,7 +60,7 @@ layer Programs.Live(move env: Vec<(str, str)>): Programs needs { std.sys.Process
         }
         for w in c.with { env.push(w.clone()) }
         command.env = .Some(env)
-        try { if c.input.is_empty() { quiet_run(command)? } else { fed_run(command, c.input, c.seconds)? } } catch { std.sys.IoError { .. } => fail NoStart { why: "${paths.file_name(c.program)} could not be started" } }
+        try { if c.input.is_empty() && !c.piecemeal { quiet_run(command, MAX_OUTPUT)? } else { fed_run(command, c.input, c.seconds)? } } catch { std.sys.IoError { .. } => fail NoStart { why: "${paths.file_name(c.program)} could not be started" } }
     }
 }
 
@@ -72,8 +74,8 @@ fn inherited() -> Vec<(str, str)> needs { std.sys.Env } { [(k.clone(), v.clone()
 
 fn end_of(exit: std.sys.Exit, timed_out: bool) -> End { if timed_out { .TimeOut } else if exit is .Code { code } { .Code { code } } else { .Killed } }
 
-fn quiet_run(command: std.sys.Command) -> Ran needs { std.sys.Process } fails { std.sys.IoError } {
-    let o = std.sys.run_bytes(command, MAX_OUTPUT)?
+fn quiet_run(command: std.sys.Command, most: u64) -> Ran needs { std.sys.Process } fails { std.sys.IoError } {
+    let o = std.sys.run_bytes(command, most) catch { e => { if e.kind == .TimedOut { return Ran { end: .TimeOut, out: [] } }; fail e } }
     Ran { end: if o.truncated { .Killed } else { end_of(o.status, o.timed_out) }, out: o.stdout.clone(), err: std.text.from_utf8_lossy(o.stderr).trim().clone() }
 }
 
