@@ -274,6 +274,18 @@ are, and `setup-blood` is a third-party action that a job with secrets must pin 
 
 Fetching a Blood toolchain is not added to the install gate. That would turn green jobs red, and is a separate decision.
 
+## The same checks without GitHub
+
+`estate-checks check [folder] [base commit]` does on any Linux machine what the root action does on a pull request, and fails when the action would.
+It needs git and the base in the clone, and the network once, for oxlint and fallow; `RUNNER_TOOL_CACHE` names a folder that keeps them.
+
+- Three rules ask what GitHub knows. Set `DEFAULT_BRANCH`, `REPO_OWNER` and `GITHUB_REPOSITORY`, and they answer as in the action. Without them no
+  runner's name and no pushed branch is judged, and no entry of the allowlist for installs counts, so such an install fails.
+- **`tier` is not in it.** It asks GitHub for the changed files, the labels and an earlier pass. With nobody to ask it says so and answers
+  `standard`, the full suite. Working from git alone is not built.
+- Time for a pull request, first run and again, on one busy rented machine: 0.8 and 0.8 s on 117 files, 1.5 and 1.3 s on 1,483. The action's steps
+  took 3.2 and 1.4 s, and 5.6 and 4.7 s, beside it.
+
 ## What changes for callers
 
 Nothing they write, and no name they read. [BESIDE-TODAY.md](BESIDE-TODAY.md) has a row for everything there was. These differ:

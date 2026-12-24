@@ -194,14 +194,19 @@ test "each kind of JavaScript file is read as what it is, and bundles are not re
 
 test "one command runs every check on a folder, and its exit code says whether a step would fail" {
     provide { std.sys.Host } {
+        let tools = std.sys.Env.var("JOURNEYS_TOOLS") ?? "/tmp/journeys-tools"
         let unbounded = CLEAN_WORKFLOW.replace("    timeout-minutes: 20\n", "").replace("echo ok", "npm ci")
         for (text, code) in [(CLEAN_WORKFLOW.clone(), "0"), (unbounded, "1")] {
-            let w = World.new("by-hand", [(".github/workflows/ci.yml", text.clone()), ("a.sh", "curl https://example.invalid\n")], [], "")?
+            let w = World.new("by-hand", [(".github/workflows/ci.yml", text.clone()), ("a.sh", "curl https://example.invalid\n"), ("package.json", "{}\n"), (".fallowrc.json", "{}\n"), ("src/a.ts", "export const a = 1\n")], [], "")?
             for (from, folder) in [(".", "work"), (".", "\"$$PWD/work\""), ("work", "."), ("work", "")] {
-                let said = w.sh("mkdir -p t; export RUNNER_TEMP=\"$$PWD/t\"; cd $from; ${w.release}/bin/Linux-* check $folder && echo code 0 || echo code $$?")?
-                assert said.contains("Total findings: 1\n") && said.contains("across 1 workflow file(s)") && said.ends_with("code $code\n")
+                let said = w.sh("mkdir -p t; export RUNNER_TEMP=\"$$PWD/t\" RUNNER_TOOL_CACHE=\"$tools\"; cd $from; ${w.release}/bin/Linux-* check $folder && echo code 0 || echo code $$?")?
+                assert said.contains("Total findings: 1\n") && said.contains("across 1 workflow file(s)") && !said.contains("could not run") && !said.contains("fallow-count=0") && said.ends_with("code $code\n")
             }
         }
+        // What only GitHub knows can be told.
+        let named = World.new("by-hand", [(".github/workflows/ci.yml", CLEAN_WORKFLOW.replace("self-hosted", "ubuntu-latest"))], [], "")?
+        let ask = "${named.release}/bin/Linux-* check work"
+        assert named.sh(ask)?.contains("workflow-standards-count=0\n") && named.sh("REPO_OWNER=made $ask")?.contains("workflow-standards-count=1\n")
         let w = World.new("by-hand", [], [], "")?
         for (asked, code) in [("--help", 0u64), ("-h", 0u64), ("help", 0u64), ("", 2u64), ("chekc", 2u64)] {
             assert "$asked: ${w.sh("${w.release}/bin/Linux-* $asked || echo code $$?")?}" == "$asked: estate-checks check [folder] [base commit]\n${if code == 0 { "" } else { "code $code\n" }}"

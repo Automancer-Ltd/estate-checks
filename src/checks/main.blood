@@ -23,7 +23,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
             "installs" => installs_step(r),
             "tier-plan" => tier_plan_step(variable("INPUT_TOKEN")),
             "tier-scan" => tier_scan_step(r.root),
-            "check" => check_folder(first, second),
+            "check" => check_folder(r, first, second),
             "help" | "--help" | "-h" => { say(USAGE); 0 },
             _ => { say(USAGE); 2 },
         }
@@ -32,11 +32,13 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
     code
 }
 
-/// Every check on a folder, before a push. The exit code is what the steps would have given.
-fn check_folder(folder: str, base: str) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
-    let here = std.sys.Env.var_non_empty("PWD") ?? "."
-    let root = if folder.is_empty() { here } else if folder.starts_with("/") { folder.clone() } else { "$here/$folder" }
-    let r = Run { root, event: if base.is_empty() { "" } else { "pull_request" }, base: base.clone(), home: action_home(), owner: "", branch: "", repository: "" }
+/// Every check on a folder, before a push. The exit code is what the steps would have given. The three rules that ask whose repository it is, what
+/// it is called and which branch is its main one do so only when `REPO_OWNER`, `GITHUB_REPOSITORY` and `DEFAULT_BRANCH` say it.
+fn check_folder(told: Run, folder: str, base: str) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
+    let here = std.sys.Fs.read_link("/proc/self/cwd") ?? std.sys.Env.var_non_empty("PWD") ?? "."
+    // Settings that are written elsewhere name files here, so the path has to be whole, without `.` and `..`.
+    let root = std.path.normalize(if folder.is_empty() { here } else if folder.starts_with("/") { folder.clone() } else { "$here/$folder" })
+    let r = Run { root, event: if base.is_empty() { "" } else { "pull_request" }, base: base.clone(), ..told.clone() }
     let failed = [workflows_step(r), lint_step(r), fallow_step(r), blood_step(r), installs_step(r), calls_step(r)]
     if failed.any({ code => code != 0 }) { 1 } else { 0 }
 }
