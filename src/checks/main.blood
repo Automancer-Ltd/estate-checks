@@ -24,6 +24,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
             "tier-plan" => tier_plan_step(variable("INPUT_TOKEN")),
             "tier-scan" => tier_scan_step(r.root),
             "check" => check_folder(first, second),
+            "help" | "--help" | "-h" => { say(USAGE); 0 },
             _ => { say(USAGE); 2 },
         }
     }
