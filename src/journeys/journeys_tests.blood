@@ -96,6 +96,33 @@ test "every file is linted, however many there are" {
     }
 }
 
+test "each kind of JavaScript file is read as what it is, and bundles and large ones are not read by our rules" {
+    provide { std.sys.Host } {
+        let ours = "export const r = Reflect.get({ a: 1 }, \"a\")\n"
+        let files: Vec<(str, str)> = [
+            ("a.js", ours.clone()), ("b.min.js", ours.clone()), ("casts.mts", "export const n = <const>\"n\"\n"), ("casts.cts", "export const n = <const>\"n\"\n"), ("casts.ts", "export const n = <const>\"n\"\n"),
+            ("view.tsx", "export const V = () => <div>text</div>\n"), ("view.jsx", "export const V = () => <div>text</div>\n"), ("generic.ts", "export const id = <T>(x: T) => x\n"),
+        ]
+        let w = World.new("kinds", files, [], "(printf '$$OURS'; seq 1 200000 | sed 's/^/\\/\\/ /') > large.js".replace("$$OURS", ours.replace("\n", "\\n")))?
+        assert is_kept("kinds", w.run(Caller { event_name: "push", event: PUSH })?)?
+        let b = World.new("blood-alone", [("app/package.blood", "Package { name: \"app\" }\n")], [], "")?
+        assert b.run(Caller { event_name: "push", event: PUSH })?.output("lint-findings-count") == "1"
+    }
+}
+
+test "one command runs every check on a folder, and its exit code says whether a step would fail" {
+    provide { std.sys.Host } {
+        let unbounded = CLEAN_WORKFLOW.replace("    timeout-minutes: 20\n", "").replace("echo ok", "npm ci")
+        for (text, code) in [(CLEAN_WORKFLOW.clone(), "0"), (unbounded, "1")] {
+            let w = World.new("by-hand", [(".github/workflows/ci.yml", text.clone()), ("a.sh", "curl https://example.invalid\n")], [], "")?
+            for (from, folder) in [(".", "work"), (".", "\"$$PWD/work\""), ("work", "."), ("work", "")] {
+                let said = w.sh("mkdir -p t; export RUNNER_TEMP=\"$$PWD/t\"; cd $from; ${w.release}/bin/Linux-* check $folder && echo code 0 || echo code $$?")?
+                assert said.contains("Total findings: 1\n") && said.contains("across 1 workflow file(s)") && said.ends_with("code $code\n")
+            }
+        }
+    }
+}
+
 test "a pull request with no base is not a clean one" {
     provide { std.sys.Host } {
         let w = World.new("baseless", spotless(), [("a.sh", "curl https://example.invalid\n")], "")?

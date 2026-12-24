@@ -215,3 +215,32 @@ test "a deleted or renamed source, and every kind of file on the full list, runs
     for pattern in ALWAYS_FULL { let path = pattern.replace("**/", "deep/er/").replace("/**", "/x").replace("*", "x"); assert ("$path", r.lead([Changed { path: path.clone(), lines: 1 }], [], []) is .Full { .. }) == ("$path", true) }
     for path in ["src/a.blood", "package.lock", "a/package.blood", "workspace.blood", "blood-lint.json"] { assert ("$path", r.lead([Changed { path: path.clone(), lines: 1 }], [], []) is .Full { .. }) == ("$path", true) }
 }
+
+test "each read document is named once, with the first file that reads it" {
+    let files: Vec<(str, str)> = [("a.sh", "cat runbook.md\n"), ("b.sh", "cat runbook.md\ncat other-guide.md\n"), ("c.sh", "cat other-guide.md\n")]
+    let found = provide { Made(files, "") } { document_readers(["docs/runbook.md", "docs/other-guide.md"], ["a.sh", "b.sh", "c.sh"])? }
+    assert found == [("docs/other-guide.md", "b.sh"), ("docs/runbook.md", "a.sh")]
+}
+
+test "a module that stands for its folder is imported by the folder's name" {
+    for path in ["a/pkg/cost/__init__.py", "a/pkg/cost/index.ts", "a/pkg/cost/mod.rs", "a/pkg/cost/main.go"] { assert reference_keys(path) == ["pkg/cost", "pkg.cost"] }
+    assert reference_keys("a/pkg/cost/total.py") == ["cost/total", "cost.total"]
+}
+
+test "only a whole relative path in quotes is an import of a file" {
+    assert imports("tests/a.test.ts", "import './cost'", "tests/cost.ts") && imports("tests/a.test.ts", "import \"../src/cost.js\"", "src/cost.ts")
+    for text in ["import 'cost'", "import './cost", "'./co\nst'", "'./co st'", "import './cost2'"] { assert !imports("tests/a.test.ts", text, "tests/cost.ts") }
+    assert !imports("tests/a.test.ts", "'./co st'", "tests/co st.ts") && !imports("tests/a.test.ts", "'./co\nst'", "tests/co\nst.ts")
+}
+
+test "every setup file that a config names is found, on one line or on several" {
+    assert setup_files("x: { setupFiles: [\n  './a.ts',\n  \"b\"\n], other: ['c'] }") == ["./a.ts", "b"]
+    assert setup_files("\"globalSetup\": 'a.ts',\n other: ['c']") == ["a.ts"]
+    assert setup_files("globalTeardown:'a'") == ["a"] && setup_files("mysetupFiles: ['a']").is_empty() && setup_files("setupFilesX: ['a']").is_empty() && setup_files("setupFiles ['a']").is_empty()
+}
+
+test "a document beside database tests is not one of them" {
+    let r = Rules.of(Inputs {})?
+    for path in ["supabase/tests/README.md", "supabase/tests/README.rst"] { assert !(r.lead([Changed { path: path.clone(), lines: 1 }], [], []) is .Full { .. }) }
+    assert r.lead([Changed { path: "supabase/tests/a.sql", lines: 1 }], [], []) is .Full { .. }
+}

@@ -79,6 +79,8 @@ test "whatever GitHub, git or the checkout do, doubt is the full suite" {
             ("curl-dies", small.clone(), Caller { fakes: [("curl", "curl \"$$@\" | head -c 60; kill -9 $$$$")] }),
             ("wrong-token", small.clone(), Caller { inputs: [("token", "wrong")] }),
             ("token-with-a-quote", small.clone(), Caller { inputs: [("token", "made-up-token\"\nurl = \"http://example.invalid")] }),
+            ("token-of-two-lines", small.clone(), Caller { inputs: [("token", "made-up\ntoken")] }),
+            ("token-with-a-backslash", small.clone(), Caller { inputs: [("token", "made-up\\token")] }),
             ("no-checkout", small.clone(), Caller { checkout: "false" }),
             // The machine still holds what an earlier job left.
             ("old-checkout", small.clone(), Caller { checkout: "$CHECKOUT; git checkout -q HEAD~1; exit 1" }),
@@ -111,6 +113,14 @@ test "a link counts as the file it leads to, and one to a folder is no file" {
             let w = World.new("tier-link", files, [], link)?
             assert "$link: ${w.tier(changing(["src/cost.ts"]), Caller { event: w.pull(), checkout: CHECKOUT })?.output("tier")}" == "$link: $want"
         }
+    }
+}
+
+test "a file whose folder is not there is missing, and one that is there and shut is a doubt" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        // What a sparse checkout leaves out, some of it with a file where the folder was.
+        let w = World.new("tier-gone", tested(), [("tools/a/b.sh", "true\n")], "")?
+        assert w.tier(changing(["src/cost.ts"]), Caller { event: w.pull(), checkout: "$CHECKOUT; rm -r tools; echo x > tools" })?.output("tier") == "core"
     }
 }
 

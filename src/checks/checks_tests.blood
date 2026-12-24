@@ -31,12 +31,17 @@ test "git that stops in the middle of an answer has failed, and is not a short l
     // Cut anywhere before the last line, it is refused.
     for n in 0..whole.len() - 13 { assert provide { Says([("git cat-file", ran(whole[0..n].clone()))]) } { try at_base("/", "base", asked) }.is_err() }
     assert provide { Says([("git diff", ran("R100\0old\0"))]) } { try touched("/", "base") }.is_err()
+    // Git is asked for `ab` here, which is another file.
+    assert provide { Says([("git cat-file", ran("aaaa blob 3\nabc\n"))]) } { at_base("/", "base", ["a\nb"])? }[0].is_none()
+    assert provide { Says([("git cat-file", ran("aaaa tree 3\nabc\n"))]) } { at_base("/", "base", ["ab"])? }[0].is_none()
     assert provide { Says([("git diff", Ran { end: .TimeOut, out: [] })]) } { try touched("/", "base") } is .Err(e) && e.why.contains("over 60 seconds")
 }
 
 test "added lines are read from a patch, also when code in it looks like a patch" {
     let patch = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,3 @@\n--- a/not\n-old\n+++ b/not\n+@@ -9 +9,9 @@\n+c\n@@ -9 +20 @@\n-d\n+e\ndiff --git \"a/q\\\"\\303\\251\\n\" \"b/q\"\n--- a/q\n+++ \"b/q\\\"\\303\\251\\n\"\n@@ -0,0 +1 @@\n+f\ndiff --git a/s p b/s p\n+++ b/s p\t\n@@ -4,0 +5,2 @@\n+g\n+h\n"
     let g = provide { Says([("git diff", ran(patch))]) } { gained("/", "base")? }
+    // A file that only lost lines gained nothing.
+    assert provide { Says([("git diff", ran("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,0 @@\n-a\n-b\n"))]) } { gained("/", "base")? }.is_empty()
     assert [x.path.clone() for x in g] == ["x", "q\"é\n", "s p"]
     assert g[0].has(1) && g[0].has(3) && !g[0].has(4) && !g[0].has(9) && g[0].has(20) && !g[0].has(21)
     assert g[2].has(6) && !g[2].has(4)
@@ -177,10 +182,11 @@ test "no text can leave its place in the log, an output or a table" {
 }
 
 test "the kind of file system is that of the device" {
-    let mounts = "36 35 98:0 / /mnt rw shared:1 - ext4 /dev/a rw\n37 35 0:42 / /lazy rw - fuse.lazy lazy rw\ngarbage\n38 1 x:y - z\n"
+    let mounts = "36 35 98:0 / /mnt rw shared:1 - ext4 /dev/a rw\n37 35 0:42 / /lazy rw - fuse.lazy lazy rw\ngarbage\n38 1 x:y - z\n38 x - z\n38 1 98 - z\n39 1 98:7 / /a rw ext4\n40 1 98:9 - xfs /dev/b rw\n"
     assert file_system(mounts, std.os.linux_makedev(0, 42)) == "fuse.lazy"
     assert file_system(mounts, std.os.linux_makedev(98, 0)) == "ext4"
-    assert file_system(mounts, std.os.linux_makedev(98, 1)) == ""
+    assert file_system(mounts, std.os.linux_makedev(98, 9)) == "xfs"
+    for n in [1u32, 7u32] { assert file_system(mounts, std.os.linux_makedev(98, n)) == "" }
 }
 
 test "an answer from GitHub counts only when it says 200" {
@@ -188,4 +194,64 @@ test "an answer from GitHub counts only when it says 200" {
     assert page.more && page.body == "[1]"
     assert !answer_in("HTTP/1.1 200 OK\r\nx-link: rel=\"next\"\r\n\r\n[]")?.more
     for bad in ["", "HTTP/2 403\r\n\r\n{}", "HTTP/2 200\r\n", "HTTP/2 301\r\n\r\n[]", "200\r\n\r\n[]", "HTTP/2 2000\r\n\r\n[]"] { assert (try answer_in(bad)).is_err() }
+}
+
+test "a reader that cannot start is not one that stopped at a file" {
+    let r = read_four([Ran { end: .Code { code: 2 }, out: [] }, ran("${told(0)}${told(1)}${told(2)}")])
+    assert r.unread == [("f0", "the reader could not start")]
+}
+
+/// Lists these files as the ones git has.
+fn listing(paths_: [str]) -> Vec<(str, Ran)> { [("git ls-files", ran(std.text.join(["100644 a 0\t$p\0" for p in paths_], "")))] }
+
+/// What is said when everything in `a/` is excluded.
+fn warned(files: Vec<str>) -> str fails { std.sys.IoError } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Says(listing(files)) } {
+        for f in files { std.sys.Fs.make_dir_all("/r/${paths.folder(f)}")?; std.sys.write_text("/r/$f", if f.ends_with("act.ts") { "\"use server\"\n" } else if f.ends_with("act2.ts") { "'use server'\n" } else { "x\n" })? }
+        warn_of_hidden_servers(Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }, ["a/**"])
+        std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+    }
+}
+test "server code that an exclusion hides is told of, ten times at most" {
+    let hidden: Vec<str> = ["a/app/x/route.ts", "a/app/x/route.js", "a/app/api/x.ts", "a/pages/api/x.ts", "a/server/x.py", "a/workers/x.ts", "a/functions/x.ts", "a/convex/x.ts", "a/act.ts", "a/act2.ts"]
+    let quiet: Vec<str> = ["a/lib/route.ts", "a/app/x/page.ts", "a/server/x.txt", "a/web.ts", "b/server/x.ts"]
+    for f in hidden { assert "$f ${warned([f.clone()])?.contains("file=$f,line=1,")}" == "$f true" }
+    for f in quiet { assert "$f ${warned([f.clone()])?}" == "$f " }
+    hidden.push("a/server/last.ts")
+    assert warned(hidden)?.lines().len() == SHOWN
+}
+
+test "a script outside the repository is not read" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/r")?
+        std.sys.write_text("/r/a.sh", "in")?
+        std.sys.write_text("/b.sh", "out")?
+        std.sys.write_text("/r/large.sh", " ".repeat(MAX_BYTES + 1))?
+        provide { InRepository("/r") } {
+            assert workflows.Scripts.text("a.sh") == Option<str>.Some("in") && workflows.Scripts.text("x/../a.sh") == Option<str>.Some("in")
+            for path in ["../b.sh", "x/../../b.sh", "/b.sh", ".", "none.sh", "large.sh"] { assert workflows.Scripts.text(path).is_none() }
+        }
+    }
+}
+
+test "what fallow says of a change is what the change brought in" {
+    let said = "{\"dead_code\":{\"unused_exports\":[{\"path\":\"b.ts\",\"line\":4,\"export_name\":\"n\",\"introduced\":true},{\"path\":\"old.ts\",\"introduced\":false},{\"path\":\"odd.ts\",\"introduced\":\"yes\"},{\"introduced\":true}],\"entry_points\":[{\"path\":\"e.ts\",\"introduced\":true}],\"workspace_diagnostics\":[{\"path\":\"w.ts\",\"introduced\":true}]},\"complexity\":{\"findings\":[{\"path\":\"c.ts\",\"line\":1,\"introduced\":true},{\"path\":\"d.ts\",\"line\":2,\"attribution\":\"worsened\"},{\"path\":\"f.ts\",\"attribution\":\"unchanged\"}]},\"duplication\":{\"clone_regions\":[{\"introduced\":true,\"instances\":[{\"file\":\"g.ts\",\"start_line\":7,\"added\":true},{\"file\":\"h.ts\",\"added\":false}]},{\"introduced\":false,\"instances\":[{\"file\":\"i.ts\",\"added\":true}]}]}}"
+    let found = introduced(std.json.Value.parse_bytes(std.bytes.of_str(said))?)
+    assert ["${f.rule} ${f.path}:${f.line}" for f in found] == ["unused_exports b.ts:4", "complexity c.ts:1", "complexity d.ts:2", "duplication g.ts:7"]
+    let whole = "{\"check\":{\"unused_files\":[{\"path\":\"a\"},{\"path\":\"b\"}],\"entry_points\":[{\"path\":\"c\"}],\"workspace_diagnostics\":[{\"path\":\"c\"}]},\"health\":{\"findings\":[{\"path\":\"a\"}]},\"dupes\":{\"clone_groups\":[{}]}}"
+    let counts = categories(std.json.Value.parse_bytes(std.bytes.of_str(whole))?)
+    let total: u64 = 0
+    for (_, n) in counts { total += n }
+    assert counts.len() == 3 && total == 4
+}
+
+test "a finding's line is the one oxlint gives, or is counted from where it starts" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/r")?
+        std.sys.write_text("/r/a.ts", "a\nb\nc\n")?
+        for (label, want) in [("{\"span\":{\"offset\":2,\"length\":1,\"line\":9}}", 9u64), ("{\"span\":{\"offset\":4,\"length\":1}}", 3u64), ("", 1u64)] {
+            let r = oxlint_report("{\"diagnostics\":[{\"message\":\"m\",\"code\":\"eslint(x)\",\"filename\":\"a.ts\",\"labels\":[$label]}],\"number_of_files\":1,\"number_of_rules\":$OXLINT_RULES}")?
+            assert line_of("/r", r.diagnostics[0]) == want
+        }
+    }
 }

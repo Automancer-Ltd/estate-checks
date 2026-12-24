@@ -15,6 +15,8 @@ no-curl: could not classify no answer from GitHub, running the full suite
 curl-dies: could not classify no answer from GitHub, running the full suite
 wrong-token: could not classify GitHub answered 401, running the full suite
 token-with-a-quote: could not classify a request that cannot be written, running the full suite
+token-of-two-lines: could not classify a request that cannot be written, running the full suite
+token-with-a-backslash: could not classify a request that cannot be written, running the full suite
 no-checkout: could not classify git rev-parse failed: fatal: not a git repository or any of the parent directories: .git, running the full suite
 old-checkout: could not classify the checkout is not the commit under test, running the full suite
 empty-checkout: could not classify git rev-parse failed: fatal: not a git repository or any of the parent directories: .git, running the full suite
