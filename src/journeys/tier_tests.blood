@@ -202,25 +202,38 @@ test "each reason for the full suite is reached through the action, and without 
     }
 }
 
-test "the limits of a small change are the same left out, empty and written, and a caller's own count instead" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
-        // Each input, its default, and one more than nothing for a caller's own.
-        for (input, limit, own) in [("small-max-files", tier.SMALL_FILES, 1u64), ("small-max-lines", tier.SMALL_LINES, 2u64), ("core-max-tests", tier.CORE_TESTS, 1u64)] {
-            for (given, most) in [(Option<str>.None, limit), (.Some(""), limit), (.Some(" "), limit), (.Some("$limit"), limit), (.Some("$own"), own), (.Some("${limit + 1}"), limit + 1)] {
-                // Less than the limit needs no run: the tests of the rule itself prove that one more never makes a tier cheaper.
-                for n in [most, most + 1] {
-                    let (files, tests, lines) = match input { "small-max-files" => (n, 1u64, 1u64), "small-max-lines" => (1u64, 1u64, n), _ => (1u64, n, 1u64) }
-                    let all: Vec<(str, str)> = [("src/f$i.ts", CODE) for i in 0..files]
-                    for k in 0..tests { all.push(("tests/t$k.test.ts", std.text.join(["import \"../src/f$i\";\n" for i in 0..files], ""))) }
-                    let w = World.new("tier-limits", all, [], "")?
-                    let sources: Vec<str> = ["src/f$i.ts" for i in 0..files]
-                    let answers = changing(sources)
-                    answers[0].body = answers[0].body.replace("\"additions\":1", "\"additions\":$lines")
-                    let o = w.tier(answers, Caller { event: w.pull(), checkout: CHECKOUT, inputs: if given is .Some(v) { [(input.clone(), v.clone())] } else { [] } })?
-                    assert "$input ${given ?? "left out"}, $n: ${o.output("tier")}" == "$input ${given ?? "left out"}, $n: ${if n <= most { "core" } else { "standard" }}"
-                }
-            }
+/// Where one limit does not hold: left out, empty, written, and `own`, a caller's.
+fn unheld(input: str, limit: u64, own: u64) -> str needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.tasks.Tasks } fails { NotKnown, std.sys.IoError } {
+    let wrong: Vec<str> = []
+    for (given, most) in [(Option<str>.None, limit), (.Some(""), limit), (.Some(" "), limit), (.Some("$limit"), limit), (.Some("$own"), own), (.Some("${limit + 1}"), limit + 1)] {
+        // Less than the limit needs no run: the tests of the rule itself prove that one more never makes a tier cheaper.
+        for n in [most, most + 1] {
+            let (files, tests, lines) = match input { "small-max-files" => (n, 1u64, 1u64), "small-max-lines" => (1u64, 1u64, n), _ => (1u64, n, 1u64) }
+            let all: Vec<(str, str)> = [("src/f$i.ts", CODE) for i in 0..files]
+            for k in 0..tests { all.push(("tests/t$k.test.ts", std.text.join(["import \"../src/f$i\";\n" for i in 0..files], ""))) }
+            let w = World.new("tier-limits-$input", all, [], "")?
+            let sources: Vec<str> = ["src/f$i.ts" for i in 0..files]
+            let answers = changing(sources)
+            answers[0].body = answers[0].body.replace("\"additions\":1", "\"additions\":$lines")
+            let o = w.tier(answers, Caller { event: w.pull(), checkout: CHECKOUT, inputs: if given is .Some(v) { [(input.clone(), v.clone())] } else { [] } })?
+            let want = if n <= most { "core" } else { "standard" }
+            if o.output("tier") != want { wrong.push("$input ${given ?? "left out"}, $n: ${o.output("tier")}, not $want") }
         }
+    }
+    std.text.join(wrong, "; ")
+}
+// One test each, so that they run side by side.
+test "the limit on files is the same left out, empty and written, and a caller's own counts instead" {
+    provide { std.sys.Host, std.tasks.PoolTasks } { assert unheld("small-max-files", tier.SMALL_FILES, 1)? == "" }
+}
+test "the limit on lines is the same left out, empty and written, and a caller's own counts instead" {
+    provide { std.sys.Host, std.tasks.PoolTasks } { assert unheld("small-max-lines", tier.SMALL_LINES, 2)? == "" }
+}
+test "the limit on tests is the same left out, empty and written, and a caller's own counts instead" {
+    provide { std.sys.Host, std.tasks.PoolTasks } { assert unheld("core-max-tests", tier.CORE_TESTS, 1)? == "" }
+}
+test "the manifest and the README name the same limits as the program" {
+    provide { std.sys.Host } {
         // The manifest and the README name the same numbers as the program.
         let (manifest, readme) = (std.sys.Fs.read_text("tier/action.yml")?, std.sys.Fs.read_text("tier/README.md")?)
         for n in [tier.SMALL_FILES, tier.SMALL_LINES, tier.CORE_TESTS] { assert manifest.contains("Empty means $n.") }

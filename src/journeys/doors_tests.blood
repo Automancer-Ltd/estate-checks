@@ -24,28 +24,32 @@ fn verdict(o: Outcome, says: str) -> str {
     "${if o.failed { "fails" } else { "goes on" }}, $found found, ${if noted { "noted" } else { "no note" }}, ${if o.summary.contains(says) { "in the summary" } else { "not in the summary" }}"
 }
 
-/// A pull request that brings the fault must be told of it, and one that mends it must not.
-fn opens(doors: Vec<Door>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { NotKnown, flow.Broken, std.sys.IoError, std.json.Bad, std.Malformed } {
+/// Whether each door of one share opens. The shares of a long list are tests of their own, so that they run side by side.
+fn opens(doors: Vec<Door>, share: u64, shares: u64) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { NotKnown, flow.Broken, std.sys.IoError, std.json.Bad, std.Malformed } {
     let shut = false
-    for d in doors {
-        let says = if d.says.is_empty() { d.rule.clone() } else { d.says.clone() }
-        for (text, before, want) in [
-            (d.wrong.clone(), d.right.clone(), "${if d.fails { "fails" } else { "goes on" }}, 1 found, noted, in the summary"),
-            (d.right.clone(), d.wrong.clone(), "goes on, 0 found, no note, not in the summary"),
-        ] {
-            let files = [f.clone() for f in spotless() if f.0 != d.path]
-            for f in d.beside { files.push(f.clone()) }
-            files.push((d.path.clone(), before.clone()))
-            let w = World.new("door-${d.rule.replace("/", "-")}", files, [(d.path.clone(), text.clone())], "")?
-            let o = w.run(Caller { event: w.pull(), inputs: d.inputs.clone() })?
-            let got = verdict(o, says)
-            if got != want { shut = true; let _ = try std.sys.Stdio.write_err_bytes(std.bytes.of_str("${d.rule}\n  wanted: $want\n  got:    $got\n${o.log}\n")) }
-        }
+    for i in 0..doors.len() { if i % shares == share && !is_open(i, doors[i])? { shut = true } }
+    !shut
+}
+/// A pull request that brings the fault must be told of it, and one that mends it must not.
+fn is_open(number: u64, d: Door) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { NotKnown, flow.Broken, std.sys.IoError, std.json.Bad, std.Malformed } {
+    let shut = false
+    let says = if d.says.is_empty() { d.rule.clone() } else { d.says.clone() }
+    for (text, before, want) in [
+        (d.wrong.clone(), d.right.clone(), "${if d.fails { "fails" } else { "goes on" }}, 1 found, noted, in the summary"),
+        (d.right.clone(), d.wrong.clone(), "goes on, 0 found, no note, not in the summary"),
+    ] {
+        let files = [f.clone() for f in spotless() if f.0 != d.path]
+        for f in d.beside { files.push(f.clone()) }
+        files.push((d.path.clone(), before.clone()))
+        let w = World.new("door-${d.rule.replace("/", "-")}-$number", files, [(d.path.clone(), text.clone())], "")?
+        let o = w.run(Caller { event: w.pull(), inputs: d.inputs.clone() })?
+        let got = verdict(o, says)
+        if got != want { shut = true; let _ = try std.sys.Stdio.write_err_bytes(std.bytes.of_str("${d.rule}\n  wanted: $want\n  got:    $got\n${o.log}\n")) }
     }
     !shut
 }
 
-test "each call with no time limit is found through the action, and none in the same repository mended" {
+fn call_doors() -> Vec<Door> {
     let doors: Vec<Door> = [
         Door { rule: "fetch-no-signal", path: "src/b.ts", wrong: "fetch(\"https://example.invalid\")\n", right: "fetch(\"https://example.invalid\", { signal: AbortSignal.timeout(5000) })\n" },
         Door { rule: "axios-no-timeout", path: "src/b.ts", wrong: "import axios from \"axios\"\naxios.get(\"https://example.invalid\")\n", right: "import axios from \"axios\"\naxios.get(\"https://example.invalid\", { timeout: 5000 })\n" },
@@ -62,14 +66,16 @@ test "each call with no time limit is found through the action, and none in the 
         Door { rule: "workflow-curl-no-timeout", path: CI, wrong: CLEAN_WORKFLOW.replace("echo ok", "curl https://example.invalid"), right: CLEAN_WORKFLOW.clone() },
         Door { rule: "workflow-wget-no-timeout", path: CI, wrong: CLEAN_WORKFLOW.replace("echo ok", "wget https://example.invalid"), right: CLEAN_WORKFLOW.clone() },
     ]
-    provide { std.sys.Host } { assert opens(doors)? }
+    doors
 }
+test "each call with no time limit is found through the action, and none in the same repository mended: share 1 of 2" { provide { std.sys.Host } { assert opens(call_doors(), 0, 2)? } }
+test "each call with no time limit is found through the action, and none in the same repository mended: share 2 of 2" { provide { std.sys.Host } { assert opens(call_doors(), 1, 2)? } }
 
 const CI: str = ".github/workflows/ci.yml"
 /// All that the workflow rules ask for.
 const GOOD_WORKFLOW: str = "on:\n  push:\n    branches: [main]\n  pull_request:\nconcurrency:\n  group: ci-$${{ github.ref }}\njobs:\n  check:\n    runs-on: $${{ fromJSON(vars.CI_RUNNER || '\"ubuntu-latest\"') }}\n    timeout-minutes: 20\n    steps:\n      - uses: Automancer-Ltd/estate-checks/disk-ready@v1\n      - run: echo ok\n"
 
-test "each workflow rule is found through the action, and none in the same repository mended" {
+fn workflow_doors() -> Vec<Door> {
     let more_jobs = std.text.join(["  more$i:\n    runs-on: $${{ fromJSON(vars.CI_RUNNER || '\"ubuntu-latest\"') }}\n    timeout-minutes: 20\n    steps:\n      - uses: Automancer-Ltd/estate-checks/disk-ready@v1\n      - run: echo ok\n" for i in 1..4u64], "")
     let of_target = "on:\n  pull_request_target:\nconcurrency:\n  group: ci-$${{ github.ref }}\njobs:\n  check:\n    runs-on: $${{ fromJSON(vars.CI_RUNNER || '\"ubuntu-latest\"') }}\n    timeout-minutes: 20\n    steps:\n      - uses: Automancer-Ltd/estate-checks/disk-ready@v1\n      - uses: actions/checkout@v7\n        with:\n          persist-credentials: false\n          ref: main\n      - run: npm test\n"
     // Each changes one thing in the workflow that is right.
@@ -107,8 +113,11 @@ test "each workflow rule is found through the action, and none in the same repos
     }
     // The gate. A job with no limit is also a warning of its own, which is off here.
     doors.push(Door { rule: "install-unbounded", says: "Step installs packages with no timeout", path: CI, wrong: GOOD_WORKFLOW.replace("    timeout-minutes: 20\n", "").replace("echo ok", "npm ci"), right: GOOD_WORKFLOW.replace("echo ok", "npm ci"), fails: true, inputs: [("check-workflows", "false")] })
-    provide { std.sys.Host } { assert opens(doors)? }
+    doors
 }
+test "each workflow rule is found through the action, and none in the same repository mended: share 1 of 3" { provide { std.sys.Host } { assert opens(workflow_doors(), 0, 3)? } }
+test "each workflow rule is found through the action, and none in the same repository mended: share 2 of 3" { provide { std.sys.Host } { assert opens(workflow_doors(), 1, 3)? } }
+test "each workflow rule is found through the action, and none in the same repository mended: share 3 of 3" { provide { std.sys.Host } { assert opens(workflow_doors(), 2, 3)? } }
 
 test "each group of lint rules, oxlint and fallow are found through the action, and nothing in the same repository mended" {
     let doors: Vec<Door> = [
@@ -121,7 +130,7 @@ test "each group of lint rules, oxlint and fallow are found through the action, 
         Door { rule: "eslint/no-debugger", path: "src/b.ts", wrong: "debugger\nexport const b = 1\n", right: "export const b = 1\n" },
         Door { rule: "unused-export", says: "unused_exports", path: "src/b.ts", wrong: "export const b = 1\nexport const c = 2\n", right: "export const b = 1\n", beside: [("package.json", "{\"name\":\"t\",\"version\":\"1.0.0\",\"main\":\"src/index.ts\"}\n"), (".fallowrc.json", "{}\n"), ("src/index.ts", "import { a } from \"./a\"\nimport { b } from \"./b\"\nconsole.log(a(b))\n")] },
     ]
-    provide { std.sys.Host } { assert opens(doors)? }
+    provide { std.sys.Host } { assert opens(doors, 0, 1)? }
 }
 
 test "every lint rule of ours gives through the action what its contract says" {
@@ -157,7 +166,7 @@ test "each fault in Blood code is found through the action, and none in the same
             right: "namespace shop\nfn f() -> str { std.sys.Fs.read_text(\"prices\") catch { std.sys.IoError { kind: .NotFound, .. } => \"\", _ => ? } }\n",
         },
     ]
-    provide { std.sys.Host } { assert opens(doors)? }
+    provide { std.sys.Host } { assert opens(doors, 0, 1)? }
 }
 
 test "each line about today's version names a run that shows it, and none is missing or poorer" {
