@@ -330,7 +330,8 @@ Nothing they write, and no name they read. [BESIDE-TODAY.md](BESIDE-TODAY.md) ha
 | Both programs built again and compared | `v1` | Before `v1` moves: the workflow "Prove a release" |
 | Old against new on 84 repositories | The same findings | By hand: it needs private code |
 
-On four processors `tools/check` takes 36 s with nothing kept and 9 to 12 s with Blood's store from the run before, which CI keeps.
+On four processors of a busy rented machine `tools/check` takes about 80 s with nothing kept, and about 40 s with Blood's store from the run before,
+which CI keeps. CI must stay under 2 minutes in its one job. What takes longer, such as the 84 repositories, is one command on a machine of our own.
 
 ## Moving over, and back
 

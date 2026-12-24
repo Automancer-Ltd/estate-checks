@@ -59,7 +59,7 @@ jobs:
         run: |
           echo "$COUNTS"
           [[ "$COUNTS" =~ ^[0-9]+(\ [0-9]+){5}$ ]]
-      # It only ever grows. Past 1 GB it is not kept, and the next run starts from an older one or from nothing: 36 seconds, not 12.
+      # It only ever grows. Past 1 GB it is not kept, and the next run starts from an older one or from nothing: about twice the time.
       - id: store
         if: ${{ !cancelled() }}
         run: echo "small=$([ "$(du -sm .blood | cut -f1)" -lt 1000 ] && echo yes)" >> "$GITHUB_OUTPUT"
