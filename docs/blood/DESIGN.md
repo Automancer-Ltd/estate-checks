@@ -93,7 +93,7 @@ none only here, and one only in Semgrep, which was wrong.
 program is in that download, so there is no second one.
 
 - **Releases are commits of their own.** `main` holds source and no programs. `tools/release` builds both and makes a commit on top of the
-  source that holds the manifests, `run.sh`, two settings files, the allowlist, the README, `bin/Linux-X64`, `bin/Linux-ARM64`, and the name of
+  source that holds the manifests, `run.sh`, two settings files, the allowlist, the README, the licences, `bin/Linux-X64`, `bin/Linux-ARM64`, and the name of
   the source commit. The numbered tag points there, and so does `v1`.
 - **Size:** 3.2 MB in the download, for both programs together. Every job that waits for its disk downloads this too, so the release holds
   nothing else. The download before was 0.6 MB, and then fetched 336 MB more.

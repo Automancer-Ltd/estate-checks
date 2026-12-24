@@ -144,7 +144,7 @@ A command inside `timeout 300 ...` is fine. An exception is a row, with its reas
 
 263 rules for JavaScript and TypeScript, warnings only: 219 of [oxlint](https://oxc.rs)'s own, run by oxlint, and 44 about types, Effect and
 tests from the [Rat Stack](https://github.com/joelhooks/rat-stack), which this program runs itself. [docs/blood/RULES.md](docs/blood/RULES.md)
-lists the 44. On a pull request only added lines count. Your own lint
+lists the 44, and [licences/README.md](licences/README.md) says whose they were. On a pull request only added lines count. Your own lint
 settings are not used here, and `oxlint-disable` and `eslint-disable` comments work as usual.
 
 ### Dead code, duplication and complexity

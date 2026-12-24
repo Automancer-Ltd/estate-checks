@@ -64,7 +64,7 @@ any line says that something is missing or poorer.
 
 | Today | Ours | Missing or poorer | Better | Seen in |
 |---|---|---|---|---|
-| More than 3 PR-eligible jobs in one workflow (`pr-job-fanout`) | the same | no |  | `doors_tests.blood` |
+| More than 3 PR-eligible jobs in one workflow (`pr-job-fanout`) | the same | no | A job with `if: github.event_name != 'pull_request'` is no longer counted as one that runs on a pull request. Today any mention of `pull_request` in an `if:` counts, also one that keeps the job off. In 84 repositories that gives 4 false alarms, and nothing else differs | `doors_tests.blood` |
 | Oversized paid runner on a PR-triggered workflow (`oversized-paid-runner`) | the same | no |  | `doors_tests.blood` |
 | vars.CI_RUNNER job lacks a disk-ready step (`boat-missing-disk-ready`) | the same | no |  | `doors_tests.blood` |
 | pull_request types include ready_for_review (`pr-ready-for-review-trigger`) | the same | no |  | `doors_tests.blood` |

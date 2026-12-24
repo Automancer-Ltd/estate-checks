@@ -14,7 +14,7 @@ trap 'rm -rf "$work"' EXIT
 
 # The files that go along with the programs. tools/verify-release allows no others.
 umask 022
-plain="action.yml tier/action.yml disk-ready/action.yml disk-ready/wait.sh fallow/action.yml fallow/base.json lint/oxlint.json install-timeout-allowlist.tsv run.sh README.md"
+plain="action.yml tier/action.yml disk-ready/action.yml disk-ready/wait.sh fallow/action.yml fallow/base.json lint/oxlint.json install-timeout-allowlist.tsv run.sh README.md licences/README.md licences/blood/LICENSE licences/blood/THIRD-PARTY-NOTICES.md licences/blood/UNICODE-LICENSE.txt"
 mkdir -p "$out/bin"
 out="$(cd "$out" && pwd)"
 for f in $plain; do mkdir -p "$out/$(dirname "$f")"; cp -p "$f" "$out/$f"; done
