@@ -8,7 +8,10 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
     let (first, second) = (std.sys.Env.arg(1) ?? "", std.sys.Env.arg(2) ?? "")
     if command == "read" { return work(first) }
     if command == "disk" { return disk_step(first, second, std.sys.Env.arg(3) ?? "0") }
-    provide { std.tasks.PoolTasks, Programs.Live(inherited()) } {
+    let own = try new_folder("estate-checks")
+    // With no folder of its own a run can still answer: whatever it cannot write there is said to be missing.
+    let at = if own is .Ok(f) { f.path() } else { "${temporary()}/no folder of its own" }
+    let code = provide { std.tasks.PoolTasks, Programs.Live(inherited()), OnDisk(at) } {
         let r = Run.from_runner()
         match command {
             "base" => base_step(r, variable("FETCH_TOKEN")),
@@ -24,10 +27,12 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
             _ => { say(USAGE); 2 },
         }
     }
+    match move own { .Ok(f) => std.r#test.TempDir.close_quiet(move f), .Err(_) => {} }
+    code
 }
 
 /// Every check on a folder, before a push. The exit code is what the steps would have given.
-fn check_folder(folder: str, base: str) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
+fn check_folder(folder: str, base: str) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
     let here = std.sys.Env.var_non_empty("PWD") ?? "."
     let root = if folder.is_empty() || folder == "." { here } else if folder.starts_with("/") { folder.clone() } else { "$here/$folder" }
     let r = Run { root, event: if base.is_empty() { "" } else { "pull_request" }, base: base.clone(), home: action_home(), owner: "", branch: "", repository: "" }

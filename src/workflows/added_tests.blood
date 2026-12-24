@@ -1,0 +1,66 @@
+// What a pull request adds to a workflow, and what it only touches.
+namespace workflows
+
+const OLD: str = """
+name: ci
+on:
+  push:
+    branches: [main]
+concurrency:
+  group: a
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo hello
+      - name: greet
+        run: echo "$${{ github.event.pull_request.title }}"
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "$${{ github.head_ref }}"
+"""
+const NOBODY: Setting = Setting { owner: "", default_branch: "main", repository: "" }
+
+/// The rules that a change of `OLD` breaks anew, with their lines.
+fn news(now: str) -> str {
+    let found = provide { Held([]) } { added(std.bytes.of_str(now), std.bytes.of_str(OLD), NOBODY) }
+    std.text.join(["${f.rule}:${f.line}" for f in found], " ")
+}
+/// `OLD` with one text in the place of another that it has.
+fn with(old: str, new: str) -> str { assert OLD.contains(old); OLD.replace(old, new) }
+
+test "a change adds the warnings it brings, and none that it only moves or touches" {
+    let there = provide { Held([]) } { check(std.bytes.of_str(OLD), NOBODY) }
+    assert there.len() == 5
+    let (a, b) = (OLD.find("  check:") ?? 0, OLD.find("  build:") ?? 0)
+    let turned = "${OLD[0..a]}${OLD[b..OLD.len()]}\n${OLD[a..b]}"
+    for (what, now, want) in [
+        ("nothing", OLD.clone(), ""),
+        ("an echo", with("echo hello", "echo hello again"), ""),
+        ("lines above", with("name: ci\n", "# one\n# two\nname: ci\n"), ""),
+        ("a step above that is fine", with("  check:\n    runs-on: ubuntu-latest\n    steps:\n", "  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: date\n"), ""),
+        ("the version of an action", with("checkout@v4", "checkout@v5"), ""),
+        ("a job's name", with("  build:", "  make:"), ""),
+        ("the order of the jobs", turned, ""),
+        // The step has no name and says something else, but stands where it stood.
+        ("a script that was wrong before", with("echo \"$${{ github.head_ref }}\"", "echo now \"$${{ github.head_ref }}\""), ""),
+        ("one more step", with("      - run: echo hello\n", "      - run: echo hello\n      - run: echo $${{ github.head_ref }}\n"), "untrusted-input-in-script:13"),
+        ("one more checkout, the same as the first", with("      - run: echo hello\n", "      - run: echo hello\n      - uses: actions/checkout@v4\n"), "checkout-persists-credentials:13"),
+        ("a limit gone", with("    timeout-minutes: 30\n", ""), "job-missing-timeout:15"),
+        ("a limit gone, and one mended", with("    timeout-minutes: 30\n", "").replace("  check:\n", "  check:\n    timeout-minutes: 30\n"), "job-missing-timeout:16"),
+        ("a timer", with("on:\n", "on:\n  schedule: [{ cron: \"0 0 * * *\" }]\n"), "workflow-schedule-trigger:3"),
+        ("one more job", "$OLD\n  more:\n    runs-on: ubuntu-latest\n    timeout-minutes: 30\n    steps:\n      - uses: actions/checkout@v4\n", "checkout-persists-credentials:25"),
+    ] { assert "$what: ${news(now)}" == "$what: $want" }
+}
+
+test "a workflow that nobody can read is told of each time, and one that nobody could read before is all new" {
+    assert news("a: [\n").starts_with("workflow-unparsable")
+    provide { Held([]) } {
+        assert added(std.bytes.of_str(OLD), std.bytes.of_str("a: [\n"), NOBODY).len() == 5
+        assert added(std.bytes.of_str("a: [\n"), std.bytes.of_str("a: [\n"), NOBODY).len() == 1
+    }
+}

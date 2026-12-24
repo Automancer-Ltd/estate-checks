@@ -63,6 +63,18 @@ pub fn line_start(s: [u8], i: u64) -> u64 { let a = std.num.min(i, s.len()); whi
 /// Where the line holding `i` ends, before its line break.
 pub fn line_end(s: [u8], i: u64) -> u64 { let b = std.num.min(i, s.len()); while b < s.len() && s[b] != '\n' { b += 1 }; b }
 
+/// The places in `these` that have no partner among `those`. Equal texts are partners, each to one other, so of three against two one is left.
+pub fn alone(these: Vec<str>, those: Vec<str>) -> Vec<u64> {
+    let left: Map<str, u64> = Map.new()
+    for t in those { left.insert(t.clone(), (left.get_cloned(t) ?? 0) + 1) }
+    let out: Vec<u64> = []
+    for i in 0..these.len() {
+        let n = left.get_cloned(these[i]) ?? 0
+        if n == 0 { out.push(i) } else { left.insert(these[i].clone(), n - 1) }
+    }
+    out
+}
+
 /// Finds line numbers fast: where each line starts.
 pub struct Lines { priv starts: Vec<u64> }
 pub fn Lines.of(s: [u8]) -> Lines {

@@ -6,7 +6,7 @@ const FALLOW_HEADING: str = "Estate Checks: Fallow"
 const FALLOW_CONFIG: str = ".fallowrc.json"
 
 /// The step's findings: on a pull request what it adds, elsewhere a count of everything.
-fn fallow_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+fn fallow_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     if !is_on("INPUT_CHECK_FALLOW") {
         output("findings_count", "0")
         say("Fallow skipped (check-fallow: false).")
@@ -17,6 +17,9 @@ fn fallow_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.
     let (has_own, has_package) = try {
         (std.sys.Fs.exists(own)?, std.sys.Fs.exists("${r.root}/package.json")?)
     } catch { std.sys.IoError { .. } => { return fallow_failed("the repository's own settings could not be looked at") } }
+    // Without the one it does not look, and without the other it looks for something else, so a sparse checkout that lacks them gets no answer.
+    let settings = listed(r.root, ["package.json", FALLOW_CONFIG]) catch { GitFailed { why } => { return fallow_failed("git could not list the files: $why") } }
+    for f in settings { if (f.path == "package.json" && !has_package) || (f.path == FALLOW_CONFIG && !has_own) { return fallow_failed("this checkout does not hold the repository's ${f.path}") } }
     let skipped = if !has_package {
         "Fallow: no package.json at the repository root; skipped."
     } else if r.is_pull() && !has_own {
@@ -35,8 +38,9 @@ fn fallow_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.
         return fallow_failed("the pull request base ${r.base} is not in the checkout. A pull request needs checkout with fetch-depth: 0.")
     }
     let files = tracked(r.root) catch { GitFailed { why } => { return fallow_failed("git could not list the files: $why") } }
-    let absent: u64 = 0
-    for t in files { if is_script(t.path) && size_of("${r.root}/${t.path}").is_none() { absent += 1 } }
+    let cover = Cover {}
+    for t in files { if is_script(t.path) { if size_of("${r.root}/${t.path}").is_none() { cover.absent += 1 } else { cover.read += 1 } } }
+    if cover.absent > 0 { cover.unknown.push("fallow follows imports from file to file, so without the files that are not here its answer may be wrong either way.") }
     let report = try { fallow_report(r, own, has_own)? } catch { EngineFailed { why } => { return fallow_failed(why) } }
     let p = Page.titled(FALLOW_HEADING)
     p.line("Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs/fallow). **Warning only; this never blocks.**")
@@ -47,7 +51,7 @@ fn fallow_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.
         in_order(mut found)
         total = found.len()
         annotate_first(found, "Fallow (warning only)")
-        p.line("$total finding(s) this pull request introduces.")
+        p.verdict(verdict(false, total, cover), "this pull request introduces no finding.", "$total finding(s) that this pull request introduces.")
         p.of_all(total, 0)
         p.line("")
         p.counts("Category", tally([f.rule.clone() for f in found]))
@@ -55,19 +59,16 @@ fn fallow_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.
     } else {
         let counts = categories(report)
         for (_, n) in counts { total += n }
-        p.line("$total finding(s) across the repository. Counts only; pull requests annotate what they introduce when the repository has a `$FALLOW_CONFIG`.")
+        p.verdict(verdict(false, total, cover), "no finding in ${cover.read} file(s).", "$total finding(s) across the repository.")
+        p.line("Counts only; pull requests annotate what they introduce when the repository has a `$FALLOW_CONFIG`.")
         p.line("")
         p.counts("Category", counts)
         say("Fallow: $total finding(s) across the repository.")
         for (name, n) in counts { say("  ${padded(n)}  $name") }
         if !r.branch.is_empty() && variable("REF_NAME") == r.branch { keep_report(report) }
     }
-    if absent > 0 {
-        let what = "fallow did not see $absent file(s) that this checkout does not hold, so its answer may be wrong."
-        say(what)
-        p.line("")
-        p.line(what)
-    }
+    cover.tell(FALLOW_TITLE, false)
+    p.cover(cover)
     p.publish()
     output("findings_count", "$total")
     say("fallow-count=$total")
@@ -75,33 +76,34 @@ fn fallow_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.
 }
 fn fallow_failed(why: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     output("findings_count", "0")
-    could_not_run(FALLOW_TITLE, FALLOW_HEADING, why)
     say("fallow-count=0")
-    0
+    could_not_run(FALLOW_TITLE, FALLOW_HEADING, why, false)
 }
 
 /// Leaves the whole report where the next step uploads it from.
 fn keep_report(report: std.json.Value) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    let folder = "${scratch_folder()}-fallow-report"
-    let saved = try { std.sys.Fs.make_dir_all(folder)?; std.sys.write_text("$folder/fallow-report.json", std.json.Value.encode(report))? }
-    if saved.is_ok() { output("report_dir", folder) } else { warn(FALLOW_TITLE, "the report could not be saved on the disk of this runner, so there is no artifact") }
+    let saved: Option<str> = try {
+        // Not the new folder itself: its name begins with a dot, and the upload passes over such.
+        let folder = "${std.r#test.TempDir.keep(new_folder("fallow")?)}/report"
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.write_text("$folder/fallow-report.json", std.json.Value.encode(report))?
+        folder
+    }
+    if saved is .Some(folder) { output("report_dir", folder) } else { warn(FALLOW_TITLE, "the report could not be saved on the disk of this runner, so there is no artifact") }
 }
 
 /// Runs fallow with the shared settings, and the repository's own on top.
-fn fallow_report(r: Run, own: str, has_own: bool) -> std.json.Value needs { Programs, std.sys.Env, std.sys.Fs } fails { EngineFailed } {
+fn fallow_report(r: Run, own: str, has_own: bool) -> std.json.Value needs { Programs, Desk, std.sys.Env, std.sys.Fs } fails { EngineFailed } {
     let .Some(e) = fallow(processor()) else { fail EngineFailed { why: "there is no fallow for this kind of processor" } }
     let program = ready(e)?
     // fallow wants paths relative to the settings that name others, so the shared ones are copied beside them.
-    let folder = "${scratch_folder()}/fallow"
-    let settings = "$folder/settings.json"
-    let written: Option<()> = try {
-        std.sys.Fs.make_dir_all(folder)?
-        std.sys.write_text("$folder/base.json", std.sys.Fs.read_text("${r.home}/fallow/base.json")?)?
+    let written: Option<str> = try {
+        let _ = Desk.keep("base.json", std.sys.Fs.read("${r.home}/fallow/base.json")?)?
         let extends: Vec<str> = ["./base.json"]
-        if has_own { extends.push(path_from(folder, own)) }
-        std.sys.write_text(settings, "{\"extends\":${std.json.encode(extends)}}")?
+        if has_own { extends.push(path_from(Desk.folder(), own)) }
+        Desk.keep("settings.json", std.bytes.of_str("{\"extends\":${std.json.encode(extends)}}"))?
     }
-    if written.is_none() { fail EngineFailed { why: "the shared settings could not be written to the disk of this runner" } }
+    let .Some(settings) = written else { fail EngineFailed { why: "the shared settings could not be written to the disk of this runner" } }
     let args: Vec<str> = if r.is_pull() { ["audit", "--base", r.base.clone()] } else { [] }
     for a in ["--root", r.root.clone(), "--config", settings.clone(), "--format", "json", "--quiet"] { args.push(a.clone()) }
     report_in(ask(e, program, r.root, args)?, r.is_pull())?

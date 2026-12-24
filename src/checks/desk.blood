@@ -1,0 +1,32 @@
+// This run's own folder: nobody else writes in it, and it is gone when the run ends.
+namespace checks
+
+/// Why a file could not be left there.
+struct NotKept { why: str }
+
+/// Several runs may share one temporary folder, in one step of a job or on one machine. Whatever a run writes for itself or for the programs it
+/// starts goes through here.
+shareable service Desk {
+    /// Where it is. A program that is told to write there fails when there is no such folder.
+    fn folder() -> str
+    /// Writes a file there, and says where it is.
+    fn keep(name: str, bytes: Vec<u8>) -> str fails { NotKept }
+}
+
+layer OnDisk(move at: str): Desk needs { std.sys.Fs } {
+    fn folder() -> str { at.clone() }
+    fn keep(name: str, bytes: Vec<u8>) -> str fails { NotKept } {
+        let path = "$at/$name"
+        std.sys.Fs.write(path, bytes) catch { std.sys.IoError { .. } => fail NotKept { why: "$name could not be written to the disk of this runner" } }
+        path
+    }
+}
+
+/// The folder the runner empties between jobs.
+fn temporary() -> str needs { std.sys.Env } { std.sys.Env.var_non_empty("RUNNER_TEMP") ?? "/tmp" }
+
+/// A new folder under a name that no other run has, for whoever made it to remove or to leave to a later step.
+fn new_folder(purpose: str) -> std.r#test.TempDir needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(temporary())?
+    std.r#test.TempDir.new_in(temporary(), purpose)?
+}

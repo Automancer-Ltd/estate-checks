@@ -48,7 +48,7 @@ const ENGINE_MEGABYTES: u64 = 4_096
 
 /// The engine's program, ready to run: from this machine's tool cache when it is there and still itself, else fetched.
 fn ready(e: Engine) -> str needs { Programs, std.sys.Env, std.sys.Fs } fails { EngineFailed } {
-    let cache = std.sys.Env.var_non_empty("RUNNER_TOOL_CACHE") ?? scratch_folder()
+    let cache = std.sys.Env.var_non_empty("RUNNER_TOOL_CACHE") ?? temporary()
     let folder = "$cache/estate-checks/${e.name}-${e.version}-${e.sum[0..12]}"
     let path = "$folder/${e.name}"
     if (try std.sys.Fs.read(path)) is .Ok(b) && sum_of(b) == e.sum { return path }
@@ -104,8 +104,8 @@ fn unpacked(archive: [u8], e: Engine) -> Vec<u8> fails { EngineFailed } {
 ///
 /// fallow keeps a cache, by itself in the repository. It is kept in our own folder: the checkout stays as it was, and a cache that came with the
 /// repository is not believed.
-fn ask(e: Engine, program: str, folder: str, args: Vec<str>) -> Vec<u8> needs { Programs, std.sys.Env } fails { EngineFailed } {
-    let r = Programs.run(Call { program: program.clone(), args: args.clone(), folder: folder.clone(), sees: .Nothing, with: ["FALLOW_TELEMETRY=off", "FALLOW_CACHE_DIR=${scratch_folder()}/fallow/cache", "NO_COLOR=1", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0"], seconds: ENGINE_SECONDS, megabytes: .Some(ENGINE_MEGABYTES) }) catch { NoStart { why } => fail EngineFailed { why } }
+fn ask(e: Engine, program: str, folder: str, args: Vec<str>) -> Vec<u8> needs { Programs, Desk } fails { EngineFailed } {
+    let r = Programs.run(Call { program: program.clone(), args: args.clone(), folder: folder.clone(), sees: .Nothing, with: ["FALLOW_TELEMETRY=off", "FALLOW_CACHE_DIR=${Desk.folder()}/fallow-cache", "NO_COLOR=1", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0"], seconds: ENGINE_SECONDS, megabytes: .Some(ENGINE_MEGABYTES) }) catch { NoStart { why } => fail EngineFailed { why } }
     match r.end {
         .Code { code } if code < 2 => r.out.clone(),
         .Code { code } => {

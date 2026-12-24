@@ -5,21 +5,16 @@ namespace checks
 struct Selection { jobs: Vec<Job>, absent: u64 = 0 }
 
 /// Joins jobs with what the base had, by writing each old text to a file for the workers.
-fn with_old_texts(r: Run, move jobs: Vec<Job>) -> Vec<Job> needs { Programs, std.sys.Env, std.sys.Fs } fails { GitFailed } {
+fn with_old_texts(r: Run, move jobs: Vec<Job>) -> Vec<Job> needs { Programs, Desk } fails { GitFailed } {
     let asked = [j.before_path.clone() for j in jobs if j.before_path.len() > 0]
     if asked.is_empty() { return jobs }
     let texts = at_base(r.root, r.base, asked)?
-    let folder = "${scratch_folder()}/base"
-    let made = try std.sys.Fs.make_dir_all(folder)
     let k: u64 = 0
     for j in mut jobs {
         if j.before_path.is_empty() { continue }
         // Git named this path in the base, so a missing text means this checkout holds only part of it.
         let .Some(text) = texts[k] else { fail GitFailed { why: "the base's ${j.before_path} is not in this checkout" } }
-        j.before = "$folder/$k"
-        if made.is_err() || (try std.sys.Fs.write(j.before, text.clone())).is_err() {
-            fail GitFailed { why: "the base's files could not be written to the disk of this runner" }
-        }
+        j.before = Desk.keep("base-$k", text) catch { NotKept { .. } => fail GitFailed { why: "the base's files could not be written to the disk of this runner" } }
         k += 1
     }
     jobs
@@ -34,22 +29,18 @@ const TEST_FILES: str = "*.test.*, *_test.py, tests/**, __tests__/**"
 const CALLS_TITLE: str = "Estate check could not run"
 const CALLS_HEADING: str = "Estate Checks: Unbounded Outside Calls"
 
-fn calls_step(move r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
+fn calls_step(move r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
     let strict = variable("INPUT_FAIL_ON_FINDINGS") == "true"
-    let stop = if strict { FAIL_JOB } else { 0 }
     if !variable("INPUT_RULES_PATH").is_empty() {
-        could_not_run(CALLS_TITLE, CALLS_HEADING, "rules-path names a Semgrep rules file, and this check no longer uses Semgrep. Remove the input.")
-        return stop
+        return could_not_run(CALLS_TITLE, CALLS_HEADING, "rules-path names a Semgrep rules file, and this check no longer uses Semgrep. Remove the input.", strict)
     }
     if !variable("INPUT_SEMGREP_VERSION").is_empty() { say("semgrep-version is no longer used: nothing here runs Semgrep.") }
     if r.is_pull() {
         if r.base.is_empty() {
-            could_not_run(CALLS_TITLE, CALLS_HEADING, "Pull request scanning requires a baseline commit SHA. To enable differential scanning, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0').")
-            return stop
+            return could_not_run(CALLS_TITLE, CALLS_HEADING, "Pull request scanning requires a baseline commit SHA. To enable differential scanning, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0').", strict)
         }
         if !has_commit(r.root, r.base) {
-            could_not_run(CALLS_TITLE, CALLS_HEADING, "Baseline commit ${r.base} could not be resolved in git history. To enable differential scanning on pull requests, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0').")
-            return stop
+            return could_not_run(CALLS_TITLE, CALLS_HEADING, "Baseline commit ${r.base} could not be resolved in git history. To enable differential scanning on pull requests, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0').", strict)
         }
     }
     let base = r.base.clone()
@@ -66,29 +57,34 @@ fn calls_step(move r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.
     let picked = try {
         let s = pick_calls(run, excludes)?
         Selection { jobs: with_old_texts(run, s.jobs)?, absent: s.absent }
-    } catch { GitFailed { why } => { could_not_run(CALLS_TITLE, CALLS_HEADING, "$why. A pull request needs checkout with fetch-depth: 0."); return stop } }
+    } catch { GitFailed { why } => { return could_not_run(CALLS_TITLE, CALLS_HEADING, "$why. A pull request needs checkout with fetch-depth: 0.", strict) } }
     let read = read_all(run.place(), picked.jobs, std.tasks.Tasks.width())
     let count = read.found.len()
+    let cover = Cover { read: picked.jobs.len() - read.unread.len(), absent: picked.absent, unread: read.unread.clone() }
+    let v = verdict(strict && (count > 0 || cover.unread.len() > 0), count, cover)
+    let what = if run.base.is_empty() { "$count call(s) without a time limit in what was read." } else { "this change adds $count call(s) without a time limit." }
     // GitHub shows the first ten of a step, so what was not read and how many there are come before the calls themselves.
-    tell_unread(CALLS_TITLE, read.unread)
-    if count > 0 && !strict {
-        warn("Unbounded outside calls", "$count call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.")
-    }
-    let others = one_if(!read.unread.is_empty()) + one_if(count > 0 && !strict) + warn_of_hidden_servers(run, excludes)
+    cover.tell(CALLS_TITLE, false)
+    if count > 0 && v == .Warns { warn("Unbounded outside calls", "$count call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.") }
+    let others = cover.warnings(false) + one_if(v == .Warns) + warn_of_hidden_servers(run, excludes)
     for f in read.found { annotate(.Warning, f.path, f.line, "Unbounded outside call (${f.rule})", f.message) }
     output("findings_count", "$count")
-    publish_calls(run, read, picked, others)
-    say("Total findings: $count")
-    if strict && (count > 0 || read.unread.len() > 0) {
-        if count > 0 {
-            say("::error::Estate check failed: $count unbounded outside call(s) detected.")
-        } else {
-            say("::error::Estate check failed: ${read.unread.len()} file(s) could not be read.")
-        }
-        return FAIL_JOB
+    let p = Page.titled(CALLS_HEADING)
+    p.verdict(v, "No unbounded network or subprocess calls detected.", if count > 0 { "$what${if run.base.is_empty() { "" } else { " It is compared with ${code_cell(run.base[0..std.num.min(run.base.len(), 8)])}." }}" } else { "${cover.unread.len()} file(s) could not be read." })
+    if count > 0 {
+        p.line("")
+        p.of_all(count, others)
+        p.table(["Rule", "Location", "Description & Fix"], [[code_cell(f.rule), code_cell("${f.path}:${f.line}"), cell(f.message)] for f in read.found])
+        p.line("")
+        p.line("> [!TIP]")
+        p.line("> If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:")
+        p.line("> `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.")
     }
-    say("Estate check completed successfully.")
-    0
+    p.cover(cover)
+    p.publish()
+    say("Total findings: $count")
+    if v == .Fails { say("::error::Estate check failed: ${if count > 0 { "$count unbounded outside call(s) detected" } else { "${cover.unread.len()} file(s) could not be read" }}.") }
+    v.exit()
 }
 
 /// Which files to read for calls: every tracked file in a language we know, or on a comparison those that changed.
@@ -142,33 +138,3 @@ fn warn_of_hidden_servers(r: Run, excludes: Vec<str>) -> u64 needs { Programs, s
     }
     one_if(unknown > 0) + one_if(hidden.len() > SHOWN) + std.num.min(hidden.len(), SHOWN)
 }
-
-fn publish_calls(r: Run, read: Readings, picked: Selection, others: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    let p = Page.titled(CALLS_HEADING)
-    let count = read.found.len()
-    if count == 0 && read.unread.is_empty() {
-        p.line(":white_check_mark: **Passed:** No unbounded network or subprocess calls detected.")
-    } else if r.is_pull() && count > 0 {
-        p.line(":warning: **Warning:** this pull request adds **$count** call(s) without a time limit (relative to baseline ${code_cell(r.base[0..std.num.min(r.base.len(), 8)])}). Not blocking; please address.")
-    } else if count > 0 {
-        p.line(":warning: **Report:** Found **$count** unbounded call(s) on default branch (non-blocking).")
-    }
-    if count > 0 {
-        p.line("")
-        p.of_all(count, others)
-        p.table(["Rule", "Location", "Description & Fix"], [[code_cell(f.rule), code_cell("${f.path}:${f.line}"), cell(f.message)] for f in read.found])
-        p.line("")
-        p.line("> [!TIP]")
-        p.line("> If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:")
-        p.line("> `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.")
-    }
-    p.unread(read.unread)
-    if picked.absent > 0 {
-        let left_out = "${picked.absent} file(s) that this checkout does not hold were not read."
-        p.line("")
-        p.line(left_out)
-        say(left_out)
-    }
-    p.publish()
-}
-

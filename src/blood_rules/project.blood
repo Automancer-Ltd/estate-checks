@@ -6,10 +6,20 @@ namespace blood_rules
 pub struct Package {
     pub folder: str
     pub says: Manifest
-    /// The names of all packages that its workspace runs.
-    pub beside: Vec<str> = []
+    /// Which of the project's groups it is in.
+    group: u64
     /// False when there is a workspace above it that does not name it.
     pub run: bool = true
+}
+
+/// All packages, and where to find each. Made once from the manifests; every reader of a file looks things up in it.
+@derive(std.Json)
+pub struct Project {
+    pub packages: Vec<Package> = []
+    /// The names of the packages that are run together, by workspace.
+    groups: Vec<Vec<str>> = []
+    /// The package in each folder.
+    by_folder: Map<str, u64> = Map.new()
 }
 
 /// Everything before the last part of a path, or "".
@@ -17,56 +27,48 @@ fn folder_of(path: str) -> str { path[0..path.rfind("/") ?? 0].clone() }
 fn is_workspace(path: str) -> bool { path == "workspace.blood" || path.ends_with("/workspace.blood") }
 pub fn is_manifest(path: str) -> bool { is_workspace(path) || path == "package.blood" || path.ends_with("/package.blood") }
 
-/// The nearest of these folders that a path is in. "" is the whole repository.
-fn nearest(path: str, folders: Set<str>) -> Option<str> {
+/// What is kept for the nearest folder that a path is in. "" is the whole repository.
+fn nearest(path: str, folders: Map<str, u64>) -> Option<u64> {
     let at = path.clone()
     while !at.is_empty() {
         at = folder_of(at)
-        if folders.contains(at) { return .Some(at) }
+        if folders.get_cloned(at) is .Some(i) { return .Some(i) }
     }
     .None
 }
 
 /// The packages that these manifests describe, each manifest under its own path.
-pub fn project(manifests: Vec<(str, Manifest)>) -> Vec<Package> {
-    let members: Map<str, Vec<str>> = Map.new()
-    let workspaces: Set<str> = Set.new()
-    let let_off: Map<str, Vec<LetOff>> = Map.new()
-    for (path, m) in manifests {
-        if is_workspace(path) {
-            members.insert(folder_of(path), m.members.clone())
-            let_off.insert(folder_of(path), m.let_off.clone())
-            let _ = workspaces.insert(folder_of(path))
-        }
+pub fn project(manifests: Vec<(str, Manifest)>) -> Project {
+    let out = Project {}
+    let workspaces: Map<str, u64> = Map.new()
+    let spaces: Vec<u64> = []  // the workspaces among the manifests
+    for i in 0..manifests.len() {
+        if is_workspace(manifests[i].0) { workspaces.insert(folder_of(manifests[i].0), spaces.len()); spaces.push(i); out.groups.push([]) }
     }
-    let out: Vec<Package> = []
-    let homes: Vec<str> = []
-    let beside: Map<str, Vec<str>> = Map.new()
     for (path, m) in manifests {
         if is_workspace(path) { continue }
         let folder = folder_of(path)
-        // With no workspace above it, a package is a project of its own.
-        let home = nearest(path, workspaces) ?? folder
-        let below = if home.is_empty() { folder.clone() } else { folder[std.num.min(home.len() + 1, folder.len())..folder.len()].clone() }
-        let run = if members.get_cloned(home) is .Some(named) { covers(named, below) } else { true }
-        if run { let names = beside.get_cloned(home) ?? []; names.push(m.name.clone()); beside.insert(home.clone(), names) }
         let says = m.clone()
-        for l in let_off.get_cloned(home) ?? [] { if l.folder == below && says.untested is .No | .NoReason { says.untested = l.says.clone() } }
-        homes.push(home)
-        out.push(Package { folder, says, run })
+        let (group, run) = (out.groups.len(), true)
+        if nearest(path, workspaces) is .Some(g) {
+            let at = spaces[g]
+            let above = folder_of(manifests[at].0)
+            let below = if above.is_empty() { folder.clone() } else { folder[std.num.min(above.len() + 1, folder.len())..folder.len()].clone() }
+            group = g
+            run = covers(manifests[at].1.members, below)
+            for l in manifests[at].1.let_off { if l.folder == below && says.untested is .No | .NoReason { says.untested = l.says.clone() } }
+        } else { out.groups.push([]) }  // With no workspace above it, a package is a project of its own.
+        if run { out.groups[group].push(m.name.clone()) }
+        out.by_folder.insert(folder.clone(), out.packages.len())
+        out.packages.push(Package { folder, says, group, run })
     }
-    for i in 0..out.len() { if out[i].run { out[i].beside = beside.get_cloned(homes[i]) ?? [] } }
     out
 }
 
 /// The package a file belongs to: the one whose folder is nearest above it.
-pub fn home_of(packages: Vec<Package>, path: str) -> Option<u64> {
-    let folders: Map<str, u64> = Map.new()
-    let names: Set<str> = Set.new()
-    for i in 0..packages.len() { folders.insert(packages[i].folder.clone(), i); let _ = names.insert(packages[i].folder.clone()) }
-    let .Some(folder) = nearest(path, names) else { return .None }
-    folders.get_cloned(folder)
-}
+pub fn Project.home_of(p: Project, path: str) -> Option<u64> { nearest(path, p.by_folder) }
+/// The names a package shares its workspace with, when that runs it.
+fn Project.beside(p: Project, i: u64) -> Vec<str> { if p.packages[i].run { p.groups[p.packages[i].group].clone() } else { [] } }
 
 /// Something that Blood accepts and should not. `mark` is what a comment beside it says.
 pub struct Fault { pub rule: str, pub at: u64, pub message: str, pub mark: Allowed }
@@ -81,11 +83,12 @@ pub fn fails_job(rule: str) -> bool { rule == NEVER_RUN || rule == UNLISTED }
 
 fn Code.fault(c: Code, rule: str, at: u64, move message: str) -> Fault { Fault { rule: rule.clone(), at, message, mark: c.allowed(rule, at) } }
 
-/// What one file of code gets wrong. `home` is its package.
-pub fn faults(c: Code, path: str, home: Option<Package>) -> Vec<Fault> {
+/// What one file of code gets wrong in its project.
+pub fn faults(c: Code, path: str, all: Project) -> Vec<Fault> {
     let out: Vec<Fault> = []
-    if home is .Some(p) {
-        for u in unlisted(c, p.says, p.beside, is_test_file(path)) {
+    if all.home_of(path) is .Some(i) {
+        let p = all.packages[i]
+        for u in unlisted(c, p.says, all.beside(i), is_test_file(path)) {
             let list = if u.in_test { "test_deps" } else { "deps" }
             out.push(c.fault(UNLISTED, u.at, "`${p.says.name}` uses `${u.shown}`, but its package.blood does not list `${u.package}`. Blood then holds `${u.package}` to no limit: a package with `caps: []` can still reach files or the network through it. Add `Dep { name: \"${u.package}\" }` to `$list`."))
         }

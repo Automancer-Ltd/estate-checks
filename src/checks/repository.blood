@@ -29,19 +29,27 @@ fn fields(bytes: [u8]) -> Vec<str> {
 /// A tracked file. `runs` says it may be run as a program.
 struct Tracked { path: str, runs: bool }
 
-/// Every tracked file that is an ordinary file, in git's order.
-fn tracked(folder: str) -> Vec<Tracked> needs { Programs } fails { GitFailed } {
-    let out: Vec<Tracked> = []
-    // `100644 <id> 0<tab>path`. A link, 120000, and a submodule, 160000, are other people's files.
-    for f in fields(git(folder, ["ls-files", "-z", "-s"], "")?) {
+/// What git has under these folders, or everywhere, once each and in git's order: ordinary files, links (120000) and submodules (160000).
+struct Listed { mode: str, path: str }
+fn listed(folder: str, under: [str]) -> Vec<Listed> needs { Programs } fails { GitFailed } {
+    let out: Vec<Listed> = []
+    let asked: Vec<str> = ["ls-files", "-z", "-s", "--"]
+    for u in under { asked.push(u.clone()) }
+    // `100644 <id> 0<tab>path`. A file in the middle of a merge comes more than once.
+    for f in fields(git(folder, asked, "")?) {
         let tab = f.find("\t") ?? f.len()
         if tab == f.len() { fail GitFailed { why: "git ls-files gave a line nobody can read" } }
-        if !f.starts_with("100") { continue }
         let path = f[tab + 1..f.len()].clone()
-        if out.len() == 0 || out[out.len() - 1].path != path { out.push(Tracked { path, runs: f.starts_with("100755") }) }
+        if out.len() == 0 || out[out.len() - 1].path != path { out.push(Listed { mode: f.split(" ")[0].clone(), path }) }
     }
     out
 }
+/// Every tracked file that is an ordinary file. Links and submodules are other people's files.
+fn tracked(folder: str) -> Vec<Tracked> needs { Programs } fails { GitFailed } {
+    [Tracked { path: f.path.clone(), runs: f.mode == "100755" } for f in listed(folder, [])? if f.mode.starts_with("100")]
+}
+/// Whether nothing at all is there under this name. A link that leads nowhere is there, and so is what nobody may look at.
+fn is_gone(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.lstat(path)) is .Err(e) && (e.kind == .NotFound || e.kind == .NotDir) }
 
 /// How large a file is, or `.None` when this checkout does not hold it, or holds a folder or a link there. One that cannot be looked at counts
 /// as empty here, so that its reader names it.

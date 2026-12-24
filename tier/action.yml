@@ -122,6 +122,7 @@ runs:
       if: steps.plan.outputs.needs-scan == 'true'
       shell: bash
       env:
+        PENDING: ${{ steps.plan.outputs.pending }}
         INPUT_DOCS_PATHS: ${{ inputs.docs-paths }}
         INPUT_DOCS_EXCLUDE: ${{ inputs.docs-exclude }}
         INPUT_DOCS_INCLUDE: ${{ inputs.docs-include }}

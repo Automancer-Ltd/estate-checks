@@ -2,7 +2,7 @@
 namespace calls
 
 const FILES: [str; 5] = ["calls.js", "calls.ts", "calls.py", "calls.sh", "calls.yaml"]
-fn read_or_refused(text: str, l: Language, limits: Limits) -> Option<Vec<Call>> { .Some(unbounded(std.bytes.of_str(text), l, limits) catch { Unreadable { .. } => { return .None }, source.TooMuch { .. } => { return .None } }) }
+fn read_or_refused(text: str, l: Language, limits: Limits) -> Option<Vec<Call>> { .Some(unbounded(std.bytes.of_str(text), l, limits, true) catch { Unreadable { .. } => { return .None }, source.TooMuch { .. } => { return .None } }) }
 
 test "a file with a cut, a double or a stray mark is read or refused, and every call is inside it" {
     provide { std.sys.Host } {
@@ -34,7 +34,7 @@ test "only calls beyond those the base had are new, however the lines moved" {
             let (a, b) = (std.text.join(before, "\n"), std.text.join(now, "\n"))
             let old = read_or_refused(a, .Shell, limits) ?? []
             let found = read_or_refused(b, .Shell, limits) ?? []
-            let new = added(std.bytes.of_str(b), found, std.bytes.of_str(a), old)
+            let new = added(found, old)
             // Counted by hand: for each kind of call, how many more there are than before.
             let more: u64 = 0
             for kind in ["curl https://a.example", "wget https://b.example"] {

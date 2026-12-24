@@ -36,7 +36,7 @@ struct Readings { found: Vec<Found>, unread: Vec<(str, str)>, manifests: Vec<(st
 
 /// Where the workers read: the repository, and whose it is.
 @derive(std.Json)
-struct Place { root: str, owner: str = "", branch: str = "", repository: str = "", allowlist: str = "", packages: Vec<blood_rules.Package> = [] }
+struct Place { root: str, owner: str = "", branch: str = "", repository: str = "", allowlist: str = "", project: blood_rules.Project = blood_rules.project([]) }
 
 @derive(std.Json)
 struct Work { place: Place, first: u64, jobs: Vec<Job> }
@@ -48,14 +48,13 @@ const WORKER_MEGABYTES: u64 = 2_048
 const MAX_LOST: u64 = 20
 
 /// Reads every job's file, some at a time, and starts again after any file that kills its reader.
-fn read_all(place: Place, jobs: Vec<Job>, width: u64) -> Readings needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+fn read_all(place: Place, jobs: Vec<Job>, width: u64) -> Readings needs { Programs, Desk, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     let lanes = std.num.clamp(jobs.len() / 64 + 1, 1, std.num.max(width, 1))
     let shares: Vec<Vec<u64>> = [[] for _ in 0..lanes]
     for i in 0..jobs.len() { shares[i % lanes].push(i) }
     let me = std.sys.Fs.read_link("/proc/self/exe") ?? ""
-    let scratch = scratch_folder()
     let deadline = std.sys.Clock.now() + 2 * WORKER_SECONDS * 1_000_000_000
-    let parts = std.tasks.par_map(shares, { share => read_share(place, jobs, share, me, scratch, deadline) })
+    let parts = std.tasks.par_map(shares, { share => read_share(place, jobs, share, me, deadline) })
     let all: Vec<(u64, Told)> = []
     for p in move parts { for t in move p { all.push((t.job, move t)) } }
     all.sort_by({ a, b => a.0.cmp(b.0) })
@@ -69,10 +68,8 @@ fn read_all(place: Place, jobs: Vec<Job>, width: u64) -> Readings needs { Progra
     out
 }
 
-fn scratch_folder() -> str needs { std.sys.Env } { "${std.sys.Env.var_non_empty("RUNNER_TEMP") ?? "/tmp"}/estate-checks" }
-
 /// One lane: a worker at a time, over this share of the jobs.
-fn read_share(place: Place, jobs: Vec<Job>, share: Vec<u64>, me: str, scratch: str, deadline: u64) -> Vec<Told> needs { Programs, std.sys.Fs, std.sys.Clock } {
+fn read_share(place: Place, jobs: Vec<Job>, share: Vec<u64>, me: str, deadline: u64) -> Vec<Told> needs { Programs, Desk, std.sys.Fs, std.sys.Clock } {
     let out: Vec<Told> = []
     let (from, lost) = (0u64, 0u64)
     while from < share.len() {
@@ -81,15 +78,11 @@ fn read_share(place: Place, jobs: Vec<Job>, share: Vec<u64>, me: str, scratch: s
             break
         }
         // The work is handed over in a file, since a list of names may be longer than a pipe holds.
-        let file = "$scratch/work-${share[from]}.json"
         let work = Work { place: place.clone(), first: 0, jobs: [jobs[share[k]].clone() for k in from..share.len()] }
-        let written = try { std.sys.Fs.make_dir_all(scratch)?; std.sys.write_text(file, std.json.encode(work))? }
-        let r = if written.is_err() {
-            Result<Ran, NoStart>.Err(NoStart { why: "the list of files could not be written" })
-        } else {
-            try Programs.run(Call { program: me.clone(), args: ["read", file.clone()], folder: place.root.clone(), sees: .Nothing, seconds: WORKER_SECONDS, megabytes: .Some(WORKER_MEGABYTES), piecemeal: true })
+        let r = try {
+            let file = Desk.keep("work-${share[from]}.json", std.bytes.of_str(std.json.encode(work))) catch { NotKept { .. } => fail NoStart { why: "the list of files could not be written" } }
+            Programs.run(Call { program: me.clone(), args: ["read", file], folder: place.root.clone(), sees: .Nothing, seconds: WORKER_SECONDS, megabytes: .Some(WORKER_MEGABYTES), piecemeal: true })?
         }
-        let _ = try std.sys.Fs.remove(file)
         let ran = match move r { .Ok(x) => x, .Err(e) => { for k in from..share.len() { out.push(Told { job: share[k], unread: e.why.clone() }) }; break } }
         // Each job is announced, then told. One announced and never told is what killed the worker.
         let told: u64 = 0
@@ -176,7 +169,10 @@ fn look(place: Place, j: Job, limits: calls.Limits, key: std.crypto.SipKey) -> V
             [Found { rule: f.rule.clone(), path: j.path.clone(), line: lines.number(f.at), message: f.message.clone() } for f in lint.check(move tree, j.path, key)?]
         },
         .Blood => [],
-        .Workflow => [Found { rule: f.rule.clone(), path: j.path.clone(), line: f.line, message: f.message.clone() } for f in workflows.check(move bytes, where_)],
+        .Workflow => {
+            let found = if j.before.is_empty() { workflows.check(move bytes, where_) } else { workflows.added(move bytes, std.sys.Fs.read(j.before)?, where_) }
+            [Found { rule: f.rule.clone(), path: j.path.clone(), line: f.line, message: f.message.clone() } for f in found]
+        },
         .Installs => {
             let allowed = workflows.allowlist(place.allowlist) catch { workflows.Damaged { .. } => [] }
             [Found { rule: f.rule.clone(), path: j.path.clone(), line: f.line, message: f.message.clone() } for f in workflows.installs(move bytes, j.path, where_, allowed)]
@@ -188,17 +184,18 @@ fn is_plain_typescript(path: str) -> bool { path.ends_with(".ts") || path.ends_w
 /// The calls in a file that its text before the change did not have.
 fn new_calls(j: Job, move bytes: Vec<u8>, limits: calls.Limits) -> Vec<Found> needs { std.sys.Fs } fails { Unread, source.TooMuch, std.sys.IoError } {
     let lines = source.Lines.of(bytes)
-    let now = bytes.clone()
-    let found = calls_in(j.path, j.runs, move bytes, limits, lines)?
-    if found.len() > 0 && j.before.len() > 0 {
+    let compares = !j.before.is_empty()
+    let found = calls_in(j.path, j.runs, move bytes, limits, lines, compares)?
+    if found.len() > 0 && compares {
         let before = std.sys.Fs.read(j.before)?
+        let there = source.Lines.of(before)
         // Text that could not be read before says nothing about what is new, so then all of it counts.
-        let old = try { calls_in(j.before_path, j.runs, before.clone(), limits, source.Lines.of(before))? } catch { Unread { .. } => [], _ => ? }
-        found = calls.added(now, found, before, old)
+        let old = try { calls_in(j.before_path, j.runs, move before, limits, there, true)? } catch { Unread { .. } => [], _ => ? }
+        found = calls.added(found, old)
     }
     [Found { rule: c.rule.clone(), path: j.path.clone(), line: lines.number(c.at), message: calls.advice(c.rule) } for c in found]
 }
-fn calls_in(path: str, runs: bool, move bytes: Vec<u8>, limits: calls.Limits, lines: source.Lines) -> Vec<calls.Call> fails { Unread, source.TooMuch } {
+fn calls_in(path: str, runs: bool, move bytes: Vec<u8>, limits: calls.Limits, lines: source.Lines, compares: bool) -> Vec<calls.Call> fails { Unread, source.TooMuch } {
     let .Some(l) = calls.language(path, runs, source.text(bytes, 0, std.num.min(source.line_end(bytes, 0), 200))) else { return [] }
-    calls.unbounded(move bytes, l, limits) catch { calls.Unreadable { at, why } => fail Unread { why: "line ${lines.number(at)}: $why" }, _ => ? }
+    calls.unbounded(move bytes, l, limits, compares) catch { calls.Unreadable { at, why } => fail Unread { why: "line ${lines.number(at)}: $why" }, _ => ? }
 }

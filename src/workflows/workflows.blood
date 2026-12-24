@@ -1,7 +1,13 @@
 namespace workflows
 
 /// One breach, with the line to show it on.
-pub struct Finding { pub rule: str, pub line: u64, pub message: str }
+pub struct Finding {
+    pub rule: str
+    pub line: u64
+    pub message: str
+    /// What it can be known by in an older text of its file, the surest first. Only for a comparison.
+    seen_as: Vec<str> = []
+}
 
 /// Where a check runs. An empty owner or branch means nobody said.
 pub struct Setting { pub owner: str, pub default_branch: str, pub repository: str }
@@ -43,8 +49,29 @@ pub fn title(rule: str) -> str {
 }
 
 /// Every breach in one workflow file.
-pub fn check(move bytes: Vec<u8>, where_: Setting) -> Vec<Finding> needs { Scripts } {
-    each_workflow(move bytes, "the workflow standards check skipped it") { mut w =>
+pub fn check(move bytes: Vec<u8>, where_: Setting) -> Vec<Finding> needs { Scripts } { breaches(move bytes, where_, false) }
+
+/// The breaches that a change adds to a workflow: those beyond the ones its text `before` had, by rule, job and step.
+pub fn added(move bytes: Vec<u8>, move before: Vec<u8>, where_: Setting) -> Vec<Finding> needs { Scripts } {
+    let now = breaches(move bytes, where_, true)
+    let old = breaches(move before, where_, true)
+    // What nobody can read is no old news: nobody knows what the change does to it.
+    let out = [f.clone() for f in now if f.seen_as.is_empty()]
+    now = [f.clone() for f in now if !f.seen_as.is_empty()]
+    old = [f.clone() for f in old if !f.seen_as.is_empty()]
+    for k in 0..WAYS {
+        let (a, b) = ([f.seen_as[k].clone() for f in now], [f.seen_as[k].clone() for f in old])
+        // Those left on both sides may still be the same, known in the next way.
+        now = [now[i].clone() for i in source.alone(a, b)]
+        old = [old[i].clone() for i in source.alone(b, a)]
+    }
+    out.append_move(now)
+    out
+}
+const WAYS: u64 = 3
+
+fn breaches(move bytes: Vec<u8>, where_: Setting, compares: bool) -> Vec<Finding> needs { Scripts } {
+    each_workflow(move bytes, "the workflow standards check skipped it", compares) { mut w =>
         w.jobs_are_bounded(where_)
         w.is_grouped()
         w.push_is_filtered(where_)
@@ -62,7 +89,7 @@ pub fn check(move bytes: Vec<u8>, where_: Setting) -> Vec<Finding> needs { Scrip
 }
 
 /// Runs rules over each document of a file. One that cannot be read is a finding, never a clean result.
-fn each_workflow(move bytes: Vec<u8>, otherwise: str, rules: |mut Workflow| -> ()) -> Vec<Finding> {
+fn each_workflow(move bytes: Vec<u8>, otherwise: str, compares: bool, rules: |mut Workflow| -> ()) -> Vec<Finding> {
     let lines = [l.clone() for l in source.text(bytes, 0, bytes.len()).lines()]
     let f = flow.read(move bytes) catch { flow.Broken { line, why, .. } => { return [unparsable(1, "This workflow could not be parsed (line $line: $why), so $otherwise.")] } }
     let roots = f.documents()
@@ -70,13 +97,58 @@ fn each_workflow(move bytes: Vec<u8>, otherwise: str, rules: |mut Workflow| -> (
     for r in roots {
         if !w.f.is_mapping(r) { let line = w.f.line(r); w.out.push(unparsable(line, "This file is not a YAML mapping, so $otherwise.")); continue }
         w.root = r
+        let first = w.out.len()
         rules(mut w)
+        if compares { let spots = w.spots(); for i in first..w.out.len() { w.out[i].seen_as = w.ways_to_know(spots, w.out[i]) } }
     }
     std.mem.take(mut w.out)
 }
 fn unparsable(line: u64, move message: str) -> Finding { Finding { rule: "workflow-unparsable", line, message } }
 
 fn Workflow.report(mut w: Workflow, rule: str, line: u64, move message: str) { w.out.push(Finding { rule: rule.clone(), line, message }) }
+
+/// A stretch of lines that belongs to one job, or to one step of it.
+struct Spot { from: u64, to: u64, job: str, body: str, step: str, place: str }
+
+/// Every job and step, each step after its job.
+fn Workflow.spots(w: Workflow) -> Vec<Spot> {
+    let out: Vec<Spot> = []
+    let .Some(all) = w.f.find(w.root, "jobs") else { return out }
+    let after = w.lines.len() + 1
+    for e in w.f.entries(w.root) { if e.line > all.line { after = std.num.min(after, e.line) } }
+    let jobs = w.jobs()
+    for i in 0..jobs.len() {
+        let j = jobs[i]
+        let to = if i + 1 < jobs.len() { jobs[i + 1].line } else { after }
+        let body = std.text.join([w.lines[n].clone() for n in std.num.min(j.line, w.lines.len())..std.num.min(to.saturating_sub(1), w.lines.len())], "\n")
+        out.push(Spot { from: j.line, to, job: j.key.clone(), body: body.clone(), step: "", place: "" })
+        let steps = w.steps(j)
+        for k in 0..steps.len() {
+            let s = steps[k]
+            let end = to
+            // The keys of the job itself may come after its steps.
+            for x in w.f.entries(j.node) { if x.line > w.f.line(s) { end = std.num.min(end, x.line) } }
+            if k + 1 < steps.len() { end = std.num.min(end, w.f.line(steps[k + 1])) }
+            out.push(Spot { from: w.f.line(s), to: end, job: j.key.clone(), body: body.clone(), step: w.step_name(s), place: "$k" })
+        }
+    }
+    out
+}
+/// What a step is called: by its author, else by what it does.
+fn Workflow.step_name(w: Workflow, s: yaml.NodeId) -> str {
+    for key in ["id", "name"] { let t = w.f.text_at(s, key); if !t.is_empty() { return "$key $t" } }
+    let uses = w.f.text_at(s, "uses")
+    // Without its version, which a change may raise.
+    if !uses.is_empty() { return "uses ${uses.split("@")[0]}" }
+    "run ${w.f.text_at(s, "run")}"
+}
+/// By the names of its job and step; by its job and the place of its step, when the step has no name and changed; and by all the lines of its
+/// job, when the job has another name now.
+fn Workflow.ways_to_know(w: Workflow, spots: Vec<Spot>, f: Finding) -> Vec<str> {
+    let (job, body, step, place) = ("", "", "", "")
+    for s in spots { if f.line >= s.from && f.line < s.to { job = s.job.clone(); body = s.body.clone(); step = s.step.clone(); place = s.place.clone() } }
+    [std.text.join([f.rule.clone(), job.clone(), step.clone()], "\n"), std.text.join([f.rule.clone(), job, place], "\n"), std.text.join([f.rule.clone(), body, step], "\n")]
+}
 
 fn Workflow.jobs(w: Workflow) -> Vec<Job> {
     let .Some(jobs) = w.f.find(w.root, "jobs") else { return [] }

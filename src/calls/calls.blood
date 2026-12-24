@@ -1,7 +1,13 @@
 namespace calls
 
-/// One call with no time limit. `at` to `end` is the call; its lines are what tells an old call from a new one.
-pub struct Call { pub rule: str, pub at: u64, pub end: u64 }
+/// One call with no time limit. `at` to `end` is the call.
+pub struct Call {
+    pub rule: str
+    pub at: u64
+    pub end: u64
+    /// The rule and the lines it is on, which tell an old call from a new one. Only for a comparison.
+    seen_as: str = ""
+}
 
 /// The languages these rules read.
 @derive(Copy, Eq, Show)
@@ -33,19 +39,27 @@ pub fn language(path: str, runs: bool, first_line: str) -> Option<Language> {
 /// The file does not follow its language.
 pub struct Unreadable { pub at: u64, pub why: str }
 
-/// Every call with no time limit in one file, but those a comment silences.
-pub fn unbounded(move bytes: Vec<u8>, language: Language, limits: Limits) -> Vec<Call> fails { Unreadable, source.TooMuch } {
-    let kept = bytes.clone()
-    let found = match language {
+/// Every call with no time limit in one file, but those a comment silences. `compares` readies them for `added`.
+pub fn unbounded(move bytes: Vec<u8>, language: Language, limits: Limits, compares: bool) -> Vec<Call> fails { Unreadable, source.TooMuch } {
+    match language {
         .Script { jsx } => {
             let t = script.read(move bytes, jsx) catch { script.Syntax { at, want } => fail Unreadable { at, why: "expected $want" }, _ => ? }
-            in_script(t, limits.key)
+            heard(t.source, in_script(t, limits.key), compares)
         },
-        .Python => in_python(bytes)?,
-        .Shell => in_shell(bytes, limits)?,
-        .Yaml => { let f = flow.read(bytes) catch { flow.Broken { at, why, .. } => fail Unreadable { at, why } }; in_yaml(f, limits) },
+        .Python => heard(bytes, in_python(bytes)?, compares),
+        .Shell => heard(bytes, in_shell(bytes, limits)?, compares),
+        .Yaml => { let f = flow.read(move bytes) catch { flow.Broken { at, why, .. } => fail Unreadable { at, why } }; heard(f.bytes, in_yaml(f, limits), compares) },
     }
-    [c.clone() for c in found if !silenced(kept, c)]
+}
+/// The calls that no comment in their file silences.
+fn heard(s: [u8], move found: Vec<Call>, compares: bool) -> Vec<Call> {
+    let out: Vec<Call> = []
+    for c in move found {
+        if silenced(s, c) { continue }
+        if compares { c.seen_as = "${c.rule}\n${lines_of(s, c)}" }
+        out.push(move c)
+    }
+    out
 }
 
 /// Whether `nosemgrep`, or `nosemgrep: rule`, in small letters or capitals, is on the call's first line, or alone on the line above.
@@ -73,16 +87,9 @@ fn is_named(said: str, rule: str) -> bool {
     word == rule || word == "rules.$rule"
 }
 
-/// The calls that a change adds: those here beyond the ones the base already had, by rule and by the lines they are on.
-pub fn added(now: [u8], calls: Vec<Call>, before: [u8], old: Vec<Call>) -> Vec<Call> {
-    let left = [(c.rule.clone(), lines_of(before, c)) for c in old]
-    let out: Vec<Call> = []
-    for c in calls {
-        let lines = lines_of(now, c)
-        let i = left.find_index({ x => x.0 == c.rule && x.1 == lines }) ?? left.len()
-        if (try left.swap_remove(i)).is_err() { out.push(Call { rule: c.rule.clone(), at: c.at, end: c.end }) }
-    }
-    out
+/// The calls that a change adds: those here beyond the ones the base already had, by rule and by the lines they are on. Both must be ready for it.
+pub fn added(calls: Vec<Call>, old: Vec<Call>) -> Vec<Call> {
+    [calls[i].clone() for i in source.alone([c.seen_as.clone() for c in calls], [c.seen_as.clone() for c in old])]
 }
 
 /// The whole lines a call is on, less their common indent and any `nosemgrep`.

@@ -1,0 +1,44 @@
+// One decision: whatever a step saw and found, its words, its level and its exit code agree.
+namespace checks
+
+test "a check passes only when it read all there was, and its words, its level and its exit code are one" {
+    for fails in [false, true] { for found in [0u64, 1u64] { for read in [0u64, 2u64] { for absent in [0u64, 1u64] { for unread in [0u64, 1u64] { for unknown in [0u64, 1u64] {
+        let c = Cover { read, absent, unread: [("f$i", "why") for i in 0..unread], unknown: ["gap $i" for i in 0..unknown] }
+        let v = verdict(fails, found, c)
+        let p = Page { lines: [] }
+        p.verdict(v, "CLEAN.", "FOUND.")
+        let said = p.lines[0].clone()
+        let whole = absent + unread + unknown == 0
+        let shown = "$fails $found $read $absent $unread $unknown: $said"
+        assert "$shown ${said.contains("Passed") && said.contains("CLEAN")}" == "$shown ${!fails && found == 0 && read > 0 && whole}"
+        assert "$shown ${said.contains("Nothing to check")}" == "$shown ${!fails && found == 0 && read == 0 && whole}"
+        assert "$shown ${said.contains("Not all checked")}" == "$shown ${!fails && found == 0 && !whole}"
+        assert "$shown ${said.contains("FOUND. This fails the job.")}" == "$shown ${v.exit() == FAIL_JOB}"
+        assert "$shown ${said.contains("FOUND. This does not fail the job.")}" == "$shown ${!fails && found > 0}"
+        assert (v.exit() == FAIL_JOB) == fails && (v.level() == .Error) == fails && (v.exit() == 0) == !fails
+    } } } } } }
+}
+
+test "the log and the summary say the same of what was not read" {
+    let c = Cover { absent: 3, unread: [("a.ts", "why")], unknown: ["Nobody knows b."] }
+    for loud in [false, true] {
+        let log = provide { std.sys.Stdio.Capture } { c.tell("T", loud); std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()) }
+        let p = Page { lines: [] }
+        p.cover(c)
+        let page = std.text.join(p.lines, "\n")
+        for said in ["3 file(s) that this checkout does not hold", "Nobody knows b.", "1 file(s) could not be read", "a.ts"] { assert log.contains(said) && page.contains(said) }
+        // The log's warnings are as many as the step counts among the ten that GitHub shows.
+        assert [l.clone() for l in log.lines() if l.starts_with("::warning")].len() == c.warnings(loud)
+    }
+}
+
+test "a check that could not run fails the job exactly when it says so" {
+    for fails in [false, true] {
+        provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+            std.sys.Env.Test.set("GITHUB_STEP_SUMMARY", "/s")
+            let code = could_not_run("T", "H", "why", fails)
+            let (log, page) = (std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()), std.sys.Fs.read_text("/s")?)
+            assert (code == FAIL_JOB) == fails && log.starts_with("::error") == fails && page.contains("This fails the job") == fails && page.contains("could not run:** why")
+        }
+    }
+}

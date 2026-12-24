@@ -207,7 +207,8 @@ test "the limits of a small change are the same left out, empty and written, and
                     let all: Vec<(str, str)> = [("src/f$i.ts", CODE) for i in 0..files]
                     for k in 0..tests { all.push(("tests/t$k.test.ts", std.text.join(["import \"../src/f$i\";\n" for i in 0..files], ""))) }
                     let w = World.new("tier-limits", all, [], "")?
-                    let answers = changing(["src/f$i.ts" for i in 0..files])
+                    let sources: Vec<str> = ["src/f$i.ts" for i in 0..files]
+                    let answers = changing(sources)
                     answers[0].body = answers[0].body.replace("\"additions\":1", "\"additions\":$lines")
                     let o = w.tier(answers, Caller { event: w.pull(), checkout: CHECKOUT, inputs: if given is .Some(v) { [(input.clone(), v.clone())] } else { [] } })?
                     assert "$input ${given ?? "left out"}, $n: ${o.output("tier")}" == "$input ${given ?? "left out"}, $n: ${if n <= most { "core" } else { "standard" }}"
