@@ -1,7 +1,1 @@
-# The version before, kept until the comparison is done. Its files are already public; no test here reads them.
-^scripts/
-^rules/
-^requirements/
-^lint/(dist|vendor)/
-^tier/(test_)?classify\.py$
-^SPEC\.md$
+# checked: nothing private

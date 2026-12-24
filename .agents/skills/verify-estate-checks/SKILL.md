@@ -1,34 +1,30 @@
 ---
 name: verify-estate-checks
-description: Verify Estate Checks changes or investigate wrong CI tiers, selected tests, scanner warnings or scan failures. Drives both action manifests against synthetic consumer repositories and retains commands, outputs and logs.
+description: Verify Estate Checks changes or investigate wrong CI tiers, selected tests, scanner warnings or scan failures. Drives all four action manifests against made-up repositories and compares whole answers.
 ---
 
 # Verify Estate Checks
 
-From a clean checkout:
-
 ```bash
-uv sync --frozen
-SEMGREP_BIN_DIR="$PWD/.audit/bin" SEMGREP_VENV="$PWD/.audit/semgrep" scripts/install-semgrep.sh 1.179.0
-PATH="$PWD/.audit/bin:$PATH" checkq -- uv run --frozen python scripts/verify-estate-checks.py --evidence .audit/verify-run
+blood pkg fetch && tools/check
 ```
 
-The install puts a hash-locked Semgrep under `.audit/` and leaves the host's
-alone. Use a new evidence directory each time; the driver will not overwrite one.
-A clean proof has an empty `working_changes` in `doctor.json`, and `results.json`
-exists only if every journey passed.
+It needs Blood, `shellcheck` and `actionlint`, and ends with "Ready to push" or with the output of whatever failed. To see one journey's
+whole answer, read its file in `contract/journeys/`. To run one alone, build a trial release and name the test:
 
-If every scan fails with `Semgrep failed with exit code 2` and a direct run prints
-`io_uring_queue_init: Cannot allocate memory`, the host refused io_uring: prefix
-the command with `EIO_BACKEND=posix`.
+```bash
+tools/build /tmp/trial trial
+JOURNEYS_RELEASE=/tmp/trial blood test src/journeys/journeys_tests.blood
+```
 
-The driver fakes the GitHub API and `actions/checkout`, so it cannot prove hosted
-permissions or the action downloader. Before moving `v1`, run the candidate in a
-real consumer PR as [README.md](../../../README.md#release-process--updates)
-describes.
+To try the program on a repository you have, with nothing written there:
 
-For a change to test selection or doc-reader detection, also replay recent failed
-pull-request runs from real consumers through `classify` and `_scan` in
-`tier/classify.py` (file list from `pulls/<n>/files`, tree from `git archive` of
-the PR head, and every tier input that consumer sets). The tests that failed must
-be in `direct-tests`, or the tier must be `standard`.
+```bash
+cd <repository> && GITHUB_WORKSPACE="$PWD" RUNNER_TEMP="$(mktemp -d)" /tmp/trial/bin/Linux-X64 calls   # or workflows, lint, fallow, installs
+```
+
+The journeys play GitHub and `actions/checkout` themselves, so they cannot prove hosted permissions or the download of the action. Before
+`v1` moves, try the release in a real repository's pull request, as the [release steps](../../../README.md#releases) say.
+
+After a change to how `tier` picks tests or finds readers of documents, also replay some real pull requests whose tests failed: the failed
+tests must be among `direct-tests`, or the tier must be `standard`.
