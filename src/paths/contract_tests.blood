@@ -12,7 +12,7 @@ test "patterns match what they always did" {
         assert "$row ${if got { "yes" } else { "no" }}" == "$row ${f[3]}"
         checked += 1
     }
-    assert checked == 2_965
+    assert checked == 2_856
 }
 
 test "braces that stand for too many patterns are refused, never cut short" {

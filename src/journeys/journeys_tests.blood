@@ -107,7 +107,7 @@ test "a comparison follows files that moved, changed kind, or could not be read 
 
 test "every file is linted, however many there are" {
     provide { std.sys.Host } {
-        let w = World.new("many", [("a.ts", "export const a = 1\n")], [], "for i in $$(seq 450); do echo debugger > z$$i.ts; done")?
+        let w = World.new("many-files", [("a.ts", "export const a = 1\n")], [], "for i in $$(seq 450); do echo debugger > z$$i.ts; done")?
         assert w.run(Caller { event_name: "push", event: PUSH, inputs: [("exclude-paths", "z1.ts")] })?.output("lint-findings-count") == "449"
     }
 }
