@@ -227,6 +227,7 @@ runs:
         # Validate scan, deduplicate findings by call site, and generate summary
         ESTATE_CHECKS_EXCLUDE_PATHS="${INPUT_EXCLUDE_PATHS:-}" \
         ESTATE_CHECKS_EXCLUDES="${INPUT_EXCLUDE_TEST_PATHS:-},${INPUT_EXCLUDE_PATHS:-}" \
+        ESTATE_CHECKS_FAIL_ON_FINDINGS="$STRICT" \
           python3 "$ACTION_PATH/scripts/generate-summary.py" "$RESULTS_FILE" "$IS_PR" "$BASE_COMMIT" "$PWD" \
           || could_not_run "the scan result failed validation (see the warning above)"
 
@@ -280,10 +281,17 @@ runs:
             -r "$ACTION_PATH/requirements/pyyaml.txt") >/dev/null 2>&1 || true
         fi
 
-        OUTPUT="$(python3 "$ACTION_PATH/scripts/workflow-standards.py" \
-          --root "$GITHUB_WORKSPACE" \
-          --owner "$REPO_OWNER" \
-          --default-branch "$DEFAULT_BRANCH")"
+        # A pull request reports the warnings in the workflows it changes. Other runs,
+        # and a pull request whose base cannot be read, report every warning.
+        if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE" ]; then
+          OUTPUT="$(python3 "$ACTION_PATH/scripts/workflow-standards.py" \
+            --root "$GITHUB_WORKSPACE" --owner "$REPO_OWNER" \
+            --default-branch "$DEFAULT_BRANCH" --base "$PR_BASE")"
+        else
+          OUTPUT="$(python3 "$ACTION_PATH/scripts/workflow-standards.py" \
+            --root "$GITHUB_WORKSPACE" --owner "$REPO_OWNER" \
+            --default-branch "$DEFAULT_BRANCH")"
+        fi
         printf '%s\n' "$OUTPUT"
 
         WARNINGS="$(printf '%s\n' "$OUTPUT" | sed -n 's/^workflow-standards-count=//p' | tail -1)"

@@ -147,6 +147,41 @@ def test_missing_results_file_fails() -> None:
     print("  ✓ Missing results file successfully failed.")
 
 
+def _one_finding(path: str) -> None:
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump({
+            "results": [{"check_id": "rules.fetch-no-signal", "path": "src/api.ts",
+                         "start": {"line": 42}, "extra": {"message": "unbounded"}}],
+            "paths": {"scanned": ["src/api.ts"]}, "errors": []
+        }, handle)
+
+
+def test_fail_on_findings_summary_says_the_job_fails() -> None:
+    print("Testing that fail-on-findings does not call the findings non-blocking...")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "results.json")
+        summary_path = os.path.join(tmp, "summary.md")
+        _one_finding(path)
+        warned = subprocess.run(
+            [sys.executable, SUMMARY_SCRIPT, path, "true", "abcdef0123456789", REPO_ROOT],
+            capture_output=True, text=True, check=False,
+            env=dict(os.environ, GITHUB_STEP_SUMMARY=summary_path))
+        assert warned.returncode == 0, warned.stderr
+        with open(summary_path, encoding="utf-8") as handle:
+            assert "Not blocking" in handle.read()
+        with open(summary_path, "w", encoding="utf-8"):
+            pass
+        blocked = subprocess.run(
+            [sys.executable, SUMMARY_SCRIPT, path, "true", "abcdef0123456789", REPO_ROOT],
+            capture_output=True, text=True, check=False,
+            env=dict(os.environ, GITHUB_STEP_SUMMARY=summary_path, ESTATE_CHECKS_FAIL_ON_FINDINGS="true"))
+        assert blocked.returncode == 0, blocked.stderr
+        with open(summary_path, encoding="utf-8") as handle:
+            text = handle.read()
+        assert "Not blocking" not in text and "fail the job" in text, text
+        print("  \u2713 A failing job's summary says the findings fail it; a warning still says not blocking.")
+
+
 def test_call_site_deduplication() -> None:
     print("Testing call-site deduplication on identical line...")
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
@@ -181,6 +216,7 @@ def main() -> int:
     test_diff_scan_of_excluded_change_passes()
     test_exclusion_hiding_server_code_warns()
     test_exclude_patterns_follow_semgrep_anchoring()
+    test_fail_on_findings_summary_says_the_job_fails()
     test_call_site_deduplication()
     print("\nAll self-test validation assertions passed successfully.")
     return 0

@@ -118,9 +118,20 @@ TEST_SUPPORT = re.compile(
     r"|(?:^|/)[\w.-]*(?:fixtures?|helpers?|setup|teardown|mocks?|factory|factories|harness|test[-_.]?utils?"
     r"|testutils?)[\w.-]*\.[\w]+$", re.IGNORECASE)
 # Languages whose imports the name search follows; a changed file of one that no test names is
-# a file the planner cannot place, so the full suite runs.
-SELECTABLE_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".go", ".rs",
-                       ".rb", ".java", ".kt", ".swift", ".cs", ".php", ".vue", ".svelte")
+# a file the planner cannot place, so the full suite runs. This is every programming-language
+# ending the estate writes or compiles, not only the ones a test can import by name: a .cpp,
+# .sh or .blood change used to count as harmless and take the quick run with no tests (t44672).
+# A script with no ending is judged by its first line (SHEBANG) in unsure_paths.
+SELECTABLE_SUFFIXES = (
+    ".py", ".pyi", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts",
+    ".go", ".rs", ".rb", ".java", ".kt", ".kts", ".swift", ".cs", ".php", ".vue", ".svelte",
+    ".c", ".h", ".hh", ".hpp", ".hxx", ".cc", ".cpp", ".cxx", ".m", ".mm",
+    ".sh", ".bash", ".zsh", ".fish", ".ps1", ".lua", ".dart", ".astro",
+    ".blood", ".scala", ".sc", ".groovy", ".gradle", ".clj", ".cljs", ".cljc",
+    ".ex", ".exs", ".erl", ".hrl", ".hs", ".ml", ".mli", ".fs", ".fsx", ".elm",
+    ".r", ".jl", ".pl", ".pm", ".zig", ".nim", ".cr", ".d", ".v", ".sv",
+    ".sql", ".proto", ".graphql", ".gql",
+)
 # What a reason may hold. Callers must still pass it through `env:`, never into shell text.
 SAFE_REASON = re.compile(r"[^A-Za-z0-9 .,:/#+=_-]")
 DEFAULT_TEST_GLOBS = ["**/*.test.*", "**/*.spec.*", "**/*_test.*", "**/test_*.py", "**/__tests__/**"]
@@ -600,13 +611,35 @@ def _plan(environ: Mapping[str, str], cfg: Config, make_api: Callable[[str, str,
                   default_ref, environ.get("INPUT_CI_FULL") or environ.get("CI_FULL") or "")
 
 
+SHEBANG = re.compile(rb"^#!")
+
+
+def is_source(path: str, root: str) -> bool:
+    """A programming-language file, or a script with no ending whose first line is ``#!``.
+
+    An ending the list does not know used to count as harmless data and take the quick run
+    with no tests (t44672). A ``#!`` line is what makes a file with no ending a script rather
+    than a note: the first two bytes are enough, and a file that cannot be read is not one."""
+    if path.endswith(SELECTABLE_SUFFIXES):
+        return True
+    if "." in os.path.basename(path):
+        return False
+    try:
+        with open(os.path.join(root, path), "rb") as fh:
+            return bool(SHEBANG.match(fh.read(64)))
+    except OSError:
+        return False
+
+
 def unsure_paths(paths: list[str], tracked: list[str],
                  test_globs: list[re.Pattern[str]], cfg: Config, root: str) -> list[str]:
     """Why the planner cannot name the tests with confidence, one phrase per cause.
 
     The name search sees direct references and neighbours, not the runner's own dependency
     graph, so it answers only when it finds something: a shared fixture or helper (more than
-    one test uses it), a code file no test names, or a test file it could not read."""
+    one test uses it), a source file no test names, or a test file it could not read. A change
+    of several source files must cover each of them: one covered file does not carry an
+    uncovered one (t44672)."""
     why: list[str] = []
     def is_test(p: str) -> bool:
         return any(g.match(p) for g in test_globs)
@@ -620,7 +653,7 @@ def unsure_paths(paths: list[str], tracked: list[str],
                 why.append(f"{p} is a test fixture, helper or setup file used by {len(named) or 'unknown'} test files")
         elif p.startswith("convex/") and not named:
             why.append(f"no test names Convex file {p}")
-        elif p.endswith(SELECTABLE_SUFFIXES) and not named:
+        elif is_source(p, root) and not named:
             why.append(f"no test names {p}, so the planner cannot say which tests it affects")
     unread = [t for t in tracked if is_test(t) and _unreadable(os.path.join(root, t))]
     if unread:

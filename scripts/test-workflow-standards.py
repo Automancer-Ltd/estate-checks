@@ -7,6 +7,7 @@ Run: python3 scripts/test-workflow-standards.py
 """
 import importlib.util
 import os
+import subprocess
 import tempfile
 import unittest
 
@@ -836,6 +837,55 @@ class PrTargetChecksOutHead(unittest.TestCase):
         text = PR_TARGET.replace("pull_request_target:", "pull_request:").replace(
             "REF", "${{ github.event.pull_request.head.sha }}")
         self.assertEqual(found(text, self.RULE), [])
+
+
+class ChangedWorkflowOnly(unittest.TestCase):
+    """t44672: editing one workflow reported every old warning in the repository."""
+
+    def test_an_untouched_workflow_keeps_its_old_warning_quiet(self):
+        old = CLEAN.replace("    timeout-minutes: 20\n", "")
+        with tempfile.TemporaryDirectory() as tmp:
+            workflows = os.path.join(tmp, ".github", "workflows")
+            os.makedirs(workflows)
+
+            def commit(name, body, message):
+                with open(os.path.join(workflows, name), "w", encoding="utf-8") as handle:
+                    handle.write(body)
+                subprocess.run(["git", "add", "."], cwd=tmp, check=True, capture_output=True)
+                subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t",
+                                "commit", "-qm", message], cwd=tmp, check=True, capture_output=True)
+
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True, capture_output=True)
+            commit("old.yml", old, "base")
+            base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tmp, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+            commit("new.yml", CLEAN, "adds a clean workflow")
+            findings = ws.scan(tmp, workflows, ORG, "main")
+            self.assertIn("job-missing-timeout", rules(findings))
+            reported = ws.findings_in_changed_workflows(findings, ws.added_lines(tmp, base))
+            self.assertEqual(reported, [])
+
+    def test_a_warning_in_the_workflow_this_change_edits_is_reported(self):
+        broken = CLEAN.replace("    timeout-minutes: 20\n", "")
+        with tempfile.TemporaryDirectory() as tmp:
+            workflows = os.path.join(tmp, ".github", "workflows")
+            os.makedirs(workflows)
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True, capture_output=True)
+            with open(os.path.join(workflows, "ci.yml"), "w", encoding="utf-8") as handle:
+                handle.write(CLEAN)
+            subprocess.run(["git", "add", "."], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t",
+                            "commit", "-qm", "base"], cwd=tmp, check=True, capture_output=True)
+            base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tmp, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+            with open(os.path.join(workflows, "ci.yml"), "w", encoding="utf-8") as handle:
+                handle.write(broken)
+            subprocess.run(["git", "add", "."], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t",
+                            "commit", "-qm", "drops the timeout"], cwd=tmp, check=True, capture_output=True)
+            findings = ws.scan(tmp, workflows, ORG, "main")
+            reported = ws.findings_in_changed_workflows(findings, ws.added_lines(tmp, base))
+            self.assertEqual(rules(reported), ["job-missing-timeout"])
 
 
 class OwnActionsPinTheirSteps(unittest.TestCase):

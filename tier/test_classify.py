@@ -608,6 +608,43 @@ class Unsure(unittest.TestCase):
         repo = {"src/lib/price.ts": "", "tests/a.test.ts": 'import "../src/lib/price";\n'}
         self.assertEqual(self.scan([changed("src/lib/price.ts", 2)], repo)["tier"], CORE)
 
+    def test_an_uncovered_source_ending_runs_the_full_suite(self):
+        # t44672: the classifier knew 19 endings. A .cpp, .sh, .blood, .lua, .dart or .astro
+        # that no test names took the quick run with no tests, and so did a script with no
+        # ending. Each of those is source, so an uncovered one is the full suite. .json and
+        # .yml are data, not a language, and stay out of this list.
+        endings = {
+            "src/engine.cpp": "int main() { return 0; }\n",
+            "src/engine.c": "int main() { return 0; }\n",
+            "src/engine.h": "int engine(void);\n",
+            "scripts/build.sh": "echo build\n",
+            "game/turn.blood": "when the player waits: nothing happens\n",
+            "game/ai.lua": "return 1\n",
+            "app/main.dart": "void main() {}\n",
+            "site/page.astro": "---\n---\n<h1>Hi</h1>\n",
+        }
+        for path, body in endings.items():
+            with self.subTest(path=path):
+                result = self.scan([changed(path, 2)], {path: body, "tests/a.test.ts": "test(1)\n"})
+                self.assertEqual(result["tier"], STANDARD)
+                self.assertIn(f"no test names {path}", result["reason"])
+
+    def test_a_script_with_no_ending_and_a_shebang_runs_the_full_suite(self):
+        repo = {"scripts/deploy": "#!/bin/sh\necho deploy\n", "tests/a.test.ts": "test(1)\n"}
+        result = self.scan([changed("scripts/deploy", 2)], repo)
+        self.assertEqual(result["tier"], STANDARD)
+        self.assertIn("no test names scripts/deploy", result["reason"])
+
+    def test_one_covered_source_does_not_carry_an_uncovered_one(self):
+        # A .ts a test names beside a .cpp no test names used to stay core and run only the
+        # .ts test. Every source in the change has to be covered.
+        repo = {"app/a.ts": "export const a = 1\n", "native/engine.cpp": "int x;\n",
+                "app/a.test.ts": 'import "./a";\n'}
+        result = self.scan([changed("app/a.ts", 2), changed("native/engine.cpp", 2)], repo)
+        self.assertEqual(result["tier"], STANDARD)
+        self.assertIn("no test names native/engine.cpp", result["reason"])
+        self.assertEqual(json.loads(result["direct-tests"]), [])
+
     def test_a_declared_brace_test_glob_names_its_tests(self):
         # t23443: mileage-claims declares tests/**/*.test.{ts,tsx}; the classifier
         # used to match nothing with it, so every small change ran the full suite.

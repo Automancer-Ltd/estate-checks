@@ -166,6 +166,9 @@ def main() -> int:
     is_pr = sys.argv[2].lower() in ("true", "1", "yes")
     base_commit = sys.argv[3] if len(sys.argv) > 3 else ""
     repo_root = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] else os.getcwd()
+    # The job fails on these findings only when the caller opted in. The summary used to say
+    # "Not blocking" either way, so a red job told the reader the findings did not matter (t44672).
+    blocking = os.environ.get("ESTATE_CHECKS_FAIL_ON_FINDINGS", "").lower() == "true"
 
     if not os.path.exists(results_file):
         print(f"::warning::Results file '{results_file}' not found.", file=sys.stderr)
@@ -259,8 +262,18 @@ def main() -> int:
     else:
         if is_pr:
             baseline_note = f" (relative to baseline `{base_commit[:8]}`)" if base_commit else ""
+            if blocking:
+                summary_lines.append(
+                    f":x: **Failed:** this pull request adds **{count}** call(s) without a time limit{baseline_note}. "
+                    "These findings fail the job."
+                )
+            else:
+                summary_lines.append(
+                    f":warning: **Warning:** this pull request adds **{count}** call(s) without a time limit{baseline_note}. Not blocking; please address."
+                )
+        elif blocking:
             summary_lines.append(
-                f":warning: **Warning:** this pull request adds **{count}** call(s) without a time limit{baseline_note}. Not blocking; please address."
+                f":x: **Failed:** Found **{count}** unbounded call(s). These findings fail the job."
             )
         else:
             summary_lines.append(
