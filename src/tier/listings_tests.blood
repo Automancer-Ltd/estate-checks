@@ -131,5 +131,5 @@ test "a list of what to pass over, a word that is no path, and what a workflow s
     for (document, path, text) in all { assert "$path: $text: ${read_by(document, path, text)}" == "$path: $text: false" }
     // More choices than anybody follows could be any document. Code between two quotes that do not belong together only looks like that.
     let choices = "{a,b}".repeat(40)
-    assert read_by("docs/x.md", "a.js", "glob('docs/$choices')") && !read_by("docs/x.md", "a.js", "/'/.test(x)?docs/$choices;f='g'")
+    assert read_by("docs/x.md", "a.js", "glob('docs/$choices')") && !read_by("docs/x.md", "a.js", "/'x/.test(y)?docs/$choices;f='g'")
 }
