@@ -5,7 +5,10 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+# Some journeys shut folders, which nobody could remove as they are.
+trap 'chmod -R u+rwX "$work"; rm -rf "$work"' EXIT
+# The journeys make their folders here, so that two of these can run at once.
+export TMPDIR="$work"
 # The whole path: each step of a journey stands in a folder of its own.
 JOURNEYS_RELEASE="$(realpath -m "${1:-$work/release}")"
 export JOURNEYS_RELEASE

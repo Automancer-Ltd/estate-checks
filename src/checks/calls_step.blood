@@ -65,7 +65,7 @@ fn calls_step(move r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs
     let what = if run.base.is_empty() { "$count call(s) without a time limit in what was read." } else { "this change adds $count call(s) without a time limit." }
     // GitHub shows the first ten of a step, so what was not read and how many there are come before the calls themselves.
     let told = cover.tell(CALLS_TITLE, false)
-    if count > 0 && v == .Warns { warn("Unbounded outside calls", "$count call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.") }
+    if v == .Warns { warn("Unbounded outside calls", "$count call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.") }
     let others = told + one_if(v == .Warns) + warn_of_hidden_servers(run, excludes)
     for f in read.found { annotate(.Warning, f.path, f.line, "Unbounded outside call (${f.rule})", f.message) }
     output("findings_count", "$count")
