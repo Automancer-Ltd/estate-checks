@@ -100,9 +100,9 @@ runs:
       if: steps.plan.outputs.needs-scan == 'true'
       shell: bash
       run: |
-        if [ "$(git rev-parse --is-shallow-repository 2>/dev/null || echo true)" = false ] \
-           && git cat-file -e "${GITHUB_SHA}^{commit}" 2>/dev/null \
-           && [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ]; then
+        if [ "$(git -c core.hooksPath=/dev/null -c core.fsmonitor=false rev-parse --is-shallow-repository 2>/dev/null || echo true)" = false ] \
+           && git -c core.hooksPath=/dev/null -c core.fsmonitor=false cat-file -e "${GITHUB_SHA}^{commit}" 2>/dev/null \
+           && [ "$(git -c core.hooksPath=/dev/null -c core.fsmonitor=false rev-parse HEAD)" = "$GITHUB_SHA" ]; then
           echo "reuse=true" >> "$GITHUB_OUTPUT"
           echo "The caller's checkout already holds $GITHUB_SHA with full history; keeping it."
         fi

@@ -47,7 +47,7 @@ runs:
       run: |
         set -euo pipefail
         [ -n "$BASE" ] && [ "$INPUT_CHECK_FALLOW" = "true" ] && [ -f .fallowrc.json ] || exit 0
-        if ! git rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
+        if ! git -c core.hooksPath=/dev/null -c core.fsmonitor=false rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
           echo "Fetching baseline commit $BASE..."
           bash "$ACTION_PATH/scripts/fetch-base.sh" "$BASE" || true
         fi

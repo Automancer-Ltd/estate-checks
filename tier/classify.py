@@ -8,6 +8,11 @@ cheaper only when it is sure, never by accident.
 """
 from __future__ import annotations
 
+# This script runs isolated (`python3 -I`), so it cannot import from the
+# checkout; git_safety.py lives beside the action's scripts in the parent
+# folder and is loaded by path. It keeps a checkout's hooks, fsmonitor,
+# credential helper and filters out of the `ls-files` below (t44702).
+import importlib.util as _ilu
 import json
 import os
 import re
@@ -18,6 +23,12 @@ import urllib.request
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
+
+_spec = _ilu.spec_from_file_location(
+    "git_safety", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "git_safety.py"))
+assert _spec is not None and _spec.loader is not None
+git_safety = _ilu.module_from_spec(_spec)
+_spec.loader.exec_module(git_safety)
 
 NONE: Literal["none"] = "none"
 CORE: Literal["core"] = "core"
@@ -676,8 +687,8 @@ def _scan(state: dict[str, Any], cfg: Config, root: str) -> Decision:
     """Second phase, run in a checkout: docs that code refers to count as code, and
     a core change gets its tests named — or the full suite if too many name it."""
     files = [ChangedFile(**f) for f in state["files"]]
-    tracked = [t for t in subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True,
-                                         timeout=60).stdout.decode("utf-8", "replace").split("\0") if t]
+    tracked = [t for t in subprocess.run([*git_safety.git_prefix(), "ls-files", "-z"], cwd=root, capture_output=True, check=True,
+                                         timeout=60, env=git_safety.run_env()).stdout.decode("utf-8", "replace").split("\0") if t]
     read = docs_read_by_code(doc_candidates(files, cfg), root, tracked)
     tier, reason = classify(files, cfg, state["labels"], read)
     if read:
