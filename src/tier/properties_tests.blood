@@ -175,6 +175,32 @@ test "a notice that a step made up beside the real one is not believed, in any o
         }
     }
 }
+/// Lists that never end: of notices, or of jobs.
+layer Endless(jobs: bool): GitHub {
+    fn get(path: str) -> Page fails { NoAnswer } {
+        if path.starts_with("check-runs/") { return Page { body: "[{\"title\":\"ci-tier\",\"message\":\"tier=standard tested-tree=same\"}]", more: !jobs } }
+        if path.starts_with("actions/runs/7/jobs") { return Page { body: "{\"jobs\":[{\"id\":9,\"conclusion\":\"success\"}]}", more: jobs } }
+        provide { Knows(Past { tree: 0, head: 0, event: 0, conclusion: 0, owner: 0, file: 0, job: 0, note: 0, page: 0 }, "") } { GitHub.get(path)? }
+    }
+}
+test "a pass whose notices were not all read is not used" {
+    for jobs in [true, false] {
+        let o = Occasion { event_name: "push", event: "{\"ref\":\"refs/heads/main\",\"repository\":{\"default_branch\":\"\"}}", repository: "o/r", sha: "pushed", ci_full: "", workflow: OURS }
+        assert provide { Endless(jobs) } { plan(Rules.of(Inputs {})?, o)? } is .Decided { d } && d.tier.weight() == 2
+    }
+}
+
+test "a search is of what a line reads, not of what it leaves out" {
+    assert without_skipped("find . -not -name 'a.md' -o ! -iname b.md --exclude=c.md --exclude-dir=d --exclude e.md --exclude-dir f.md g.md") == "find . -o g.md"
+    assert without_skipped("a -not b ! c") == "a -not b ! c"
+    assert ends_bare("x.md a/b", 4) && ends_bare("x.md b.md", 4) && !ends_bare("x.md is.", 4) && !ends_bare("x.md is/ here", 4) && !ends_bare("x.md is here", 4)
+}
+
+test "a file serves tests by its folder or its name, and one with no ending does not" {
+    for path in ["src/helpers/a.ts", "a/fixtures/Makefile", "src/db-setup.ts", "src/userFactory.ts"] { assert ("$path", serves_tests(path)) == ("$path", true) }
+    for path in ["src/setup", "Makefile", "src/a.ts", "helpers.d/a.ts"] { assert ("$path", serves_tests(path)) == ("$path", false) }
+}
+
 test "a push that does not say which workflow asks uses no pass" {
     let good = Past { tree: 0, head: 0, event: 0, conclusion: 0, owner: 0, file: 0, job: 0, note: 0, page: 0 }
     for (workflow, want) in [(OURS, 0u64), ("", 2u64), ("o/r/", 2u64), ("o/other/.github/workflows/ci.yml@refs/heads/main", 2u64), ("o/r/.github/workflows/nightly.yml@refs/heads/main", 2u64)] {
@@ -293,7 +319,7 @@ test "a reason keeps the characters that mean nothing to a shell, and no others"
 
 test "a document beside database tests is not one of them" {
     let r = Rules.of(Inputs {})?
-    for path in ["supabase/tests/README.md", "supabase/tests/README.rst"] { assert !(r.lead([Changed { path: path.clone(), lines: 1 }], [], []) is .Full { .. }) }
+    for path in ["supabase/tests/README.md", "a/db/tests/README.md", "a/db/tests/README.rst"] { assert !(r.lead([Changed { path: path.clone(), lines: 1 }], [], []) is .Full { .. }) }
     assert r.lead([Changed { path: "supabase/tests/a.sql", lines: 1 }], [], []) is .Full { .. }
 }
 

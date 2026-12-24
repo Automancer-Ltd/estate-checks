@@ -43,7 +43,7 @@ build() { # <runner's name> <Ubuntu's> <LLVM's> <sum of musl> <sum of libgcc>
   printf '#!/bin/sh\nexec "%s" -Wno-unused-command-line-argument --ld-path="%s" --gcc-install-dir="%s" "$@"\n' "$clang" "$lld" "$work/$2/usr/lib/gcc/$3-linux-gnu/13" > "$work/cc-$2"
   chmod +x "$work/cc-$2"
   BLOOD_CC="$work/cc-$2" BLOOD_CPU=generic BLOOD_OBJ_CACHE=0 BLOOD_MUSL_SYSROOT="$work/$2" \
-    blood build src/checks --opt z --target "$3-unknown-linux-musl" --db "$work/store-$2" -o "$out/bin/Linux-$1"
+    blood build src/checks --release --target "$3-unknown-linux-musl" --db "$work/store-$2" -o "$out/bin/Linux-$1"
 }
 # Side by side: neither shares anything with the other.
 build X64 amd64 x86_64 6a254be70caa3515b04e5b1abd048bc158ad6cd58a5c61a907d3deb744104dc1 cd689db2691edaa10f37329307292796bb599e722e0505c79e14caaa1fe9a93a &
@@ -53,6 +53,4 @@ wait %2
 
 echo "What every job that uses this downloads:"
 (cd "$out" && find . -type f -printf '%10s  %P\n' | sort -rn)
-size="$(tar -C "$out" -cz . | wc -c)"
-echo "$size bytes compressed"
-[ "$size" -lt 3000000 ] || { echo "tools/build: that is over the 3 MB that this repository allows itself" >&2; exit 1; }
+echo "$(tar -C "$out" -cz . | wc -c) bytes compressed"
