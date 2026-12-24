@@ -19,12 +19,12 @@
 # Exit 0 when nothing of the base tree is missing afterwards (including a full clone),
 # 1 when blobs are still missing.
 #
-# Every git call carries the same protection as scripts/fetch-base.sh
-# (core.hooksPath=/dev/null, core.fsmonitor=false, credential.helper=,
-# core.gitProxy=false, core.askPass=, attributes from the empty tree): the
-# authenticated fetch runs a checkout hook or helper with the token in its
-# environment otherwise (t44702).
+# Every git call carries the protection in scripts/git-env.sh, the same one
+# scripts/fetch-base.sh uses: the authenticated fetch runs a checkout hook,
+# helper or alternateRefsCommand with the token in its environment otherwise
+# (t44702, t44824).
 set -uo pipefail
+. "$(dirname "$0")/git-env.sh"
 # Only the authenticated retry needs a header. Keep the raw token out of
 # child environments, including Git's first attempt and its helpers.
 export -n FETCH_TOKEN
@@ -32,38 +32,25 @@ export -n FETCH_TOKEN
 sha="${1:-}"
 [ -n "$sha" ] || exit 1
 
-GIT_SAFE=(git -c core.hooksPath=/dev/null -c core.fsmonitor=false \
-  -c credential.helper= -c core.gitProxy=false -c core.askPass=)
-# Attributes (filters, textconv) come from the empty tree, never the checkout.
-export GIT_ATTR_SOURCE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
-
 # A full clone has every blob already.
-[ "$("${GIT_SAFE[@]}" config --get remote.origin.promisor 2>/dev/null)" = "true" ] || exit 0
+[ "$(git_safe config --get remote.origin.promisor 2>/dev/null)" = "true" ] || exit 0
 
 export GIT_TERMINAL_PROMPT=0  # a missing credential fails at once instead of waiting
-seconds="${FETCH_BASE_TIMEOUT:-60}"
+export GIT_SAFE_TIMEOUT="${FETCH_BASE_TIMEOUT:-60}"
 list="$(mktemp)"
 trap 'rm -f "$list"' EXIT
-
-bounded() {
-  if command -v timeout >/dev/null 2>&1; then
-    timeout "$seconds" "$@"
-  else
-    "$@"
-  fi
-}
 
 # Writes the base tree's missing blob ids to $list. GIT_NO_LAZY_FETCH keeps the check
 # itself from fetching the blobs one by one.
 missing() {
-  "${GIT_SAFE[@]}" ls-tree -r --full-tree --format='%(objecttype) %(objectname)' "$sha" 2>/dev/null \
+  git_safe ls-tree -r --full-tree --format='%(objecttype) %(objectname)' "$sha" 2>/dev/null \
     | awk '$1 == "blob" { print $2 }' \
-    | GIT_NO_LAZY_FETCH=1 "${GIT_SAFE[@]}" cat-file --batch-check='%(objectname)' 2>/dev/null \
+    | GIT_NO_LAZY_FETCH=1 git_safe cat-file --batch-check='%(objectname)' 2>/dev/null \
     | awk '$2 == "missing" { print $1 }' >"$list"
 }
 
 fetch() {
-  bounded "${GIT_SAFE[@]}" -c fetch.negotiationAlgorithm=noop fetch origin --no-tags --no-write-fetch-head \
+  git_bounded -c fetch.negotiationAlgorithm=noop fetch origin --no-tags --no-write-fetch-head \
     --recurse-submodules=no --filter=blob:none --stdin <"$list" >/dev/null 2>&1
 }
 

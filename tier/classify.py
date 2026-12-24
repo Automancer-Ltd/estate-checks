@@ -340,25 +340,16 @@ def runner_setup(changed: list[str], root: str, tracked: list[str]) -> dict[str,
     return found
 
 
-# What may stand before a doc path code uses: a quoted literal or the end of one (`"docs/x.md"`, `root / 'x.md'`,
-# `` `${dir}/RUNBOOK.md` ``). Prose in a string names a doc between words instead:
-# automancer-ops drain/drain.py's prompt "Read the project's AGENTS.md and the
-# skills" sent every AGENTS.md edit to the full suite (PR #976, 21 Oct 2026).
-QUOTED = r"(?<=[\"'/\\])"
-# Or an unquoted shell argument or list entry (`grep -q x docs/RUNBOOK.md`, `- docs/x.md`,
-# `wc -c AGENTS.md README.md`), only in files where bare words can be paths.
-BARE = r"(?:(?<![^\s=/:])|(?<=:-))"
-# A generic name (GENERIC_DOC_NAMES) is any such file, usually not this repo's: a set of
-# home-directory names, `~/.codex/AGENTS.md`, `$FIXTURE/docs/AGENTS.md`. It counts only
-# with nothing but the root or a variable folder before it: `join(root, "README.md")`,
-# `open("AGENTS.md")`, `"$ROOT/AGENTS.md"`, `./README.md`, `cat AGENTS.md`.
-ROOTED = r"(?:\$\{?\w+\}?|[})]|(?<![^\s\"'`=])\.?)/"
-GENERIC_QUOTED = r"(?:[(,/]\s?[\"']|" + ROOTED + ")"
-GENERIC_BARE = r"(?:(?<![^\s=])|" + ROOTED + ")"
-# And what follows it: the literal's closing quote, or for a bare path the line's end, an
-# operator, a flag or another path.
-QUOTE_END = r"(?=[\"'`])"
-BARE_END = r"(?=[ \t]*$|[|)}<>]|[ \t]+(?:[-|&<>\\]|\S+[./]\S+))"
+# A document counts as read when anything names it (t44824). The old rules asked for a
+# path shape — a quote hard against the name, a rooted folder, a bare argument — and
+# missed every form that builds the path instead: Rust's include_str!("../docs/x.md")
+# was caught, but Go's //go:embed line is stripped as a comment, a README or a folder
+# held in a constant (`NAME = "README.md"`, `DIR = "docs"`) never sits against a path
+# character, `join(__dirname, "/docs")` hides the folder inside the quote, and a tool
+# glob (`--doctest-glob=*.md`, markdownlint-cli2's `"**/*.md"`) names no path at all.
+# Each of those took `none`. Prose that merely discusses a document
+# ("Read the project's AGENTS.md and the skills") now counts too: a docs-only change
+# that is not one runs the suite, which is the cheap side to be wrong on.
 # Bare words in these are prose or identifiers, never paths. ponytail: a shell command
 # inside a string here (`execSync("cat docs/x.md")`) is missed; list the file in
 # `full-paths` if one ever matters.
@@ -370,28 +361,47 @@ CODE_SHEBANG = re.compile(r"#!.*\b(python|node|deno|bun|ruby)")
 NOT_READS = re.compile(r"(?:(?:-not|!)\s+-i?name|--exclude(?:-dir)?)[\s=]+\S+|^Documentation=.*", re.MULTILINE)
 
 
-def reader_patterns(doc: str) -> list[tuple[str, re.Pattern[str], re.Pattern[str]]]:
-    """How code refers to a doc: its path or a distinctive file name used as a path,
-    or its folder in quotes. Each comes as (literal, quoted form, bare form).
+def reader_patterns(doc: str) -> list[tuple[str, re.Pattern[str]]]:
+    """How anything refers to a doc: its path, its file name, or a folder on that path.
 
-    The literal lets a plain substring test rule most files out before any regex
-    runs. The folder must be at least two levels deep and directly followed by a
-    quote (`"docs/reports"` or `'docs/reports/'`), which is how code lists a
-    directory; a comment citing `docs/plans/x.md` does not make every plan code.
+    Each comes as (literal, pattern). The literal lets a plain substring test rule
+    most files out before the regex runs; the pattern then demands the name as a
+    whole word, so `guide` does not match inside `guides` and `doc` does not match
+    inside `docs`. A name of one or two characters is skipped: it occurs in too much
+    unrelated text to mean this document, and the full path still counts.
     """
-    def path(lit: str) -> tuple[str, re.Pattern[str], re.Pattern[str]]:
-        generic = lit.lower() in GENERIC_DOC_NAMES
-        quoted, bare = (GENERIC_QUOTED, GENERIC_BARE) if generic else (QUOTED, BARE)
-        return (lit, re.compile(quoted + re.escape(lit) + QUOTE_END),
-                re.compile(bare + re.escape(lit) + BARE_END, re.MULTILINE))
-    pats = [path(doc)]
+    def named(lit: str) -> tuple[str, re.Pattern[str]] | None:
+        if len(lit) < 3:
+            return None
+        # A letter glued on either side is a different name: `RUNBOOK.md` is not `RUNBOOKS.md`,
+        # and `guide` is not `guides`. A dot right after the name is a longer name too
+        # (`AGENTS.md.bak`); a dot with more path after it (`*.md` inside `**/*.md`) still counts.
+        return lit, re.compile(r"(?<![A-Za-z0-9])" + re.escape(lit) + r"(?![A-Za-z0-9])(?!\.[A-Za-z0-9]*([^\w./]|$))")
+    pats = [p for p in (named(doc),) if p]
+    # A tool glob names a doc by its suffix with the dot swallowed (`*.md`, `**/*.md`),
+    # so the file name never occurs whole. The suffix on its own counts: `--doctest-glob=*.md`
+    # and markdownlint-cli2's `"**/*.md"` both read every markdown file (t44824).
+    suffix = re.search(r"\.[A-Za-z0-9]+$", doc)
+    if suffix:
+        star = "*" + suffix.group(0)
+        # The star is the whole name, so `*.md` matches a glob (`*.md`, `**/*.md`) and not
+        # the tail of `plans/a.md`.
+        pats.append((star, re.compile(r"(?<![\w.-])" + re.escape(star) + r"(?![\w.-])")))
     name = doc.rsplit("/", 1)[-1]
-    if "/" in doc and name.lower() not in GENERIC_DOC_NAMES:
-        pats.append(path(name))
+    if "/" in doc:
+        found = named(name)
+        if found:
+            pats.append(found)
     parts = doc.split("/")[:-1]
-    for depth in range(2, len(parts) + 1):
-        folder = re.compile(re.escape("/".join(parts[:depth])) + r"/?[\"'`]")
-        pats.append(("/".join(parts[:depth]), folder, folder))
+    for depth in range(1, len(parts) + 1):
+        lit = "/".join(parts[:depth])
+        if len(lit) < 3:
+            continue
+        # A single folder must stand alone (`DIR = "handbook"`). As a prefix it is just the
+        # start of a different path: `docs` matches inside `docs/notes/b.md`, and that would
+        # make every file under docs/ count as read by anything that cites one of them.
+        after = r"(?![A-Za-z0-9/])" if depth == 1 else r"(?![A-Za-z0-9])"
+        pats.append((lit, re.compile(r"(?<![A-Za-z0-9])" + re.escape(lit) + after)))
     return pats
 
 
@@ -414,24 +424,17 @@ def docs_read_by_code(docs: list[str], root: str, tracked: list[str]) -> dict[st
         if b"\0" in raw:
             continue
         decoded = raw.decode("utf-8", "replace")
-        text = NOT_READS.sub("", code_lines(decoded))
-        bare = not (rel.endswith(CODE_SUFFIXES) or CODE_SHEBANG.match(decoded))
+        # Comments count (t44824): `//go:embed docs/GUIDE.md` is a read, and so is a
+        # commented-out one. Only an explicit skip (`find -not -name`, `--exclude`,
+        # systemd `Documentation=`) is removed first.
+        text = NOT_READS.sub("", decoded)
         for doc, pats in wanted.items():
+            # A manifest names a document by its full path; a bare file name in a
+            # JSON or text list is a record (t6067).
             pats = pats[:1] if rel.endswith(LIST_SUFFIXES) else pats
-            if doc not in found and any(lit in text and (quoted.search(text) or bare and loose.search(text))
-                                        for lit, quoted, loose in pats):
+            if doc not in found and any(lit in text and pat.search(text) for lit, pat in pats):
                 found[doc] = rel
     return found
-
-
-# A line that starts with one of these is a comment in the languages the estate
-# uses. A comment citing `docs/RUNBOOK.md` does not read it; `readFileSync(...)`
-# or `cat docs/x.md` never starts a line with one of these.
-COMMENT_PREFIXES = ("//", "#", "*", "/*", "<!--")
-
-
-def code_lines(text: str) -> str:
-    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(COMMENT_PREFIXES))
 
 
 def reference_keys(path: str) -> list[str]:
@@ -711,6 +714,11 @@ def _scan(state: dict[str, Any], cfg: Config, root: str) -> Decision:
             tier, reason = STANDARD, (f"{reason}, but {len(tests)} test files name the changed code "
                                       f"(quick limit {cfg.core_max_tests}); running the full suite")
             tests = []
+        elif read and not tests:
+            # A document code reads, with no test naming it, used to take the quick
+            # job and run zero tests (t44824). The quick job is only safe when it
+            # runs something.
+            tier, reason = STANDARD, (f"{reason}, but no test names the changed document; running the full suite")
         else:
             reason += f"; {len(tests)} test file(s) name the changed code"
     return Decision(tier, reason, state["tested_tree"], files, state["labels"], tests)

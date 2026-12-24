@@ -15,14 +15,15 @@
 #   FETCH_BASE_TIMEOUT (seconds per git call, default 60), GITHUB_SERVER_URL.
 # Exit 0 when the commit is present afterwards, 1 when it is not.
 #
-# Every git call carries -c core.hooksPath=/dev/null and -c core.fsmonitor=false
-# (plus credential.helper=, core.gitProxy=false and core.askPass=): an earlier
-# step can point the checkout's config at code the pull request brings along,
-# and a fetch would run its reference-transaction hook, fsmonitor program or
-# credential helper with the token in its environment (t44702). The token
-# itself still travels through GIT_CONFIG_COUNT, appended after these pairs
-# by git itself (environment pairs and -c pairs compose; -c wins per key).
+# Every git call carries the protection in scripts/git-env.sh: an earlier step
+# can point the checkout's config at code the pull request brings along, and a
+# fetch would run its hook, fsmonitor, credential helper or alternateRefsCommand
+# with the token in its environment (t44702, t44824). The token itself still
+# travels through GIT_CONFIG_COUNT. GIT_CONFIG_PARAMETERS is dropped there: it
+# outranks GIT_CONFIG_COUNT, so a parameter naming one of those keys would
+# survive the -c resets.
 set -uo pipefail
+. "$(dirname "$0")/git-env.sh"
 # Only the authenticated retry needs a header. Keep the raw token out of
 # child environments, including Git's first attempt and its helpers.
 export -n FETCH_TOKEN
@@ -32,28 +33,15 @@ mode="${2:-}"
 [ -n "$sha" ] || exit 1
 
 export GIT_TERMINAL_PROMPT=0  # a missing credential fails at once instead of waiting
-seconds="${FETCH_BASE_TIMEOUT:-60}"
+export GIT_SAFE_TIMEOUT="${FETCH_BASE_TIMEOUT:-60}"
 
-GIT_SAFE=(git -c core.hooksPath=/dev/null -c core.fsmonitor=false \
-  -c credential.helper= -c core.gitProxy=false -c core.askPass=)
-# Attributes (filters, textconv) come from the empty tree, never the checkout.
-export GIT_ATTR_SOURCE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
-
-have() { "${GIT_SAFE[@]}" rev-parse --verify --quiet "${sha}^{commit}" >/dev/null 2>&1; }
-
-bounded() {
-  if command -v timeout >/dev/null 2>&1; then
-    timeout "$seconds" "$@"
-  else
-    "$@"
-  fi
-}
+have() { git_safe rev-parse --verify --quiet "${sha}^{commit}" >/dev/null 2>&1; }
 
 attempt() {
-  bounded "${GIT_SAFE[@]}" fetch --no-tags --depth=1 origin "$sha" >/dev/null 2>&1 && have && return 0
+  git_bounded fetch --no-tags --depth=1 origin "$sha" >/dev/null 2>&1 && have && return 0
   if [ "$mode" = "--unshallow" ] \
-     && [ "$("${GIT_SAFE[@]}" rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
-    bounded "${GIT_SAFE[@]}" fetch --no-tags --unshallow origin >/dev/null 2>&1 && have && return 0
+     && [ "$(git_safe rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
+    git_bounded fetch --no-tags --unshallow origin >/dev/null 2>&1 && have && return 0
   fi
   return 1
 }

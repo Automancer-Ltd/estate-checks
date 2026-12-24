@@ -235,11 +235,13 @@ def verify(evidence: Path) -> None:
                  {"docs-include": ".agents/skills/verify-dissidium/**"}, [], "none", []),
                 ("docs-include-product", {"src/README.md": "Product\n"}, "src/README.md", 80,
                  {"docs-include": "**"}, [], "standard", []),
+                # A document a script reads, with no test naming it, runs the full suite:
+                # the quick job would run zero tests (t44824).
                 ("docs-include-read", {
                     ".agents/skills/verify-dissidium/SKILL.md": "Verify\n",
                     "scripts/read.sh": "cat .agents/skills/verify-dissidium/SKILL.md\n"},
                  ".agents/skills/verify-dissidium/SKILL.md", 4,
-                 {"docs-include": ".agents/skills/verify-dissidium/**"}, [], "core", []),
+                 {"docs-include": ".agents/skills/verify-dissidium/**"}, [], "standard", []),
             ]
             for name, files, changed, lines, inputs, labels, want, tests in cases:
                 dest = evidence / name

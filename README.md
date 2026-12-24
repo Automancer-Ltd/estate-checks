@@ -132,11 +132,12 @@ base SHA from the runner. Only the Git preparation step receives the fetch input
 lint and fallow steps run separately so a Python import from the checkout cannot inherit it.
 The tier action uses its own API token and runs its standard-library classifier in isolated mode.
 
-Every git call these actions make in the checkout also carries `-c core.hooksPath=/dev/null` and
-`-c core.fsmonitor=false` (plus `credential.helper=`, `core.gitProxy=false` and `core.askPass=`,
-and attributes read from the empty tree), so a hooks folder, helper, proxy, fsmonitor or filter
-that an earlier step configured from the pull request's own files never runs — with the token in
-its environment or without (t44702, `scripts/git_safety.py`).
+Every git call these actions make in the checkout goes through `scripts/git-env.sh` (`git_safe`),
+which sets `-c core.hooksPath=/dev/null`, `-c core.fsmonitor=false`, `credential.helper=`,
+`core.gitProxy=false`, `core.askPass=` and `core.alternateRefsCommand=`, drops `GIT_CONFIG_PARAMETERS`,
+and reads attributes from the empty tree. So a hooks folder, helper, proxy, fsmonitor, filter or
+alternate-refs command that an earlier step configured from the pull request's own files never runs,
+with the token in its environment or without (t44702, t44824, `scripts/git_safety.py`).
 
 Pin a third-party action with the tag in a comment, for example
 `- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`;

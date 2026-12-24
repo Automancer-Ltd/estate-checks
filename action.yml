@@ -103,10 +103,11 @@ runs:
         INPUT_CHECK_FALLOW: ${{ inputs.check-fallow }}
       run: |
         set -euo pipefail
+        . "$ACTION_PATH/scripts/git-env.sh"
         [ -n "$BASE" ] || exit 0
         # The checkout's own config must not run its hooks or programs here
-        # either: fetch-base.sh carries the same protection on its git calls.
-        if ! git -c core.hooksPath=/dev/null -c core.fsmonitor=false rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
+        # either: git_safe and fetch-base.sh carry the same protection.
+        if ! git_safe rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
           echo "Fetching baseline commit $BASE..."
           bash "$ACTION_PATH/scripts/fetch-base.sh" "$BASE" --unshallow || true
         fi
@@ -129,6 +130,7 @@ runs:
         PR_BASE: ${{ github.event.pull_request.base.sha }}
       run: |
         set -euo pipefail
+        . "$GITHUB_ACTION_PATH/scripts/git-env.sh"
 
         # Waseem, 2026-09-27: this check warns, it does not block. A finding or a
         # check that could not run is a loud warning (annotation + job summary),
@@ -171,7 +173,7 @@ runs:
             could_not_run "Pull request scanning requires a baseline commit SHA. To enable differential scanning, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0') and pass baseline-commit: \${{ github.event.pull_request.base.sha }}."
           fi
 
-          if ! git -c core.hooksPath=/dev/null -c core.fsmonitor=false rev-parse --verify "$BASE_COMMIT^{commit}" >/dev/null 2>&1; then
+          if ! git_safe rev-parse --verify "$BASE_COMMIT^{commit}" >/dev/null 2>&1; then
             could_not_run "Baseline commit $BASE_COMMIT could not be resolved in git history. To enable differential scanning on pull requests, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0')."
           fi
 
@@ -179,7 +181,7 @@ runs:
           SEMGREP_ARGS+=(--baseline-commit "$BASE_COMMIT")
         else
           if [ -n "$BASE_COMMIT" ]; then
-            if git -c core.hooksPath=/dev/null -c core.fsmonitor=false rev-parse --verify "$BASE_COMMIT^{commit}" >/dev/null 2>&1; then
+            if git_safe rev-parse --verify "$BASE_COMMIT^{commit}" >/dev/null 2>&1; then
               echo "Running differential scan against baseline commit: $BASE_COMMIT"
               SEMGREP_ARGS+=(--baseline-commit "$BASE_COMMIT")
             else
@@ -215,15 +217,19 @@ runs:
         SEMGREP_ARGS+=(--json-output="$RESULTS_FILE" .)
 
         # Run semgrep. It diffs against the baseline with git internally, so it
-        # gets the same checkout protection (t44702); the token is not in this
-        # step's environment, but a hook must not run here either.
+        # gets the same checkout protection (t44702, t44824); the token is not in
+        # this step's environment, but a hook must not run here either.
+        # GIT_CONFIG_PARAMETERS outranks GIT_CONFIG_COUNT, so it is dropped rather
+        # than overridden: an earlier step can name core.alternateRefsCommand there.
         SCAN_EXIT=0
-        GIT_CONFIG_COUNT=5 \
+        GIT_CONFIG_PARAMETERS= \
+        GIT_CONFIG_COUNT=6 \
         GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null \
         GIT_CONFIG_KEY_1=core.fsmonitor GIT_CONFIG_VALUE_1=false \
         GIT_CONFIG_KEY_2=credential.helper GIT_CONFIG_VALUE_2= \
         GIT_CONFIG_KEY_3=core.gitProxy GIT_CONFIG_VALUE_3=false \
         GIT_CONFIG_KEY_4=core.askPass GIT_CONFIG_VALUE_4= \
+        GIT_CONFIG_KEY_5=core.alternateRefsCommand GIT_CONFIG_VALUE_5=false \
         GIT_ATTR_SOURCE=4b825dc642cb6eb9a060e54bf8d69288fbee4904 \
           semgrep "${SEMGREP_ARGS[@]}" || SCAN_EXIT=$?
 
@@ -269,6 +275,7 @@ runs:
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: |
         set -euo pipefail
+        . "$GITHUB_ACTION_PATH/scripts/git-env.sh"
 
         echo "warnings_count=0" >> "$GITHUB_OUTPUT"
 
@@ -279,7 +286,7 @@ runs:
 
         # Only skip on a known-empty PR diff. Missing history still gets checked.
         if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE" ] &&
-           git -c core.hooksPath=/dev/null -c core.fsmonitor=false diff --quiet "$PR_BASE...HEAD" -- .github/workflows/; then
+           git_safe diff --quiet "$PR_BASE...HEAD" -- .github/workflows/; then
           exit 0
         fi
         # PyYAML ships with the hosted runner images, but a missing copy must not

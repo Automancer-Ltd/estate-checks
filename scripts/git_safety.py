@@ -17,7 +17,19 @@ for every git call these actions make in a checkout, token or no token:
   our own command line, would still run; we never name one);
 - `core.gitProxy=false` — the proxy program a config named for `git://`
   remotes never runs (an empty value does not disable it);
-- `core.askPass=` — the askpass program a config named never runs.
+- `core.askPass=` — the askpass program a config named never runs;
+- `core.alternateRefsCommand=false` — a fetch advertises tips from an alternate
+  by running the command this key names, with the fetch's environment, so a
+  checkout that sets it runs that program with the token (t44824). An empty
+  value does not disable it: git then tries to run a command with no name and
+  warns. `false` names no command and warns nothing.
+
+`GIT_CONFIG_PARAMETERS` is removed. It is git's private channel for the same
+key/value pairs and it outranks `GIT_CONFIG_COUNT`: an earlier step can set
+`core.alternateRefsCommand` there and neither our `-c` resets nor the token
+pair displace it, because a parameter and a `-c` pair are both command line
+and the parameter is applied last. The token itself travels through
+`GIT_CONFIG_COUNT`, which is kept. Measured on git 2.53, 24 Dec 2026.
 
 `GIT_ATTR_SOURCE` is set to the empty tree, so attribute lookup (filters,
 textconv, diff drivers named by a pull request's `.gitattributes` or by
@@ -49,6 +61,7 @@ _PROTECT: tuple[tuple[str, str], ...] = (
     ("credential.helper", ""),
     ("core.gitProxy", "false"),
     ("core.askPass", ""),
+    ("core.alternateRefsCommand", "false"),
 )
 
 # The same keys as command-line `-c` pairs, for shell call sites.
@@ -89,6 +102,7 @@ def protected_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
     for index, (key, value) in enumerate(pairs):
         env[f"GIT_CONFIG_KEY_{index}"] = key
         env[f"GIT_CONFIG_VALUE_{index}"] = value
+    env.pop("GIT_CONFIG_PARAMETERS", None)
     env["GIT_ATTR_SOURCE"] = EMPTY_TREE
     return env
 
