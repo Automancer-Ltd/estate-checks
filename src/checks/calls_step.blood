@@ -72,7 +72,7 @@ fn calls_step(move r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs
     for f in read.found { annotate(.Warning, f.path, f.line, "Unbounded outside call (${f.rule})", f.message) }
     output("findings_count", "$count")
     let p = Page.titled(CALLS_HEADING)
-    p.verdict(v, cover, "No unbounded network or subprocess calls detected.", if count > 0 { "$what${if run.base.is_empty() { "" } else { " It is compared with ${code_cell(run.base[0..std.num.min(run.base.len(), 8)])}." }}" } else { "${cover.unread.len()} file(s) could not be read." })
+    p.verdict(v, cover, "No unbounded network or subprocess calls detected.", if count > 0 { "$what${if run.base.is_empty() { "" } else { " It is compared with ${code_cell(short(run.base))}." }}" } else { "${cover.unread.len()} file(s) could not be read." })
     if count > 0 { p.doubt(from) }
     if count > 0 {
         p.line("")
@@ -116,6 +116,8 @@ fn pick_calls(r: Run, excludes: Vec<str>) -> Selection needs { Programs, std.sys
     for text in at_base(r.root, "", doubtful)? { if !(text is .Some(b)) || is_script_text(b) { out.absent += 1 } }
     out
 }
+/// The start of a commit's name. A caller may give any text as one.
+fn short(commit: str) -> str { commit[0..commit.floor_char_boundary(std.num.min(commit.len(), 8))].clone() }
 fn is_script_text(b: [u8]) -> bool { calls.language("x", true, source.text(b, 0, source.line_end(b, 0))).is_some() }
 fn starts_as_script(path: str) -> bool needs { std.sys.Fs } {
     // One that nobody may read is left for its reader, who says so.

@@ -52,7 +52,7 @@ fn readings(inside: str, root: str) -> Vec<Reading> {
                 let close = inside.find_from("]", next) ?? inside.len()
                 if close == inside.len() { break }
                 let k = inside[next + 1..close].trim().clone()
-                if k.len() > 1 && (k.starts_with("'") || k.starts_with("\"")) { r.key = .Some(k[1..k.len() - 1].clone()) }
+                if k.len() > 1 && ((k.starts_with("'") && k.ends_with("'")) || (k.starts_with("\"") && k.ends_with("\""))) { r.key = .Some(k[1..k.len() - 1].clone()) }
                 end = close + 1
             } else { break }
         }

@@ -9,7 +9,7 @@ fn possible_minutes(text: str) -> Vec<u64> {
     let out: Vec<u64> = []
     if !text.contains("$${{") { return out }
     for i in 0..text.len() {
-        if i + 2 > text.len() || !(text[i..i + 2] == "&&" || text[i..i + 2] == "||") { continue }
+        if !(source.same(text, i, i + 2, "&&") || source.same(text, i, i + 2, "||")) { continue }
         let a = past_space(text, i + 2)
         if a < text.len() && text.byte(a) == '(' { a = past_space(text, a + 1) }
         let b = a
