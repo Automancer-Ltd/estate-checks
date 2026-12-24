@@ -122,7 +122,7 @@ fn blood_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.S
     let changed: Vec<Gained> = []
     let compares = r.is_pull()
     if compares {
-        changed = gained(r.root, r.base) catch { GitFailed { why } => { warn(BLOOD_TITLE, "Git could not say which lines are new ($why), so every finding is shown. A pull request needs checkout with fetch-depth: 0."); compares = false; [] } }
+        changed = gained(r.root, r.base, [".blood"]) catch { GitFailed { why } => { warn(BLOOD_TITLE, "Git could not say which lines are new ($why), so every finding is shown. A pull request needs checkout with fetch-depth: 0."); compares = false; [] } }
     }
     let shown = [f.clone() for f in all if !compares || blood_rules.fails_job(f.rule) || changed.any({ g => g.path == f.path && g.has(f.line) })]
     let meant = [f.clone() for f in shown if !f.allowed.is_empty()]

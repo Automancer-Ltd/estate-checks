@@ -162,7 +162,7 @@ Workflow files and source come from the pull request.
 | Crash the reader | Reading happens in a worker process. If it dies, that file is reported as unread and a new worker takes the rest |
 | Write its own log commands | One function writes annotations. It escapes `%`, line ends, `:` and `,` in every part: path, title and message |
 | Break the summary | One function writes table cells. It escapes pipes, line ends and markup, and stops at 1 MB, GitHub's limit |
-| Bring results of its own along | oxlint gets our settings only. fallow's cache is kept in our own folder, so one that lies in the repository is not read |
+| Bring settings or results along that hide what it adds | oxlint gets our settings only, and no `.eslintignore`. git shows changed lines whatever `.gitattributes` says. fallow's cache is kept in our own folder. fallow does obey `.fallowrc.json` and `.gitignore`, and only ever warns |
 | Plant an output | Outputs are written one per line from typed values. `reason` keeps its narrow alphabet |
 | Hide a finding | Only by the comments under S1 to S3 and S6, which a reviewer sees |
 | Make us run something | Nothing from the repository is run. P7 |

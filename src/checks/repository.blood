@@ -116,9 +116,13 @@ fn at_base(folder: str, base: str, files: Vec<str>) -> Vec<Option<Vec<u8>>> need
 struct Gained { path: str, lines: Vec<(u64, u64)> }
 fn Gained.has(g: Gained, line: u64) -> bool { g.lines.any({ s => line >= s.0 && line < s.0 + s.1 }) }
 
-fn gained(folder: str, base: str) -> Vec<Gained> needs { Programs } fails { GitFailed } {
+/// `endings` are those of the files it is asked about, such as `.ts`. `--text` has git show their lines whatever they are: without it, one line
+/// in the pull request's own `.gitattributes`, or a zero byte in a file, hides them.
+fn gained(folder: str, base: str, endings: [str]) -> Vec<Gained> needs { Programs } fails { GitFailed } {
     let out: Vec<Gained> = []
-    let diff = git(folder, ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "-U0", "--src-prefix=a/", "--dst-prefix=b/", "--diff-filter=ACMR", "$base...HEAD", "--"], "")?
+    let asked: Vec<str> = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--text", "-U0", "--src-prefix=a/", "--dst-prefix=b/", "--diff-filter=ACMR", "$base...HEAD", "--"]
+    for e in endings { asked.push("*$e") }
+    let diff = git(folder, asked, "")?
     let left: u64 = 0  // lines of the change still to pass over
     for row in source.text(diff, 0, diff.len()).lines() {
         if left > 0 && (row.starts_with("+") || row.starts_with("-")) { left -= 1; continue }

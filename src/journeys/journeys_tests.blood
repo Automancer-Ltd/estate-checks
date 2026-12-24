@@ -42,6 +42,35 @@ test "a pull request: only what it adds" {
     }
 }
 
+/// Files that tools obey or believe when they find them: settings that switch lint off, lists of what to pass over, and a cache. `.gitignore` is
+/// not here: fallow obeys it, and the repository's own `.fallowrc.json`.
+const FORGED: str = "printf '* -diff\\n*.ts binary\\n*.blood binary\\n' > .gitattributes
+for f in .eslintignore .oxlintignore .semgrepignore; do echo '*' > $$f; done
+echo '{\"rules\":{\"no-debugger\":\"off\"},\"ignorePatterns\":[\"**\"]}' > .oxlintrc.json; cp .oxlintrc.json src/.oxlintrc.json
+echo '{\"cache\":{\"dir\":\".fallow\"}}' > .fallowrc.json
+mkdir -p .fallow/cache; for f in cache graph-cache churn cache/audit-base; do echo forged > .fallow/$$f.bin; done
+git add -f .gitattributes .eslintignore .oxlintignore .semgrepignore .oxlintrc.json src/.oxlintrc.json .fallowrc.json .fallow"
+
+test "nothing that a pull request brings along hides what it adds, and none of it is touched" {
+    provide { std.sys.Host } {
+        let change: Vec<(str, str)> = [
+            ("src/index.ts", "import { a } from \"./a\"\nexport const used = a(1)\nfetch(\"https://example.invalid\")\nfetch(\"https://example.invalid/new\")\ndebugger\n"),
+            ("src/dead2.ts", "export const dead2 = 1\n"),
+            ("app/more.blood", "namespace app\nfn g() needs { std.sys.Process } { let r = std.sys.Process.run(std.sys.command(\"make\")) }\n"),
+        ]
+        // A zero byte makes git take a file for no text.
+        let zero = "printf '// \\0\\ndebugger\\n' > src/zero.ts"
+        let counts: Vec<str> = []
+        for (name, script) in [("unforged", zero.clone()), ("forged", "$zero\n$FORGED")] {
+            let w = World.new(name, faulty(), change.clone(), script)?
+            let o = w.run(Caller { event: w.pull() })?
+            counts.push(std.text.join([o.output(k) for k in ["findings-count", "lint-findings-count", "fallow-findings-count", "blood-findings-count"]], " "))
+        }
+        assert counts[0] == counts[1]
+        assert counts[0].starts_with("1 2 ") && counts[0].ends_with(" 1")
+    }
+}
+
 /// A large script, whose first line is a call.
 const LARGE: str = "(echo 'curl https://example.invalid'; seq 1 200000 | sed 's/^/# /') > big.sh"
 

@@ -39,16 +39,16 @@ test "git that stops in the middle of an answer has failed, and is not a short l
 
 test "added lines are read from a patch, also when code in it looks like a patch" {
     let patch = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,3 @@\n--- a/not\n-old\n+++ b/not\n+@@ -9 +9,9 @@\n+c\n@@ -9 +20 @@\n-d\n+e\ndiff --git \"a/q\\\"\\303\\251\\n\" \"b/q\"\n--- a/q\n+++ \"b/q\\\"\\303\\251\\n\"\n@@ -0,0 +1 @@\n+f\ndiff --git a/s p b/s p\n+++ b/s p\t\n@@ -4,0 +5,2 @@\n+g\n+h\n"
-    let g = provide { Says([("git diff", ran(patch))]) } { gained("/", "base")? }
+    let g = provide { Says([("git diff", ran(patch))]) } { gained("/", "base", [".ts"])? }
     // A file that only lost lines gained nothing.
-    assert provide { Says([("git diff", ran("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,0 @@\n-a\n-b\n"))]) } { gained("/", "base")? }.is_empty()
+    assert provide { Says([("git diff", ran("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,0 @@\n-a\n-b\n"))]) } { gained("/", "base", [".ts"])? }.is_empty()
     assert [x.path.clone() for x in g] == ["x", "q\"é\n", "s p"]
     assert g[0].has(1) && g[0].has(3) && !g[0].has(4) && !g[0].has(9) && g[0].has(20) && !g[0].has(21)
     assert g[2].has(6) && !g[2].has(4)
-    assert provide { Says([("git diff", ran("+++ somewhere\n@@ -1 +1 @@\n+a\n"))]) } { try gained("/", "base") }.is_err()
-    assert provide { Says([("git diff", ran("@@ -1 +1 @@\n+a\n"))]) } { gained("/", "base")? }.is_empty()
+    assert provide { Says([("git diff", ran("+++ somewhere\n@@ -1 +1 @@\n+a\n"))]) } { try gained("/", "base", [".ts"]) }.is_err()
+    assert provide { Says([("git diff", ran("@@ -1 +1 @@\n+a\n"))]) } { gained("/", "base", [".ts"])? }.is_empty()
     for (shown, name) in [("\"\\303\\251\"", "é"), ("a\"", "a\""), ("\"a", "\"a"), ("\"", "\""), ("\"\\t\\x\"", "\tx")] { assert unquoted(shown) == name }
-    for mark in ["@@ -1", "@@ -1 ", "@@ -1 +x @@", "@@ -1 +1,x @@", "@@ -1 + @@", "@@ -99999999999999999999 +1 @@"] { assert provide { Says([("git diff", ran("+++ b/x\n$mark\n+a\n"))]) } { try gained("/", "base") }.is_err() }
+    for mark in ["@@ -1", "@@ -1 ", "@@ -1 +x @@", "@@ -1 +1,x @@", "@@ -1 + @@", "@@ -99999999999999999999 +1 @@"] { assert provide { Says([("git diff", ran("+++ b/x\n$mark\n+a\n"))]) } { try gained("/", "base", [".ts"]) }.is_err() }
 }
 
 test "tracked files are the ordinary ones, once each, and which of them run" {
@@ -130,9 +130,9 @@ test "another program sees no more than it should, and stopping early or saying 
     }
 }
 
-/// Takes only a run that is shown nothing and has both limits.
+/// Takes only a run that is shown nothing, has both limits, and keeps its cache out of the repository.
 layer Careful(): Programs {
-    fn run(c: Call) -> Ran fails { NoStart } { if c.sees is .Nothing && c.megabytes == .Some(4_096) && c.seconds == 60 { ran("fine") } else { fail NoStart { why: "it was given too much" } } }
+    fn run(c: Call) -> Ran fails { NoStart } { if c.sees is .Nothing && c.megabytes == .Some(4_096) && c.seconds == 60 && c.with.contains("FALLOW_CACHE_DIR=/tmp/estate-checks/fallow/cache") { ran("fine") } else { fail NoStart { why: "it was given too much" } } }
 }
 test "an engine is shown nothing of the job, and has its limits" { assert provide { std.sys.Env.Test, Careful() } { ask(SOME, "/x/oxlint", "/", ["-c"])? } == std.bytes.of_str("fine") }
 

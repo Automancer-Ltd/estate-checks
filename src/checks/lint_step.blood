@@ -17,8 +17,10 @@ struct OxFinding { code: str = "unknown", message: str = "", help: Option<str> =
 @derive(std.Json)
 struct OxReport { diagnostics: Vec<OxFinding> = [], number_of_files: u64 = 0, number_of_rules: Option<u64> = .None }
 
+const SCRIPTS: [str; 12] = [".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".mjsx", ".cjsx", ".mtsx", ".ctsx"]
 fn is_script(path: str) -> bool {
-    match paths.ending(path) { ".js" | ".jsx" | ".ts" | ".tsx" | ".mjs" | ".cjs" | ".mts" | ".cts" | ".mjsx" | ".cjsx" | ".mtsx" | ".ctsx" => true, _ => false }
+    let e = paths.ending(path)
+    SCRIPTS.any({ s => s == e })
 }
 /// Whether the lint's exclusions hide a path: shell wildcards over the whole path, or a folder's name.
 fn is_left_out(path: str, patterns: Vec<str>) -> bool {
@@ -34,7 +36,8 @@ fn oxlint_findings(r: Run, files: Vec<str>) -> (Vec<Found>, u64) needs { Program
     let from: u64 = 0
     while from < files.len() {
         let to = std.num.min(from + FILES_AT_ONCE, files.len())
-        let args: Vec<str> = ["-c", "${r.home}/lint/oxlint.json", "--disable-nested-config", "-f", "json", "--"]
+        // Without `--ignore-path`, an `.eslintignore` in the repository would hide files from it.
+        let args: Vec<str> = ["-c", "${r.home}/lint/oxlint.json", "--ignore-path=/dev/null", "--disable-nested-config", "-f", "json", "--"]
         for i in from..to { args.push(files[i].clone()) }
         let report = oxlint_report(std.text.from_utf8_lossy(ask(e, program, r.root, args)?))?
         read += report.number_of_files
@@ -74,7 +77,7 @@ fn lint_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.St
     let files: Vec<str> = []
     let listed = try {
         if pull {
-            changed = gained(r.root, r.base)?
+            changed = gained(r.root, r.base, SCRIPTS)?
             for g in changed { files.push(g.path.clone()) }
         } else {
             for t in tracked(r.root)? { files.push(t.path.clone()) }

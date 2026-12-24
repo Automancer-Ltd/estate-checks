@@ -64,7 +64,7 @@ test "each git answer that cannot be used says why" {
         assert provide { Says([("git cat-file", ran(out))]) } { why_git(try at_base("/", "base", ["a"])) } == want
     }
     for (out, want) in [("+++ words\n", "git diff gave a name nobody can read"), ("+++ b/a\n@@ words\n", "git diff gave a mark nobody can read"), ("+++ b/a\n@@ -x +y @@\n", "git diff gave a mark nobody can read")] {
-        assert provide { Says([("git diff", ran(out))]) } { why_git(try gained("/", "base")) } == want
+        assert provide { Says([("git diff", ran(out))]) } { why_git(try gained("/", "base", [".ts"])) } == want
     }
 }
 
