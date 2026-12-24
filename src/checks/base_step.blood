@@ -47,6 +47,7 @@ fn comes_from(folder: str, server: str) -> bool needs { Programs } {
     let url = git_line(folder, ["ls-remote", "--get-url", "origin"])
     let start = (url.find("://") ?? 0) + 3
     let host = url.find_from("/", start) ?? url.len()
+    if url[0..host].contains("?") || url[0..host].contains("#") { return false }
     // `https://name@host/` is `https://host/`.
     let name = url[0..host].rfind("@") ?? 0
     let plain = if name >= start { "${url[0..start]}${url[name + 1..url.len()]}" } else { url.clone() }

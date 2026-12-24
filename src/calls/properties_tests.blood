@@ -63,3 +63,10 @@ test "a file with no ending is a script when it can run and its first line names
     assert language("tool", true, "#!/bin/bash") is .Some(.Shell) && language("tool", true, "#!/usr/bin/python3") is .Some(.Python)
     assert language("tool", false, "#!/bin/bash").is_none() && language("tool", true, "bash is a shell").is_none() && language("tool", true, "#!/bin/awk").is_none()
 }
+
+test "a Python file of texts inside texts is refused before it takes long, and ordinary ones are read" {
+    let key = std.crypto.SipKey.from_bytes([7; 16])
+    assert read_or_refused("f\"{".repeat(400), .Python, key).is_none()
+    let ordinary = "import requests\nprint(f\"{a[f'{b}']} {c}\")\nrequests.get(f\"{url}/{x['y']}\")\n".repeat(300)
+    assert (read_or_refused(ordinary, .Python, key) ?? []).len() == 300
+}

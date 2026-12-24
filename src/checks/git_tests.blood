@@ -91,8 +91,8 @@ layer Origin(move url: str, shallow: bool): Programs needs { std.sys.Stdio } {
 }
 test "the token goes to the server it is for and to no other, and a whole clone is never made shallow" {
     let r = Run { root: "/r", event: "pull_request", base: "base", home: "", owner: "", branch: "", repository: "" }
-    let ours = ["https://github.com/o/r", "https://name@github.com/o/r", "https://GitHub.com/o/r.git"].to_vec()
-    let others = ["https://github.com.example.invalid/o/r", "https://example.invalid/https://github.com/o/r", "https://github.com@example.invalid/o/r", "http://github.com/o/r", "git@github.com:o/r", "ssh://git@github.com/o/r", "ext::sh -c it", "/remote/made/up.git", ""].to_vec()
+    let ours = ["https://github.com/o/r", "https://name@github.com/o/r", "https://GitHub.com/o/r.git", "https://a@b@github.com/o/r"].to_vec()
+    let others = ["https://github.com.example.invalid/o/r", "https://example.invalid/https://github.com/o/r", "https://github.com@example.invalid/o/r", "https://a@github.com@example.invalid/o/r", "https://example.invalid?a@github.com/o/r", "https://example.invalid#a@github.com/o/r", "http://github.com/o/r", "git@github.com:o/r", "ssh://git@github.com/o/r", "ext::sh -c it", "/remote/made/up.git", ""].to_vec()
     for (urls, with_token) in [(ours, true), (others, false)] {
         for url in urls {
             for shallow in [true, false] {
