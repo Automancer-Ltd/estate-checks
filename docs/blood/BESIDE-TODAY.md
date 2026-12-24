@@ -122,6 +122,7 @@ Each of our 44 rules is counted through the action against `contract/lint/expect
 | `GitHub shows 10 annotations; the table counts them all.` | the same | no |  | `many` |
 | `Shared lint: no JavaScript or TypeScript files to check.` | the same | no |  | `install` |
 | fallow: counts for each category; what the pull request introduces; no `package.json`; no `.fallowrc.json` | the same | no | The summary says why fallow did not run | `fallow-push`, `fallow-pull`, `install`, `fallow-plain` |
+| fallow obeys the repository's `.fallowrc.json` and `.gitignore`. A `.gitignore` with `*` leaves it nothing to find | the same: it only warns, and a reviewer sees both files | no |  | `fallow-settings` |
 | fallow leaves a cache, `.fallow/`, in the checkout, and reads one that is there | The cache is kept outside the checkout | no | Later steps see only what they had, and a pull request cannot bring results of its own | `fallow-push`, `fallow-pull` |
 | A `.gitattributes` line such as `*.ts -diff`, an `.eslintignore`, or a zero byte in a file hides new lint findings on a pull request | None of them hides anything | no | What a pull request adds cannot be hidden by what else it adds | `journeys_tests.blood` |
 | A file that is very large, deeply nested or not UTF-8: read, or passed over without a word | Read, or named as not read | no | Nothing unread looks clean | `giants` |

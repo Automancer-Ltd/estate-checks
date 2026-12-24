@@ -316,13 +316,20 @@ test "what fallow says of a change is what the change brought in" {
     assert counts.len() == 3 && total == 4
 }
 
+test "a finding comes back to the file that oxlint was asked about" {
+    let files: Vec<str> = ["a/b.ts", "a\\b.ts", "c\\d.ts", "e.ts"]
+    let odd: Vec<str> = ["a\\b.ts", "c\\d.ts"]
+    // `a/b.ts` may be either, so each gets the finding, and its own changed lines decide.
+    for (shown, want) in [("e.ts", "e.ts"), ("c/d.ts", "c\\d.ts"), ("a/b.ts", "a\\b.ts a/b.ts")] { assert std.text.join(asked_as(shown, files, odd), " ") == want }
+}
+
 test "a finding's line is the one oxlint gives, or is counted from where it starts" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/r")?
         std.sys.write_text("/r/a.ts", "a\nb\nc\n")?
         for (label, want) in [("{\"span\":{\"offset\":2,\"length\":1,\"line\":9}}", 9u64), ("{\"span\":{\"offset\":4,\"length\":1}}", 3u64), ("", 1u64)] {
             let r = oxlint_report("{\"diagnostics\":[{\"message\":\"m\",\"code\":\"eslint(x)\",\"filename\":\"a.ts\",\"labels\":[$label]}],\"number_of_files\":1,\"number_of_rules\":$OXLINT_RULES}")?
-            assert line_of("/r", r.diagnostics[0]) == want
+            assert line_of("/r", "a.ts", r.diagnostics[0]) == want
         }
     }
 }

@@ -33,6 +33,7 @@ fn oxlint_findings(r: Run, files: Vec<str>) -> (Vec<Found>, u64) needs { Program
     let program = ready(e)?
     let out: Vec<Found> = []
     let read: u64 = 0
+    let odd = [f.clone() for f in files if f.contains("\\")]
     let from: u64 = 0
     while from < files.len() {
         let to = std.num.min(from + FILES_AT_ONCE, files.len())
@@ -42,7 +43,9 @@ fn oxlint_findings(r: Run, files: Vec<str>) -> (Vec<Found>, u64) needs { Program
         let report = oxlint_report(std.text.from_utf8_lossy(ask(e, program, r.root, args)?))?
         read += report.number_of_files
         for d in report.diagnostics {
-            out.push(Found { rule: rule_name(d.code), path: d.filename.clone(), line: line_of(r.root, d), message: "${d.message}${if d.help is .Some(h) { " $h" } else { "" }}" })
+            for path in asked_as(d.filename, files, odd) {
+                out.push(Found { rule: rule_name(d.code), path: path.clone(), line: line_of(r.root, path, d), message: "${d.message}${if d.help is .Some(h) { " $h" } else { "" }}" })
+            }
         }
         from = to
     }
@@ -57,11 +60,18 @@ fn oxlint_report(said: str) -> OxReport fails { EngineFailed } {
 }
 /// `eslint(no-empty)` is `eslint/no-empty`.
 fn rule_name(code: str) -> str { if code.ends_with(")") { code[0..code.len() - 1].clone().replace("(", "/") } else { code.clone() } }
-fn line_of(root: str, d: OxFinding) -> u64 needs { std.sys.Fs } {
+/// The files that oxlint may mean. It writes a backslash in a name as `/`, so `a\b.ts` comes back as a file that may not exist, or as another.
+/// `odd` are those with a backslash.
+fn asked_as(shown: str, files: Vec<str>, odd: Vec<str>) -> Vec<str> {
+    let out = [f.clone() for f in odd if f.replace("\\", "/") == shown]
+    if out.is_empty() || files.contains(shown) { out.push(shown.clone()) }
+    out
+}
+fn line_of(root: str, path: str, d: OxFinding) -> u64 needs { std.sys.Fs } {
     if d.labels.is_empty() { return 1 }
     let s = d.labels[0].span
     // estate-checks-allow: blood-unreadable-taken-as-empty - oxlint has just read it, and without it the finding stands on line 1
-    if s.line > 0 { s.line } else { source.Lines.of(std.sys.Fs.read("$root/${d.filename}") ?? []).number(s.offset) }
+    if s.line > 0 { s.line } else { source.Lines.of(std.sys.Fs.read("$root/$path") ?? []).number(s.offset) }
 }
 
 fn lint_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
