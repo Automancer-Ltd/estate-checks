@@ -137,41 +137,19 @@ if [ -n "$real" ]; then
   run_real "$tmp" || code=$?
   if [ "$code" -ne 0 ]; then say "ok   real binary, no repository"; else fail "real binary, no repository: exit 0"; fi
 
-  # A folder Git refuses. Another user owns nothing here, so Git is told the
-  # checkout is not safe: the message is the same one a container prints.
+  # A folder Git refuses. `safe.directory=*` keeps the runner's own checkout
+  # usable while marking every other directory unsafe, which is the refusal a
+  # container prints ("dubious ownership"). Running as another user is not the
+  # same: Git then also warns that it cannot read that user's config, and
+  # gitleaks treats the warning as a failure even though it did scan.
   code=0
-  (cd "$repo" && git -c safe.directory= status >/dev/null 2>"$tmp/giterr" || true)
-  if grep -q 'dubious ownership' "$tmp/giterr"; then
-    (cd "$repo" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='' \
-      "$script") >"$tmp/out" 2>&1 || code=$?
-    if [ "$code" -ne 0 ] && grep -q 'dubious ownership' "$tmp/out"; then
-      say "ok   real binary, folder Git refuses"
-    else
-      fail "real binary, folder Git refuses: exit $code"
-      sed 's/^/       /' "$tmp/out" >&2
-    fi
+  (cd "$repo" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*' \
+    "$script") >"$tmp/out" 2>&1 || code=$?
+  if [ "$code" -ne 0 ] && grep -q 'dubious ownership' "$tmp/out"; then
+    say "ok   real binary, folder Git refuses"
   else
-    # This git trusts its owner outright. Prove the refusal as another user.
-    if id nobody >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1 \
-      && sudo -n -u nobody true 2>/dev/null; then
-      chmod -R a+rX "$repo" "$script"
-      # nobody can run only what is readable outside this checkout: copy both.
-      cp "$real" "$tmp/gitleaks"
-      cp "$script" "$tmp/scan-secrets.sh"
-      chmod a+rX "$tmp/gitleaks" "$tmp/scan-secrets.sh" "$tmp" "$repo"
-      code=0
-      sudo -n -u nobody env PATH="$tmp:/usr/bin:/bin" NO_COLOR=1 \
-        bash -c "cd '$repo' && '$tmp/scan-secrets.sh'" >"$tmp/out" 2>&1 || code=$?
-      # The redirect is the test's, on purpose: nobody cannot write this file.
-      if [ "$code" -ne 0 ] && grep -q 'dubious ownership' "$tmp/out"; then
-        say "ok   real binary, folder Git refuses"
-      else
-        fail "real binary, folder Git refuses: exit $code"
-        sed 's/^/       /' "$tmp/out" >&2
-      fi
-    else
-      fail "could not make Git refuse a folder, so that case was not run"
-    fi
+    fail "real binary, folder Git refuses: exit $code"
+    sed 's/^/       /' "$tmp/out" >&2
   fi
 else
   say "skip real gitleaks: none on PATH"
