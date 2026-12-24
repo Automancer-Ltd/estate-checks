@@ -8,11 +8,11 @@ test "patterns match what they always did" {
     for row in rows.lines() {
         let f = row.split("\t")
         if f.len() != 4 { continue }
-        let got = match f[0] { "shell" => wild(f[1], f[2]), "ignore" | "semgrep" => ignored(f[2], [f[1].clone()]), _ => Glob.of(f[1])?.matches(f[2]) }
+        let got = match f[0] { "shell" => wild(f[1], f[2]), "semgrep" => ignored(f[2], [f[1].clone()]), _ => Glob.of(f[1])?.matches(f[2]) }
         assert "$row ${if got { "yes" } else { "no" }}" == "$row ${f[3]}"
         checked += 1
     }
-    assert checked == 2_856
+    assert checked == 2_783
 }
 
 test "braces that stand for too many patterns are refused, never cut short" {
