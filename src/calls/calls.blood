@@ -40,15 +40,15 @@ pub fn language(path: str, runs: bool, first_line: str) -> Option<Language> {
 pub struct Unreadable { pub at: u64, pub why: str }
 
 /// Every call with no time limit in one file, but those a comment silences. `compares` readies them for `added`.
-pub fn unbounded(move bytes: Vec<u8>, language: Language, limits: Limits, compares: bool) -> Vec<Call> fails { Unreadable, source.TooMuch } {
+pub fn unbounded(move bytes: Vec<u8>, language: Language, key: std.crypto.SipKey, compares: bool) -> Vec<Call> fails { Unreadable, source.TooMuch } {
     match language {
         .Script { jsx } => {
             let t = script.read(move bytes, jsx) catch { script.Syntax { at, want } => fail Unreadable { at, why: "expected $want" }, _ => ? }
-            heard(t.source, in_script(t, limits.key), compares)
+            heard(t.source, in_script(t, key), compares)
         },
         .Python => heard(bytes, in_python(bytes)?, compares),
-        .Shell => heard(bytes, in_shell(bytes, limits)?, compares),
-        .Yaml => { let f = flow.read(move bytes) catch { flow.Broken { at, why, .. } => fail Unreadable { at, why } }; heard(f.bytes, in_yaml(f, limits), compares) },
+        .Shell => heard(bytes, in_shell(bytes)?, compares),
+        .Yaml => { let f = flow.read(move bytes) catch { flow.Broken { at, why, .. } => fail Unreadable { at, why } }; heard(f.bytes, in_yaml(f)?, compares) },
     }
 }
 /// The calls that no comment in their file silences.

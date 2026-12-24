@@ -2,7 +2,7 @@ namespace calls
 
 /// The rules that these lines break.
 fn broken(text: str) -> str fails { Unreadable, source.TooMuch, regex.Refused } {
-    let found = unbounded(std.bytes.of_str(text), .Script { jsx: false }, Limits.new(std.crypto.SipKey.from_bytes([7; 16]))?, false)?
+    let found = unbounded(std.bytes.of_str(text), .Script { jsx: false }, std.crypto.SipKey.from_bytes([7; 16]), false)?
     std.text.join([c.rule.replace("-no-timeout", "") for c in found], " ")
 }
 

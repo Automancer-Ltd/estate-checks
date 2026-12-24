@@ -1,0 +1,84 @@
+// Which commands a line runs, and what belongs to which.
+namespace shell
+
+fn all(text: str) -> Vec<Command> fails { source.TooMuch } { read(std.bytes.of_str(text), 0, text.len())? }
+
+/// Every run of `npm`, as `limited` or `endless` with the words after it. `?` marks one that is only named among another program's words.
+fn npm_in(text: str) -> str fails { source.TooMuch } {
+    let out: Vec<str> = []
+    for c in all(text)? {
+        let .Some(u) = c.uses(["npm"]) else { continue }
+        let after = std.text.join([c.words[i].text.clone() for i in u.word + 1..c.words.len()], " ")
+        out.push("${if u.limited { "limited" } else { "endless" }}${if u.sure { "" } else { "?" }} $after")
+    }
+    std.text.join(out, "; ")
+}
+
+test "a time limit bounds only the command it stands before" {
+    for (text, want) in [
+        ("npm ci", "endless ci"), ("timeout 300 npm ci", "limited ci"), ("timeout -k 5 --signal=KILL 5m npm ci", "limited ci"), ("sudo -E timeout 1.5h npm ci", "limited ci"),
+        ("timeout \"$$LIMIT\" npm ci", "limited ci"), ("timeout 0 npm ci", "endless ci"), ("timeout npm ci", ""),
+        ("timeout 5 true; npm ci", "endless ci"), ("timeout 5 true && npm ci", "endless ci"), ("timeout 5 curl x || npm ci", "endless ci"), ("timeout 5 cat x | npm ci", "endless ci"),
+        ("npm ci # timeout 5", "endless ci"), ("npm ci --before timeout 5", "endless ci --before timeout 5"), ("timeout 5 true\nnpm ci", "endless ci"),
+        ("timeout 60 bash -c \"npm ci\"", "limited ci"), ("bash -c 'timeout 60 npm ci; npm i'", "limited ci; endless i"), ("timeout 60 bash <<EOF\nnpm ci\nEOF", "limited ci"), ("bash <<'EOF'\nnpm ci\nEOF", "endless ci"),
+        ("retry timeout 5 npm ci", "limited? ci"), ("retry timeout 5 true npm ci", "endless? ci"),
+        ("(cd web && npm ci)", "endless ci"), ("if ! npm ci; then exit 1; fi", "endless ci"), ("X=1 npm ci", "endless ci"), ("timeout 5 \\\n  npm ci", "limited ci"), ("f() { npm ci; }", "endless ci"),
+    ] {
+        assert "$text => ${npm_in(text)?}" == "$text => $want"
+    }
+}
+
+test "what is only said, looked for or installed by name does not run" {
+    for text in ["echo npm ci", "echo \"npm ci\"", "echo hi npm ci", "# npm ci", "git commit -m \"npm ci\"", "grep -r 'npm ci' .", "apt-get install -y npm", "command -v npm", "printf '%s' 'npm ci'", "which npm", "curl https://a.example/npm", "log \"npm ci\""] {
+        assert "$text => ${npm_in(text)?}" == "$text => "
+    }
+    // And what follows does.
+    for text in ["echo hi; npm ci", "echo start && npm ci", "echo $$(npm ci)", "cat x | xargs npm ci", "echo x \\\n  ; npm ci"] {
+        assert "$text => ${npm_in(text)?}" == "$text => endless ci"
+    }
+}
+
+test "a program is known behind another, by its path and its version" {
+    for text in ["sudo -u root npm ci", "env -u A B=1 npm ci", "nice -n 5 npm ci", "xargs -n 1 npm ci", "exec npm ci", "nohup npm ci", "/usr/bin/npm ci", "npm@10 ci", "\\npm ci", "\"npm\" ci", "ssh host 'npm ci'", "eval \"npm ci\"", "retry \"npm ci\"", "command npm ci"] {
+        assert "$text => ${npm_in(text)?}" == "$text => endless ci"
+    }
+    for text in ["docker run image npm ci", "retry 3 npm ci"] { assert "$text => ${npm_in(text)?}" == "$text => endless? ci" }
+    assert program_name("/usr/bin/pip3.12") == "pip" && program_name("python3") == "python" && program_name("7z") == "7z" && program_name("7") == "7"
+}
+
+test "an option is one only where the program would take it for one" {
+    let curl = "AbcCdDeEFHKmoPQrtTuUwxXyYz"
+    for (text, want) in [
+        ("curl -m 5 u", "5"), ("curl -m5 u", "5"), ("curl -sSfm 10 u", "10"), ("curl --max-time 5 u", "5"), ("curl --max-time=5 u", "5"), ("curl u -m 5", "5"), ("curl -m 5 -m 0 u", "0"),
+        ("curl https://a.example/my-module", "none"), ("curl --max-redirs 3 u", "none"), ("curl u -o out-main.zip", "none"), ("curl -Hm 5 u", "none"), ("curl -H -m u", "none"), ("curl -d '-m 5' u", "none"), ("curl -- -m 5", "none"), ("curl -m", ""),
+    ] {
+        let c = all(text)?
+        assert "$text => ${c[0].option(1, 'm', "--max-time", curl) ?? "none"}" == "$text => $want"
+    }
+}
+
+test "the word that says what to do is found behind options" {
+    for (text, want) in [
+        ("pip install x", true), ("pip --quiet install x", true), ("pip --proxy p install x", true), ("pip --proxy=p install x", true), ("pip -q -q install", true),
+        ("pip show install", false), ("pip download x install", false), ("pip", false), ("pip --proxy a b install", false),
+    ] {
+        assert "$text ${all(text)?[0].is_told(1, ["install"])}" == "$text $want"
+    }
+}
+
+test "numbers over zero are limits, and nothing else is" {
+    for text in ["5", "0.5", "300"] { assert is_time(text) }
+    for text in ["", "0", "0.0", "abc", "~", "-5", "5x", ".", "null"] { assert "$text ${is_time(text)}" == "$text false" }
+}
+
+test "a script with a cut or a stray mark is read or refused, and every command and word is inside it" {
+    let whole = "if true; then timeout 5 bash -c \"npm ci $$(curl 'x')\" | tee x; fi\ncase $$a in b) npm i;; esac\ncat <<EOF > f\nnpm ci $${A:-\"b\"}\nEOF\nlist=(a \"b c\")\n(( a + 1 ))\n"
+    let marks: [str; 14] = ["'", "\"", "`", "$$(", "$${", ")", "(", "}", "\\", "\n", "#", "<<EOF\n", "<<'", "é"]
+    verify.property(seed: 41, trials: 4_000) { mut t =>
+        let a = whole.floor_char_boundary(t.pick(whole.len()))
+        let b = whole.floor_char_boundary(a + t.pick(whole.len() - a))
+        let text = match t.pick(3) { 0 => whole[0..a].clone(), 1 => "${whole[0..a]}${whole[b..whole.len()]}", _ => "${whole[0..a]}${marks[t.pick(marks.len())]}${whole[a..whole.len()]}" }
+        let found = all(text) catch { source.TooMuch { .. } => [] }
+        found.all({ c => c.at <= c.end && c.end <= text.len() && c.words.all({ w => w.at < w.end && w.end <= text.len() }) })
+    }
+}

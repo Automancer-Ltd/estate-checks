@@ -1,6 +1,6 @@
 /// What a repository's workflow files get wrong: limits, cost, and tokens handed to strangers.
 Package {
     name: "workflows"
-    deps: [Dep { name: "source" }, Dep { name: "flow" }, Dep { name: "paths" }]
+    deps: [Dep { name: "source" }, Dep { name: "flow" }, Dep { name: "paths" }, Dep { name: "shell" }]
     caps: [], test_caps: [.Fs]
 }

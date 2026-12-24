@@ -15,10 +15,6 @@ pub struct File {
 @derive(Copy)
 pub struct Entry { pub key: yaml.NodeId, pub value: yaml.NodeId, pub line: u64 }
 
-/// A stretch of the source.
-@derive(Copy)
-pub struct Stretch { pub at: u64, pub end: u64 }
-
 pub fn read(move bytes: Vec<u8>) -> File fails { Broken } {
     // The defaults bound depth, nodes and aliases, so no file can grow without end.
     let doc = yaml.parse_all_bytes(bytes) catch { yaml.Error { line, offset, msg, .. } => fail Broken { at: offset, line: line, why: msg } }
@@ -41,6 +37,8 @@ pub fn File.is_scalar(f: File, id: yaml.NodeId) -> bool { f.doc.kind(id) == .Sca
 /// Whether a text is written as a block: `|` or `>`.
 pub fn File.is_block(f: File, id: yaml.NodeId) -> bool { let s = f.doc.scalar_style(id); s == .Literal || s == .Folded }
 
+/// The line that a place in the file is on, counting from 1.
+pub fn File.line_at(f: File, place: u64) -> u64 { f.lines.number(place) }
 /// The line a value is on, counting from 1.
 pub fn File.line(f: File, id: yaml.NodeId) -> u64 { f.lines.number(f.places[id.idx.to_u64()]) }
 /// The line that holds byte `offset` of a text's value.
@@ -105,21 +103,25 @@ pub fn File.every_text(f: File, id: yaml.NodeId) -> Vec<str> {
     out
 }
 
-/// Where each `run:` in the file is written, key and value.
-pub fn File.runs(f: File) -> Vec<Stretch> {
-    let out: Vec<Stretch> = []
+/// The text of each `run:` in the file.
+pub fn File.runs(f: File) -> Vec<yaml.NodeId> {
+    let out: Vec<yaml.NodeId> = []
     for i in 0..f.doc.node_count() {
         let id = yaml.NodeId { idx: i.to_u32() }
-        if !f.is_mapping(id) { continue }
-        let c = f.doc.first_child(id)
-        while c is .Some(key) {
-            let .Some(value) = f.doc.next_child(id, key) else { break }
-            if f.is_scalar(value) && f.text(key) == "run" {
-                let next = value.idx.to_u64() + 1
-                out.push(Stretch { at: f.places[key.idx.to_u64()], end: if next < f.places.len() { f.places[next] } else { f.bytes.len() } })
-            }
-            c = f.doc.next_child(id, value)
-        }
+        if f.is_mapping(id) { if f.find(id, "run") is .Some(e) { if f.is_scalar(e.value) { out.push(e.value) } } }
+    }
+    out
+}
+/// For each byte of a text, where it stands in the file: YAML takes indents, quotes and line ends away.
+pub fn File.places_in(f: File, id: yaml.NodeId) -> Vec<u64> {
+    let text = f.doc.as_bytes(id)
+    let at = f.places[id.idx.to_u64()]
+    if f.is_block(id) { at = source.line_end(f.bytes, at) }
+    let out: Vec<u64> = []
+    for i in 0..text.len() {
+        if !source.is_space(text[i]) { while at < f.bytes.len() && f.bytes[at] != text[i] { at += 1 } }
+        out.push(at)
+        if !source.is_space(text[i]) { at += 1 }
     }
     out
 }

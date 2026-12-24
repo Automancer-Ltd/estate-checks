@@ -1,252 +1,41 @@
+// `curl` and `wget`, wherever a shell runs them.
 namespace calls
 
-/// What counts as a time limit on a `curl` or `wget` command.
-pub struct Limits { priv curl: regex.Matcher, priv wget: regex.Matcher, priv key: std.crypto.SipKey }
+/// The short options that take a value.
+const CURL_VALUES: str = "AbcCdDeEFHKmoPQrtTuUwxXyYz"
+const WGET_VALUES: str = "aABDeiIlnoOPQRtTUwX"
+
+fn in_shell(s: [u8]) -> Vec<Call> fails { source.TooMuch } {
+    let out: Vec<Call> = []
+    for c in shell.read(s, 0, s.len())? {
+        // What stands below a `<<` is text that this script hands on.
+        if c.place == .HereText { continue }
+        if endless(c) is .Some((tool, _)) { out.push(Call { rule: "shell-$tool-no-timeout", at: c.at, end: c.end }) }
+    }
+    out
+}
+
+/// The program that waits without an end in a command, and which word names it.
+fn endless(c: shell.Command) -> Option<(str, u64)> {
+    let u = c.uses(["curl", "wget"])?
+    if u.limited { return .None }
+    let after = [c.words[i].text.clone() for i in u.word + 1..c.words.len()]
+    // A name among the words of another program is a call only with an address after it.
+    if !u.sure && !after.any({ w => w.contains("://") || w.contains("$") }) { return .None }
+    if after.any({ w => names_limit(w) }) { return .None }
+    let tool = shell.program_name(c.words[u.word].text)
+    let given = if tool == "curl" { c.option(u.word + 1, 'm', "--max-time", CURL_VALUES) } else { c.option(u.word + 1, 'T', "--timeout", WGET_VALUES) }
+    if given is .Some(v) && (v.contains("$") || shell.is_time(v)) { return .None }
+    .Some((tool, u.word))
+}
 
 /// A variable whose name says it holds a limit: `$TIMEOUT`, `"${CURL_TIMEOUT[@]}"`.
-const LIMIT_VARIABLE: str = "\\$[A-Za-z0-9_{]*[Tt][Ii][Mm][Ee][Oo][Uu][Tt]"
-
-pub fn Limits.new(key: std.crypto.SipKey) -> Limits fails { regex.Refused } {
-    Limits {
-        key,
-        curl: regex.Matcher.compile("(?:--max-time(?:\\s+|=)|-m\\s*)\\S+|$LIMIT_VARIABLE", regex.CompileOptions {})?,
-        wget: regex.Matcher.compile("(?:--timeout(?:\\s+|=)|-T\\s*)\\S+|$LIMIT_VARIABLE", regex.CompileOptions {})?,
+fn names_limit(word: str) -> bool {
+    let parts = source.lower(word).split("$")
+    for k in 1..parts.len() {
+        let end: u64 = 0
+        while end < parts[k].len() && (source.is_word(parts[k].byte(end)) || parts[k].byte(end) == '{') { end += 1 }
+        if parts[k][0..end].contains("timeout") { return true }
     }
-}
-fn Limits.allow(l: Limits, command: str, tool: str) -> bool { (if tool == "curl" { l.curl } else { l.wget }).is_match_bytes_at(command, 0) }
-
-/// Steps for each byte. A command is read once, and once more for its limit.
-const SHELL_STEPS: u64 = 16
-
-struct Shell { out: Vec<Call> = [], waiting: Vec<HereText> = [], may: source.Allowance }
-/// `<<WORD`: text that starts on the next line and ends at the word. Quoted, it holds no commands.
-struct HereText { word: str, quoted: bool }
-
-fn in_shell(s: [u8], limits: Limits) -> Vec<Call> fails { source.TooMuch } {
-    let r = Shell { may: source.Allowance.for_bytes(s.len(), SHELL_STEPS) }
-    let _ = r.commands(s, 0, 0, limits)?
-    std.mem.take(mut r.out)
-}
-
-/// The command being read: its first word, once known, and where it starts.
-struct Command { name: str, at: u64 }
-
-fn Shell.finish(mut r: Shell, s: [u8], c: Command, end: u64, limits: Limits) {
-    if c.name != "curl" && c.name != "wget" { return }
-    // Lines joined by a backslash are one line.
-    let text = source.text(s, c.at, end).replace("\\\n", " ")
-    if limits.allow(text, c.name) { return }
-    let last = end
-    while last > c.at && source.is_space(s[last - 1]) { last -= 1 }
-    r.out.push(Call { rule: "shell-${c.name}-no-timeout", at: c.at, end: last })
-}
-
-/// Words after which another command starts.
-fn leads_on(word: str) -> bool {
-    match word { "if" | "then" | "elif" | "else" | "do" | "while" | "until" | "!" | "{" | "}" | "time" | "fi" | "done" | "esac" => true, _ => false }
-}
-/// Whether a word sends output or input somewhere, as `2>file` does, and whether the place is the next word.
-fn redirects(word: str) -> Option<bool> {
-    let i: u64 = 0
-    while i < word.len() && std.text.is_ascii_digit(word.byte(i)) { i += 1 }
-    if i == word.len() || (word.byte(i) != '<' && word.byte(i) != '>') { return .None }
-    .Some(word.ends_with("<") || word.ends_with(">"))
-}
-/// Whether a word sets a variable: `NAME=value`, `LIST[0]+=value`.
-fn sets_variable(word: str) -> bool {
-    let i: u64 = 0
-    while i < word.len() && (source.is_word(word.byte(i)) || word.byte(i) == '[' || word.byte(i) == ']' || word.byte(i) == '+') { i += 1 }
-    i > 0 && i < word.len() && word.byte(i) == '='
-}
-
-/// Reads commands until `stop` closes them, or to the end when it is 0. Answers where it stopped.
-fn Shell.commands(mut r: Shell, s: [u8], from: u64, stop: u8, limits: Limits) -> u64 fails { source.TooMuch } {
-    r.may.deeper(from)?
-    let c = Command { name: "", at: from }
-    let set_at: Option<u64> = .None    // where `X=1 curl ..` began
-    let place_next = false             // after `>`, before the file
-    let cases: u64 = 0
-    let i = from
-    while i < s.len() {
-        r.may.step(i)?
-        let b = s[i]
-        // Inside `case`, `)` ends a pattern and not the brackets around it.
-        if stop != 0 && b == stop && !(stop == ')' && cases > 0) { r.finish(s, c, i, limits); r.may.shallower(); return i + 1 }
-        if b == '\\' && source.at(s, i + 1) == '\n' { i += 2; continue }
-        if b == ' ' || b == '\t' || b == '\r' { i += 1; continue }
-        if b == '#' && (i == 0 || source.is_space(s[i - 1]) || s[i - 1] == ';') { i = source.line_end(s, i); continue }
-        let before = if i > 0 { s[i - 1] } else { 0 }
-        // `2>&1`, `&>file` and `>|file` join nothing.
-        if (b == '&' && (source.at(s, i + 1) == '>' || before == '>' || before == '<')) || (b == '|' && before == '>') { i += 1; continue }
-        if b == '\n' || b == ';' || b == '|' || b == '&' || b == '(' || b == ')' {
-            r.finish(s, c, i, limits)
-            let started = c.name != ""
-            c = Command { name: "", at: i }
-            set_at = .None
-            place_next = false
-            if b == '\n' && r.waiting.len() > 0 { i = r.here_texts(s, i + 1, limits)?; continue }
-            i = if b == '(' && source.at(s, i + 1) == '(' && !started { r.sum(s, i, limits)? } else { i + 1 }
-            continue
-        }
-        let start = i
-        i = r.word(s, i, stop, limits)?
-        if i == start { i += 1; continue }
-        if c.name != "" { continue }
-        let word = source.text(s, start, i)
-        if place_next { place_next = false; continue }
-        if redirects(word) is .Some(next) { place_next = next; continue }
-        if word == "case" { cases += 1 }
-        if word == "esac" && cases > 0 { cases -= 1 }
-        if sets_variable(word) { if set_at.is_none() { set_at = .Some(start) }; continue }
-        if leads_on(word) { continue }
-        // `curl() { .. }` makes a command of that name and runs none.
-        if source.at(s, i) == '(' { continue }
-        c = Command { name: word.replace("\"", "").replace("'", ""), at: set_at.unwrap_or(start) }
-    }
-    r.finish(s, c, s.len(), limits)
-    r.may.shallower()
-    s.len()
-}
-
-/// Past `(( .. ))` or `$(( .. ))`. A sum is no command, though `$(..)` inside it is one.
-fn Shell.sum(mut r: Shell, s: [u8], from: u64, limits: Limits) -> u64 fails { source.TooMuch } {
-    r.may.deeper(from)?
-    let depth: u64 = 0
-    let i = from
-    while i < s.len() {
-        r.may.step(i)?
-        if s[i] == '$' && source.at(s, i + 1) == '(' && source.at(s, i + 2) != '(' { i = r.commands(s, i + 2, ')', limits)?; continue }
-        if s[i] == '(' { depth += 1 }
-        if s[i] == ')' { depth -= 1; if depth == 0 { r.may.shallower(); return i + 1 } }
-        i += 1
-    }
-    r.may.shallower()
-    s.len()
-}
-
-/// Past the words of `list=( .. )`, which are no command, though `$(..)` inside them is one.
-fn Shell.list(mut r: Shell, s: [u8], from: u64, limits: Limits) -> u64 fails { source.TooMuch } {
-    r.may.deeper(from)?
-    let i = from
-    while i < s.len() && s[i] != ')' {
-        r.may.step(i)?
-        if s[i] == '#' && source.is_space(s[i - 1]) { i = source.line_end(s, i); continue }
-        let next = r.word(s, i, ')', limits)?
-        i = if next == i { i + 1 } else { next }
-    }
-    r.may.shallower()
-    std.num.min(i + 1, s.len())
-}
-
-/// Past one word, reading any commands put inside it.
-fn Shell.word(mut r: Shell, s: [u8], from: u64, stop: u8, limits: Limits) -> u64 fails { source.TooMuch } {
-    let i = from
-    while i < s.len() {
-        r.may.step(i)?
-        let (b, next) = (s[i], source.at(s, i + 1))
-        if source.is_space(b) || b == ';' || b == '|' || b == '&' || b == ')' || (b == '`' && stop == '`') { return i }
-        if b == '\\' {
-            i += 2
-        } else if b == '\'' {
-            i = past(s, i + 1, '\'')
-        } else if b == '"' {
-            i = r.quoted(s, i + 1, limits)?
-        } else if b == '`' {
-            i = r.commands(s, i + 1, '`', limits)?
-        } else if b == '$' && next == '\'' {
-            i += 2
-            while i < s.len() && s[i] != '\'' { i += if s[i] == '\\' { 2u64 } else { 1 } }
-            i += 1
-        } else if b == '$' && next == '(' && source.at(s, i + 2) == '(' { i = r.sum(s, i + 1, limits)? } else if (b == '$' || b == '<' || b == '>') && next == '(' { i = r.commands(s, i + 2, ')', limits)? } else if b == '$' && next == '{' { i = r.expansion(s, i + 2, limits)? } else if b == '<' && next == '<' {
-            if source.at(s, i + 2) == '<' { i += 3 } else { i = r.here_word(s, i + 2) }
-        } else if b == '(' {
-            // `list=( .. )` holds words, perhaps with commands in them; `name()` opens a function.
-            if i == from || s[i - 1] != '=' { return i }
-            i = r.list(s, i + 1, limits)?
-        } else { i += 1 }
-    }
-    s.len()
-}
-fn past(s: [u8], from: u64, close: u8) -> u64 { let i = from; while i < s.len() && s[i] != close { i += 1 }; std.num.min(i + 1, s.len()) }
-
-/// The word after `<<` or `<<-`.
-fn Shell.here_word(mut r: Shell, s: [u8], from: u64) -> u64 {
-    let i = if source.at(s, from) == '-' { from + 1 } else { from }
-    while source.at(s, i) == ' ' { i += 1 }
-    let a = i
-    while i < s.len() && !source.is_space(s[i]) && s[i] != ';' && s[i] != ')' && s[i] != '|' && s[i] != '&' && s[i] != '>' { i += 1 }
-    let raw = source.text(s, a, i)
-    let word = raw.replace("'", "").replace("\"", "").replace("\\", "")
-    r.waiting.push(HereText { quoted: word != raw, word })
-    i
-}
-
-/// Past the texts promised by `<<` on the line just ended, reading the commands put inside them.
-fn Shell.here_texts(mut r: Shell, s: [u8], from: u64, limits: Limits) -> u64 fails { source.TooMuch } {
-    let i = from
-    for h in std.mem.take(mut r.waiting) {
-        let start = i
-        while i < s.len() {
-            r.may.step(i)?
-            let end = source.line_end(s, i)
-            let done = source.text(s, i, end).trim() == h.word
-            i = std.num.min(end + 1, s.len())
-            if done { break }
-        }
-        if !h.quoted { let _ = r.inserted(s, start, i, 0, limits)? }
-    }
-    i
-}
-
-/// Reads the commands inside `"text"`; answers where it closes.
-fn Shell.quoted(mut r: Shell, s: [u8], from: u64, limits: Limits) -> u64 fails { source.TooMuch } { r.inserted(s, from, s.len(), '"', limits)? }
-
-/// Reads the commands put inside text with `$(..)`, up to `close` or `to`.
-fn Shell.inserted(mut r: Shell, s: [u8], from: u64, to: u64, close: u8, limits: Limits) -> u64 fails { source.TooMuch } {
-    r.may.deeper(from)?
-    let i = from
-    while i < to {
-        r.may.step(i)?
-        let (b, next) = (s[i], source.at(s, i + 1))
-        if b == close && close != 0 { r.may.shallower(); return i + 1 }
-        if b == '\\' {
-            i += 2
-        } else if b == '$' && next == '(' {
-            i = r.commands(s, i + 2, ')', limits)?
-        } else if b == '$' && next == '{' {
-            i = r.expansion(s, i + 2, limits)?
-        } else if b == '`' {
-            i = r.commands(s, i + 1, '`', limits)?
-        } else {
-            i += 1
-        }
-    }
-    r.may.shallower()
-    std.num.min(i, s.len())
-}
-
-/// Past `${name:-default}`.
-fn Shell.expansion(mut r: Shell, s: [u8], from: u64, limits: Limits) -> u64 fails { source.TooMuch } {
-    r.may.deeper(from)?
-    let i = from
-    while i < s.len() {
-        r.may.step(i)?
-        let (b, next) = (s[i], source.at(s, i + 1))
-        if b == '}' { r.may.shallower(); return i + 1 }
-        if b == '\\' {
-            i += 2
-        } else if b == '"' {
-            i = r.quoted(s, i + 1, limits)?
-        } else if b == '\'' {
-            i = std.num.min(past(s, i + 1, '\''), source.line_end(s, i) + 1)
-        } else if b == '$' && next == '(' {
-            i = r.commands(s, i + 2, ')', limits)?
-        } else if b == '$' && next == '{' {
-            i = r.expansion(s, i + 2, limits)?
-        } else {
-            i += 1
-        }
-    }
-    r.may.shallower()
-    s.len()
+    false
 }

@@ -17,14 +17,14 @@ fn marks(text: str) -> Vec<(u64, str)> {
 
 test "every marked call is found, and nothing else is" {
     provide { std.sys.Host } {
-        let limits = Limits.new(std.crypto.SipKey.from_bytes([7; 16]))?
+        let key = std.crypto.SipKey.from_bytes([7; 16])
         let seen: Set<str> = Set.new()
         for name in ["calls.js", "calls.ts", "calls.py", "calls.sh", "calls.yaml"] {
             let bytes = std.sys.Fs.read("contract/calls/$name")?
             let lines = source.Lines.of(bytes)
             let wanted = ["$line $rule" for (line, rule) in marks(source.text(bytes, 0, bytes.len()))]
             let .Some(l) = language(name.replace(".txt", ""), false, "") else { assert false; continue }
-            let got = ["${lines.number(c.at)} ${c.rule}" for c in unbounded(move bytes, l, limits, false)?]
+            let got = ["${lines.number(c.at)} ${c.rule}" for c in unbounded(move bytes, l, key, false)?]
             for w in wanted { seen.insert(w.split(" ")[1].clone()) }
             assert told(name, got) == told(name, wanted)
         }
@@ -52,7 +52,7 @@ struct Shape { ending: str, text: str, semgrep: Vec<str>, ours: Option<Vec<str>>
 
 test "shapes that no repository of ours holds are answered as Semgrep answered them, but where we say why not" {
     provide { std.sys.Host } {
-        let limits = Limits.new(std.crypto.SipKey.from_bytes([7; 16]))?
+        let key = std.crypto.SipKey.from_bytes([7; 16])
         let all = std.json.decode<Vec<Shape>>(std.sys.Fs.read_text("contract/calls/shapes.json")?)?
         assert all.len() > 2_000
         let wrong: Vec<str> = []
@@ -62,7 +62,7 @@ test "shapes that no repository of ours holds are answered as Semgrep answered t
             let lines = source.Lines.of(bytes)
             // One for each rule and line, in the order of their names.
             let said: Vec<str> = []
-            let found = unbounded(move bytes, l, limits, false) catch { Unreadable { why, .. } => { wrong.push("${x.text}: $why"); continue }, source.TooMuch { .. } => { wrong.push("${x.text}: too much"); continue } }
+            let found = unbounded(move bytes, l, key, false) catch { Unreadable { why, .. } => { wrong.push("${x.text}: $why"); continue }, source.TooMuch { .. } => { wrong.push("${x.text}: too much"); continue } }
             for c in found { let s = "${lines.number(c.at)} ${c.rule}"; if !said.contains(s) { said.push(s) } }
             said.sort()
             if x.ours.is_some() != x.why.is_some() || said != (x.ours ?? x.semgrep) { wrong.push("${x.text}: $said") }

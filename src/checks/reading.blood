@@ -127,7 +127,6 @@ fn work(file: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Random } {
         std.json.decode<Work>(std.sys.Fs.read_text(file)?)?
     } catch { std.sys.IoError { .. } => { return 2 }, std.Malformed { .. } => { return 2 }, std.json.Bad { .. } => { return 2 } }
     let key = std.crypto.SipKey.random() catch { std.os.Errno { .. } => { return 4 } }
-    let limits = calls.Limits.new(key) catch { regex.Refused { .. } => { return 3 } }
     provide { InRepository(w.place.root.clone()) } {
         for i in 0..w.jobs.len() {
             say("reading")
@@ -135,7 +134,7 @@ fn work(file: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Random } {
                 if w.jobs[i].asks == .Blood {
                     about_blood(w.place, i, w.jobs[i].path, text_at("${w.place.root}/${w.jobs[i].path}")?)?
                 } else {
-                    Told { job: i, found: look(w.place, w.jobs[i], limits, key)? }
+                    Told { job: i, found: look(w.place, w.jobs[i], key)? }
                 }
             } catch {
                 Unread { why } => Told { job: i, unread: why },
@@ -158,11 +157,11 @@ fn text_at(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Unread, std.sys.Io
     bytes
 }
 
-fn look(place: Place, j: Job, limits: calls.Limits, key: std.crypto.SipKey) -> Vec<Found> needs { std.sys.Fs, workflows.Scripts } fails { Unread, source.TooMuch, std.sys.IoError } {
+fn look(place: Place, j: Job, key: std.crypto.SipKey) -> Vec<Found> needs { std.sys.Fs, workflows.Scripts } fails { Unread, source.TooMuch, std.sys.IoError } {
     let bytes = text_at("${place.root}/${j.path}")?
     let where_ = workflows.Setting { owner: place.owner.clone(), default_branch: place.branch.clone(), repository: place.repository.clone() }
     match j.asks {
-        .Calls => new_calls(j, move bytes, limits)?,
+        .Calls => new_calls(j, move bytes, key)?,
         .Lint => {
             let lines = source.Lines.of(bytes)
             let tree = script.read(move bytes, !is_plain_typescript(j.path)) catch { script.Syntax { at, want } => fail Unread { why: "line ${lines.number(at)}: expected $want" }, _ => ? }
@@ -182,20 +181,20 @@ fn look(place: Place, j: Job, limits: calls.Limits, key: std.crypto.SipKey) -> V
 fn is_plain_typescript(path: str) -> bool { path.ends_with(".ts") || path.ends_with(".mts") || path.ends_with(".cts") }
 
 /// The calls in a file that its text before the change did not have.
-fn new_calls(j: Job, move bytes: Vec<u8>, limits: calls.Limits) -> Vec<Found> needs { std.sys.Fs } fails { Unread, source.TooMuch, std.sys.IoError } {
+fn new_calls(j: Job, move bytes: Vec<u8>, key: std.crypto.SipKey) -> Vec<Found> needs { std.sys.Fs } fails { Unread, source.TooMuch, std.sys.IoError } {
     let lines = source.Lines.of(bytes)
     let compares = !j.before.is_empty()
-    let found = calls_in(j.path, j.runs, move bytes, limits, lines, compares)?
+    let found = calls_in(j.path, j.runs, move bytes, key, lines, compares)?
     if found.len() > 0 && compares {
         let before = std.sys.Fs.read(j.before)?
         let there = source.Lines.of(before)
         // Text that could not be read before says nothing about what is new, so then all of it counts.
-        let old = try { calls_in(j.before_path, j.runs, move before, limits, there, true)? } catch { Unread { .. } => [], _ => ? }
+        let old = try { calls_in(j.before_path, j.runs, move before, key, there, true)? } catch { Unread { .. } => [], _ => ? }
         found = calls.added(found, old)
     }
     [Found { rule: c.rule.clone(), path: j.path.clone(), line: lines.number(c.at), message: calls.advice(c.rule) } for c in found]
 }
-fn calls_in(path: str, runs: bool, move bytes: Vec<u8>, limits: calls.Limits, lines: source.Lines, compares: bool) -> Vec<calls.Call> fails { Unread, source.TooMuch } {
+fn calls_in(path: str, runs: bool, move bytes: Vec<u8>, key: std.crypto.SipKey, lines: source.Lines, compares: bool) -> Vec<calls.Call> fails { Unread, source.TooMuch } {
     let .Some(l) = calls.language(path, runs, source.text(bytes, 0, std.num.min(source.line_end(bytes, 0), 200))) else { return [] }
-    calls.unbounded(move bytes, l, limits, compares) catch { calls.Unreadable { at, why } => fail Unread { why: "line ${lines.number(at)}: $why" }, _ => ? }
+    calls.unbounded(move bytes, l, key, compares) catch { calls.Unreadable { at, why } => fail Unread { why: "line ${lines.number(at)}: $why" }, _ => ? }
 }
