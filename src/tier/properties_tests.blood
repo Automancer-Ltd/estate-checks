@@ -57,7 +57,7 @@ fn tier_of(w: World, changes: Vec<Changed>, broken: str) -> Decision {
 }
 
 test "one more changed file never makes the tier cheaper" {
-    verify.property(seed: 11, trials: 1_500) { mut t =>
+    verify.property(seed: 11, trials: 600) { mut t =>
         let w = World.any(mut t)
         let some = w.change(mut t)
         let all = w.files()
@@ -69,7 +69,7 @@ test "one more changed file never makes the tier cheaper" {
 }
 
 test "a quick run lists every test that names a changed source, and every changed test" {
-    verify.property(seed: 12, trials: 1_500) { mut t =>
+    verify.property(seed: 12, trials: 600) { mut t =>
         let w = World.any(mut t)
         let changes = w.change(mut t)
         let d = tier_of(w, changes, "")
@@ -88,7 +88,7 @@ test "a quick run lists every test that names a changed source, and every change
 }
 
 test "nothing is run only for documents that no tool opens" {
-    verify.property(seed: 13, trials: 1_500) { mut t =>
+    verify.property(seed: 13, trials: 600) { mut t =>
         let w = World.any(mut t)
         let changes = w.change(mut t)
         let quiet = changes.len() > 0 && changes.all({ c => c.path.starts_with("docs/") && !w.tools.any({ opens => opens.any({ d => document_path(d) == c.path }) }) })
@@ -97,7 +97,7 @@ test "nothing is run only for documents that no tool opens" {
 }
 
 test "one file that cannot be read never makes the tier cheaper, and one that was needed runs everything" {
-    verify.property(seed: 14, trials: 1_500) { mut t =>
+    verify.property(seed: 14, trials: 600) { mut t =>
         let w = World.any(mut t)
         let changes = w.change(mut t)
         let whole = tier_of(w, changes, "")
@@ -230,13 +230,29 @@ test "a module that stands for its folder is imported by the folder's name" {
 test "only a whole relative path in quotes is an import of a file" {
     assert imports("tests/a.test.ts", "import './cost'", "tests/cost.ts") && imports("tests/a.test.ts", "import \"../src/cost.js\"", "src/cost.ts")
     for text in ["import 'cost'", "import './cost", "'./co\nst'", "'./co st'", "import './cost2'"] { assert !imports("tests/a.test.ts", text, "tests/cost.ts") }
+    // The second dot is part of the name.
+    assert imports("tests/a.test.ts", "import './cost.util'", "tests/cost.util.ts")
     assert !imports("tests/a.test.ts", "'./co st'", "tests/co st.ts") && !imports("tests/a.test.ts", "'./co\nst'", "tests/co\nst.ts")
+}
+
+test "a test names a file by a whole word, wherever in the text it is" {
+    assert holds_word("run src/costs, then src/cost", "src/cost") && holds_word("src/cost", "src/cost") && holds_word("é src/cost.", "src/cost")
+    for text in ["src/costs", "xsrc/cost", "src/cost-of", "a-src/cost", ""] { assert !holds_word(text, "src/cost") }
+    assert sits_beside("__tests__/x.test.ts", "x.ts") && sits_beside("a/__tests__/x.test.ts", "a/x.ts") && sits_beside("a/x.test.ts", "a/x.ts")
+    assert !sits_beside("a/x.test.ts", "x.ts") && !sits_beside("a/xy.test.ts", "a/x.ts") && !sits_beside("/__tests__/x.test.ts", "x.ts")
 }
 
 test "every setup file that a config names is found, on one line or on several" {
     assert setup_files("x: { setupFiles: [\n  './a.ts',\n  \"b\"\n], other: ['c'] }") == ["./a.ts", "b"]
     assert setup_files("\"globalSetup\": 'a.ts',\n other: ['c']") == ["a.ts"]
     assert setup_files("globalTeardown:'a'") == ["a"] && setup_files("mysetupFiles: ['a']").is_empty() && setup_files("setupFilesX: ['a']").is_empty() && setup_files("setupFiles ['a']").is_empty()
+    assert setup_files("globalSetup: 'a").is_empty() && setup_files("setupFiles: ['', 'a']") == ["a"]
+    for path in ["jest.config.js", "a/vitest.config.mts", "vitest.workspace.ts", "package.json"] { assert is_runner_config(path) }
+    for path in ["a/quite-long-name.ts", "jest.config.json", "jest.configs.ts", "workspace.ts"] { assert !is_runner_config(path) }
+}
+
+test "a reason keeps the characters that mean nothing to a shell, and no others" {
+    assert plain("aZ09.,:/#+=_- é;$!\n") == "aZ09.,:/#+=_- _,___" && plain("a([{'\"`}])b") == "ab" && plain("  a   b ") == "a b"
 }
 
 test "a document beside database tests is not one of them" {

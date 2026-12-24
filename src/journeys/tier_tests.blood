@@ -118,9 +118,11 @@ test "a link counts as the file it leads to, and one to a folder is no file" {
 
 test "a file whose folder is not there is missing, and one that is there and shut is a doubt" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        // What a sparse checkout leaves out, some of it with a file where the folder was.
-        let w = World.new("tier-gone", tested(), [("tools/a/b.sh", "true\n")], "")?
-        assert w.tier(changing(["src/cost.ts"]), Caller { event: w.pull(), checkout: "$CHECKOUT; rm -r tools; echo x > tools" })?.output("tier") == "core"
+        // What a sparse checkout leaves out, and a file where the folder was.
+        for then in ["true", "echo x > tools"] {
+            let w = World.new("tier-gone", tested(), [("tools/a/b.sh", "true\n")], "")?
+            assert w.tier(changing(["docs/guide.md"]), Caller { event: w.pull(), checkout: "$CHECKOUT; mv tools ..; $then" })?.output("tier") == "none"
+        }
     }
 }
 
