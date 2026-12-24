@@ -472,7 +472,7 @@ fn World.clone_private(w: World, how: str) needs { std.sys.Process, std.sys.Env 
     let _ = w.sh("mkdir -p remote/made && git clone -q --bare work remote/made/up.git && cd remote/made/up.git && git config uploadpack.allowAnySHA1InWant true && git config uploadpack.allowFilter true && cd ../../.. && rm -r work && git clone -q $how file://$$PWD/remote/made/up.git work")?
 }
 /// The checkout learns the address of the server only now.
-const POINT_AT_REMOTE: str = "for a in \"$$@\"; do if [ \"$$a\" = fetch ]; then git remote set-url origin \"$$REMOTE\"; fi; done; if [ -n \"$${FETCH_TOKEN:-}$${INPUT_TOKEN:-}\" ]; then echo \"$$*\" >> \"$$HOME/saw-token\"; fi; exec git \"$$@\""
+const POINT_AT_REMOTE: str = "for a in \"$$@\"; do if [ \"$$a\" = fetch ] || [ \"$$a\" = ls-remote ]; then git remote set-url origin \"$$REMOTE\"; fi; done; if [ -n \"$${FETCH_TOKEN:-}$${INPUT_TOKEN:-}\" ]; then echo \"$$*\" >> \"$$HOME/saw-token\"; fi; exec git \"$$@\""
 
 const PRIVATE_CHANGE: [(str, str); 3] = [("ops/call.sh", "curl https://example.invalid\ncurl https://example.invalid/new\n"), ("src/more.ts", "export const more = 1\n"), ("a b c d e", "not five words of git's\n")]
 
@@ -494,6 +494,29 @@ test "a private repository's base is fetched with the token, which nothing else 
         w.clone_private("--depth 1")?
         let hub = GitHub { answers: [], repositories: "${w.folder}/remote" }
         assert is_kept("private-refused", w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), inputs: [("token", "wrong")], fakes: [("git", POINT_AT_REMOTE)] })?))?
+    }
+}
+
+/// Every way that git's own settings can start a program while files are listed, compared or fetched. Each writes its name in `ran`.
+const TRAPS: str = "printf '#!/bin/sh\necho \"$$1\" >> \"%s/ran\"\ncase $$1 in filter) cat ;; textconv) cat \"$$2\" ;; watcher) exit 1 ;; esac\n' \"$$PWD\" > trap && chmod +x trap && T=$$PWD/trap && cd work
+for h in reference-transaction post-index-change pre-auto-gc post-checkout post-merge; do printf '#!/bin/sh\n%s hook < /dev/null\n' \"$$T\" > .git/hooks/$$h; chmod +x .git/hooks/$$h; done
+git config core.fsmonitor \"$$T watcher\"; git config diff.external \"$$T extdiff\"; git config diff.mine.textconv \"$$T textconv\"; git config diff.mine.command \"$$T extdiff\"
+git config filter.mine.clean \"$$T filter\"; git config filter.mine.smudge \"$$T filter\"; git config filter.mine.required true; git config gc.auto 1; git config core.alternateRefsCommand \"$$T refs\"
+echo '* filter=mine diff=mine' > .git/info/attributes; rm -f ../ran"
+
+test "no program that the repository or an earlier step set for git is ever started" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        for (name, how) in [("traps", "--depth 1"), ("traps-partial", "--filter=blob:none")] {
+            let w = World.new(name, faulty(), PRIVATE_CHANGE.to_vec(), "")?
+            w.clone_private(how)?
+            let _ = w.sh("$TRAPS; find . -path ./.git -prune -o -type f -exec touch -d '2026-02-02' {} +")?
+            let hub = GitHub { answers: [], repositories: "${w.folder}/remote" }
+            let o = w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", POINT_AT_REMOTE)] })?)
+            assert "${o.failed} ${o.output("findings-count")} ${w.sh("sort -u ran 2> /dev/null || true; ls -A .config 2> /dev/null || true")?}" == "false 1 "
+            // Git alone does start them, so the traps are real.
+            let _ = w.sh("cd work && echo new >> src/a.ts && (git status; git diff; git fetch -q file://$$PWD/../remote/made/up.git main:refs/heads/new; git checkout -q -b other) > /dev/null 2>&1 || true")?
+            assert w.sh("sort -u ran")?.replace("\n", " ") == "extdiff filter hook watcher "
+        }
     }
 }
 

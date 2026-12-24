@@ -20,8 +20,10 @@ struct Call {
     /// Given on standard input, where no other process can read it. A program that answers before it has read it all gets at most 60 kB.
     input: str = ""
     sees: Sees = .Everything
-    /// Settings it gets on top: `NAME=value`.
+    /// Settings it gets on top, or instead of what is there: `NAME=value`.
     with: Vec<str> = []
+    /// Settings for every git that it is or starts. They go in its environment, since a command line can be read by anybody on the machine.
+    git: Vec<(str, str)> = []
     seconds: u64
     megabytes: Option<u64> = .None
     /// What it said before its time was up is worth having. What it says of its own errors is then not kept.
@@ -58,7 +60,8 @@ layer Programs.Live(move env: Vec<(str, str)>): Programs needs { std.sys.Process
             .Nothing => chosen(env, OWN),
             .Network => { let all = chosen(env, OWN); all.append_move(chosen(env, OUTWARD)); all },
         }
-        for w in c.with { env.push(w.clone()) }
+        for w in c.with { set(mut env, w) }
+        set_for_git(mut env, c.git)
         command.env = .Some(env)
         try {
             if c.input.is_empty() && !c.piecemeal { quiet_run(command, MAX_OUTPUT)? } else { fed_run(command, c.input, c.seconds)? }
@@ -68,6 +71,25 @@ layer Programs.Live(move env: Vec<(str, str)>): Programs needs { std.sys.Process
 
 const OWN: [str; 4] = ["PATH", "HOME", "TMPDIR", "LANG"]
 const OUTWARD: [str; 9] = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE"]
+
+/// Sets `NAME=value`, once: of two with one name, the first would count.
+fn set(mut env: Vec<str>, setting: str) {
+    let name = setting[0..(setting.find("=") ?? 0) + 1].clone()
+    env = [e.clone() for e in env if !e.starts_with(name)]
+    env.push(setting.clone())
+}
+/// After those that the job itself gave git this way, so that these count.
+fn set_for_git(mut env: Vec<str>, settings: Vec<(str, str)>) {
+    if settings.is_empty() { return }
+    let n: u64 = 0
+    for e in env { if e.starts_with("GIT_CONFIG_COUNT=") { n = std.num.parse_u64(e[17..e.len()]) ?? 0 } }
+    for (k, v) in settings {
+        set(mut env, "GIT_CONFIG_KEY_$n=$k")
+        set(mut env, "GIT_CONFIG_VALUE_$n=$v")
+        n += 1
+    }
+    set(mut env, "GIT_CONFIG_COUNT=$n")
+}
 
 fn chosen(env: Vec<(str, str)>, names: [str]) -> Vec<str> { ["$k=$v" for (k, v) in env if names.any({ n => n == k })] }
 

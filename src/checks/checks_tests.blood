@@ -4,9 +4,9 @@ namespace checks
 /// Programs that say what the test says: the first line of `says` whose program and first argument match.
 layer Says(move says: Vec<(str, Ran)>): Programs {
     fn run(c: Call) -> Ran fails { NoStart } {
-        // Git's own settings come before what it is asked.
-        let first: u64 = if c.program == "git" { 4 } else { 0 }
-        for (who, r) in says { if "${paths.file_name(c.program)} ${c.args[first]}".starts_with(who) { return r.clone() } }
+        for (who, r) in says { if "${paths.file_name(c.program)} ${c.args[0]}".starts_with(who) { return r.clone() } }
+        // Before a comparison git is asked for its filters. Here it has none.
+        if c.args.contains("--get-regexp") { return Ran { end: .Code { code: 1 }, out: [] } }
         fail NoStart { why: "${paths.file_name(c.program)} could not be started" }
     }
 }
@@ -135,9 +135,13 @@ test "another program sees no more than it should, and stopping early or saying 
     }
 }
 
-/// Takes only a run that is shown nothing, has both limits, and keeps its cache out of the repository.
+/// Takes only a run that is shown nothing, has both limits, calls nobody, starts no program of the repository through git, and keeps its cache, its
+/// copies of the source and its notes in our folder.
 layer Careful(): Programs {
-    fn run(c: Call) -> Ran fails { NoStart } { if c.sees is .Nothing && c.megabytes == .Some(4_096) && c.seconds == 60 && c.with.contains("FALLOW_CACHE_DIR=/desk/fallow-cache") { ran("fine") } else { fail NoStart { why: "it was given too much" } } }
+    fn run(c: Call) -> Ran fails { NoStart } { if c.sees is .Nothing && c.megabytes == .Some(4_096) && c.seconds == 60 && is_kept_in(c) { ran("fine") } else { fail NoStart { why: "it was given too much" } } }
+}
+fn is_kept_in(c: Call) -> bool {
+    ["FALLOW_CACHE_DIR=/desk/fallow-cache", "FALLOW_TELEMETRY=off", "TMPDIR=/desk", "XDG_CONFIG_HOME=/desk", "XDG_CACHE_HOME=/desk", "GIT_NO_LAZY_FETCH=1"].to_vec().all({ w => c.with.contains(w) }) && c.git.any({ s => s.0 == "core.hooksPath" })
 }
 test "an engine is shown nothing of the job, and has its limits" { assert provide { Paper, Careful() } { ask(SOME, "/x/oxlint", "/", ["-c"])? } == std.bytes.of_str("fine") }
 
@@ -410,7 +414,7 @@ test "a Blood package says which compiler it needs only when no workspace above 
 test "the token's other form is hidden before git is given it, and nothing is said of a token that is not there" {
     let r = Run { root: "/r", event: "pull_request", base: "base", home: "", owner: "", branch: "", repository: "" }
     for (token, github, want) in [("secret", "true", "::add-mask::eC1hY2Nlc3MtdG9rZW46c2VjcmV0"), ("secret", "", ""), ("", "true", "")] {
-        let said = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, Says([]) } {
+        let said = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, Says([("git ls-remote", ran("https://github.com/o/r\n"))]) } {
             std.sys.Env.Test.set("GITHUB_ACTIONS", github)
             assert base_step(r, token) == 0
             std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
@@ -444,7 +448,7 @@ test "a partial clone whose changes git cannot list says so" {
     }
     assert said.contains("Could not see which old files this partial clone left out")
     // The changed files are listed. Only the commits in between are not, which other checks say for themselves.
-    let half = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, InTurn([ran("base\n"), ran("true\n"), ran("base\n"), ran(""), Ran { end: .Killed, out: [] }]) } {
+    let half = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, InTurn([ran("base\n"), ran("true\n"), ran("base\n"), ran(""), ran(""), ran(""), Ran { end: .Killed, out: [] }]) } {
         let _ = base_step(r, "")
         std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
     }

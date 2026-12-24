@@ -7,20 +7,25 @@ const TOKEN_USER: str = "x-access-token"
 /// each check says for itself what it could not compare.
 fn base_step(r: Run, token: str) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     if !r.is_pull() || r.base.is_empty() || r.base.starts_with("-") { return 0 }
-    // First as the checkout is set up, then with the token.
-    let ways: Vec<Vec<str>> = [[]]
-    if token.len() > 0 {
+    // First as the checkout is set up, then with the token, where the checkout comes from the server that the token is for.
+    let ways: Vec<Vec<(str, str)>> = [[]]
+    let server = std.sys.Env.var_non_empty("GITHUB_SERVER_URL") ?? "https://github.com"
+    if server.ends_with("/") { server = server[0..server.len() - 1].clone() }
+    if token.len() > 0 && comes_from(r.root, server) {
         let basic = std.enc.base64_str(std.bytes.of_str("$TOKEN_USER:$token"), .Standard)
         // The runner hides the token itself, but not this form of it.
         if variable("GITHUB_ACTIONS").len() > 0 { say("::add-mask::$basic") }
-        let server = std.sys.Env.var_non_empty("GITHUB_SERVER_URL") ?? "https://github.com"
-        ways.push(["GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.${if server.ends_with("/") { server[0..server.len() - 1].clone() } else { server.clone() }}/.extraheader", "GIT_CONFIG_VALUE_0=AUTHORIZATION: basic $basic"])
+        // The empty one first takes back what the checkout itself sends: a server refuses two.
+        ways.push([("http.$server/.extraheader", ""), ("http.$server/.extraheader", "AUTHORIZATION: basic $basic")])
     }
     if !has_commit(r.root, r.base) {
         say("Fetching baseline commit ${escaped(r.base)}...")
+        // Only a shallow clone is given one commit alone. A whole one would be made shallow by it, and lose the point where the branches parted.
+        let shallow = git_line(r.root, ["rev-parse", "--is-shallow-repository"]) == "true"
         for way in ways {
-            fetch(r.root, ["--no-tags", "--depth=1", "origin", r.base.clone()], "", way)
+            fetch(r.root, if shallow { ["--no-tags", "--depth=1", "origin", r.base.clone()] } else { ["--no-tags", "origin", r.base.clone()] }, "", way)
             if has_commit(r.root, r.base) { break }
+            if !shallow { continue }
             fetch(r.root, ["--no-tags", "--unshallow", "origin"], "", way)
             if has_commit(r.root, r.base) { break }
         }
@@ -30,21 +35,39 @@ fn base_step(r: Run, token: str) -> u8 needs { Programs, std.sys.Env, std.sys.Fs
     if missing.is_empty() { return 0 }
     for way in ways {
         // One request for all of them. Left to itself, git would ask for each on its own.
-        fetch(r.root, ["origin", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "--filter=blob:none", "--stdin"], "${std.text.join(missing, "\n")}\n", way)
+        fetch(r.root, ["origin", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "--stdin"], "${std.text.join(missing, "\n")}\n", way)
         if (missing_files(r) ?? missing).is_empty() { say("Fetched the old files that this partial clone left out."); return 0 }
     }
     say("Could not fetch all the old files that this partial clone left out.")
     0
 }
 
-fn fetch(folder: str, args: Vec<str>, input: str, way: Vec<str>) needs { Programs, std.sys.Clock } {
-    // Asking for files by id needs no talk about which commits this clone has.
-    let all: Vec<str> = if input.is_empty() { ["fetch"] } else { ["-c", "fetch.negotiationAlgorithm=noop", "fetch"] }
+/// Whether `origin`, after git's own rewriting, is on this server. The token is for no other, and no other program than git's own then carries it.
+fn comes_from(folder: str, server: str) -> bool needs { Programs } {
+    let url = git_line(folder, ["ls-remote", "--get-url", "origin"])
+    let start = (url.find("://") ?? 0) + 3
+    let host = url.find_from("/", start) ?? url.len()
+    // `https://name@host/` is `https://host/`.
+    let name = url[0..host].rfind("@") ?? 0
+    let plain = if name >= start { "${url[0..start]}${url[name + 1..url.len()]}" } else { url.clone() }
+    source.lower(plain).starts_with("${source.lower(server)}/")
+}
+
+fn fetch(folder: str, args: Vec<str>, input: str, way: Vec<(str, str)>) needs { Programs, std.sys.Clock } {
+    let all: Vec<str> = ["fetch", "--recurse-submodules=no"]
     for a in args { all.push(a.clone()) }
-    let with: Vec<str> = ["GIT_TERMINAL_PROMPT=0", "LC_ALL=C"]
-    for w in way { with.push(w.clone()) }
+    let settings = way.clone()
+    // Asking for files by id needs no talk about which commits this clone has.
+    if !input.is_empty() { settings.push(("fetch.negotiationAlgorithm", "noop")) }
+    let with: Vec<str> = []
+    // With the token in hand git asks nobody else for one: a helper or a prompt is a program too, and would see it.
+    if !way.is_empty() {
+        settings.push(("credential.helper", ""))
+        settings.push(("core.askPass", ""))
+        with = ["GIT_ASKPASS=", "SSH_ASKPASS="]
+    }
     for _ in 0..LOCK_TRIES {
-        let r = Programs.run(Call { program: "git", args: all.clone(), folder: folder.clone(), input: input.clone(), with: with.clone(), seconds: GIT_SECONDS }) catch { NoStart { .. } => { return } }
+        let r = start_git(folder, all, input, settings, with) catch { NoStart { .. } => { return } }
         if r.is_ok() || !r.err.contains(".lock': File exists") { return }
         std.sys.Clock.sleep(LOCK_PAUSE)
     }
@@ -54,8 +77,7 @@ const LOCK_TRIES: u64 = 50
 const LOCK_PAUSE: std.time.Duration = std.time.Duration { ns: 100_000_000 }
 
 fn is_partial(folder: str) -> bool needs { Programs } {
-    let said = git(folder, ["config", "--get", "remote.origin.promisor"], "") catch { GitFailed { .. } => { return false } }
-    source.text(said, 0, said.len()).trim() == "true"
+    git_line(folder, ["config", "--get", "remote.origin.promisor"]) == "true"
 }
 
 /// The files, by their ids in git, that a comparison needs and this clone lacks: the changed ones. Every other old file is also a new one, and
@@ -64,7 +86,7 @@ fn missing_files(r: Run) -> Vec<str> needs { Programs } fails { GitFailed } {
     let ids: Vec<str> = []
     let ranges: Vec<Vec<str>> = [[r.base.clone(), "HEAD"], ["${r.base}...HEAD"]]
     for range in ranges {
-        let args: Vec<str> = ["diff", "--raw", "--no-renames", "--no-abbrev", "--no-ext-diff", "--ignore-submodules", "-z"]
+        let args: Vec<str> = ["diff", "--raw", "--no-renames", "--no-abbrev", "--ignore-submodules", "-z"]
         for x in range { args.push(x.clone()) }
         // With no history in common the second one, a single name, has no answer, and the checks that want it say so.
         for f in fields(git(r.root, args, "") catch { GitFailed { why } => { if range.len() == 1 { continue }; fail GitFailed { why } } }) {
