@@ -283,8 +283,8 @@ It needs git and the base in the clone, and the network once, for oxlint and fal
   runner's name and no pushed branch is judged, and no entry of the allowlist for installs counts, so such an install fails.
 - **`tier` is not in it.** It asks GitHub for the changed files, the labels and an earlier pass. With nobody to ask it says so and answers
   `standard`, the full suite. Working from git alone is not built.
-- Time for a pull request, first run and again, on one busy rented machine: 0.8 and 0.8 s on 117 files, 1.5 and 1.3 s on 1,483. The action's steps
-  took 3.2 and 1.4 s, and 5.6 and 4.7 s, beside it.
+- Time for a pull request, first run and again, on one busy rented machine, the median of three: 1.3 and 0.8 s on 117 files, 2.5 and 2.8 s on
+  1,483. The action's steps took 2.2 and 1.2 s, and 3.6 and 2.6 s, beside it. Both ran fallow.
 
 ## What changes for callers
 
