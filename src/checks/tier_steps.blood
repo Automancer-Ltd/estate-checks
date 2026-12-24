@@ -86,9 +86,9 @@ fn leave(p: tier.Pending) -> str needs { std.sys.Env, std.sys.Fs } fails { std.s
 }
 /// Takes it from there, folder and all.
 fn collect(file: str) -> tier.Pending needs { std.sys.Fs } fails { tier.Lost } {
-    let read = try std.sys.Fs.read_text(file)
+    let read: Option<str> = try std.sys.Fs.read_text(file)
     if file.contains("/.tier.blood-tmp-") { let _ = try std.sys.Fs.remove_tree(paths.folder(file)) }
-    let text = match move read { .Ok(t) => t, .Err(_) => fail tier.Lost { why: "the first look was not saved" } }
+    let .Some(text) = read else { fail tier.Lost { why: "the first look was not saved" } }
     std.json.decode<tier.Pending>(text) catch { _ => fail tier.Lost { why: "the first look cannot be read" } }
 }
 
