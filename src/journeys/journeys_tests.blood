@@ -53,7 +53,7 @@ test "which files are read: ordinary ones of ours that are not too large, whatev
         // It keeps the token for a script that pushes, which is a link.
         files.push((".github/workflows/b.yaml", CLEAN_WORKFLOW.replace("run: echo ok", "uses: actions/checkout@v4\n      - run: ./push.sh")))
         files.push(("push.txt", "git push origin HEAD\n"))
-        let w = World.new("files", files, [], "$LARGE; ln -s one.sh link.sh; ln -s push.txt push.sh; printf '(%.0s' $$(seq 700) > deep.ts")?
+        let w = World.new("files", files, [], "$LARGE; printf '#!/bin/sh\\ncurl https://example.invalid\\n' | tee tool.old > note.old; chmod +x tool.old; ln -s one.sh link.sh; ln -s push.txt push.sh; printf '(%.0s' $$(seq 700) > deep.ts")?
         assert is_kept("files", w.run(Caller { event_name: "push", event: PUSH, inputs: [("check-lint", "false")] })?)?
     }
 }
