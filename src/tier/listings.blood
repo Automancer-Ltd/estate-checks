@@ -57,11 +57,60 @@ fn Reach.take(mut r: Reach, word: str, joined: bool) {
     if i == 0 && parts[0].is_empty() { if !joined { return }; i = 1 }
     let left = std.text.join([parts[k].clone() for k in i..parts.len() if !parts[k].is_empty()], "/")
     if left.is_empty() { return }
+    let any = with_any(left)
+    if any != left {
+        // `docs/$${slug}.md` may be any of them. With no folder before what is filled in, it says nothing.
+        let first = any.split("/")[0].clone()
+        if any.contains("/") && has_letter(first) && !first.contains("*") { r.patterns.push(without_sets(any)) }
+        return
+    }
     if left.contains("*") || (left.contains("{") && left.contains(",")) {
         // `*` alone says nothing of documents, and `***` hides a word. `**/*` is all there is.
         let pattern = without_sets(left)
         if left.contains("**/") || left.contains("/**") || has_letter(pattern) { r.patterns.push(pattern) }
     } else { r.places.push(left) }
+}
+
+/// A path with `*` for each part that is filled in when the program runs: `$${slug}`, `$name`, `{slug}`, `#{slug}`, `%s`.
+fn with_any(text: str) -> str {
+    let s = std.bytes.of_str(text)
+    let out = ""
+    let (from, i) = (0u64, 0u64)
+    while i < s.len() {
+        let start = i
+        let end = i
+        if s[i] == '%' && (source.at(s, i + 1) == 's' || source.at(s, i + 1) == 'd') { end = i + 2 } else if s[i] == '$' || s[i] == '#' || s[i] == '{' {
+            let k = if s[i] == '{' { i } else { i + 1 }
+            if source.at(s, k) == '{' {
+                let open: u64 = 0
+                while k < s.len() { if s[k] == '{' { open += 1 }; if s[k] == '}' { open -= 1; if open == 0 { break } }; k += 1 }
+                let inside = source.text(s, i, std.num.min(k, s.len()))
+                // `{md,mdx}` is a choice, and no name.
+                if k < s.len() && (s[i] != '{' || !inside.contains(",")) { end = k + 1 }
+            } else if s[i] == '$' {
+                while k < s.len() && source.is_word(s[k]) { k += 1 }
+                if k > i + 1 { end = k }
+            }
+        }
+        if end == start { i += 1; continue }
+        out = "$out${source.text(s, from, start)}*"
+        i = end
+        from = end
+    }
+    "$out${source.text(s, from, s.len())}"
+}
+/// A text without the spaces inside its brackets: `docs/$${ slug }.md`.
+fn tight(text: str) -> str {
+    if !text.contains("{") || !text.contains(" ") { return text.clone() }
+    let s = std.bytes.of_str(text)
+    let out: Vec<u8> = []
+    let open: u64 = 0
+    for b in s {
+        if b == '{' { open += 1 }
+        if b == '}' { open = open.saturating_sub(1) }
+        if open == 0 || b != ' ' { out.push(b) }
+    }
+    source.text(out, 0, out.len())
 }
 
 /// `[a-z]` is one character, whichever.
@@ -156,13 +205,34 @@ fn Reach.quoted(mut r: Reach, text: str) {
         if !is_quote(b) { i += 1; continue }
         let open = i
         let to = closing(s, i)
-        let word = source.text(s, i + 1, to)
+        let word = tight(source.text(s, i + 1, to))
         i = std.num.min(to + 1, s.len())
         // A key in quotes: `"exclude": [..]`
         if passes_over(word) && !word.contains("/") && !word.contains("*") { i = past_value(s, i); continue }
         let joined = is_joined(s, open)
+        if goes_on(s, open, i) && has_letter(word) && !word.contains(" ") { r.take("$word/**", joined); continue }
         if word.contains(" ") { for w in word.split(" ") { if w.contains("*") { r.take(w, joined) } } } else { r.take(word, joined) }
     }
+}
+/// Whether something that is no text in quotes is put behind the one from `open` to `end`: `"docs/" + name`, `join("docs", name)`,
+/// `Path("docs") / name`.
+fn goes_on(s: [u8], open: u64, end: u64) -> bool {
+    let i = end
+    while i < s.len() && (source.is_space(s[i]) || s[i] == ')') { i += 1 }
+    let mark = source.at(s, i)
+    if source.at(s, i + 1) == '/' || source.at(s, i + 1) == '*' || source.at(s, i + 1) == '=' { return false }
+    let from = open
+    while from > 0 && s[from - 1] != '\n' { from -= 1 }
+    let before = source.text(s, from, open)
+    let is_path = match mark {
+        '+' => source.at(s, end - 2) == '/',
+        '/' => true,
+        ',' => ["join(", "Join(", "joinpath(", "resolve("].to_vec().any({ w => before.contains(w) }),
+        _ => false,
+    }
+    i += 1
+    while i < s.len() && source.is_space(s[i]) { i += 1 }
+    is_path && source.is_word(source.at(s, i))
 }
 /// Whether a text in quotes is put behind another one: `root + "/docs"`.
 fn is_joined(s: [u8], quote: u64) -> bool {

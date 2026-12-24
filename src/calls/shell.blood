@@ -7,17 +7,18 @@ const WGET_VALUES: str = "aABDeiIlnoOPQRtTUwX"
 
 fn in_shell(s: [u8]) -> Vec<Call> fails { source.TooMuch } {
     let out: Vec<Call> = []
+    let kept = Kept {}
     for c in shell.read(s, 0, s.len())? {
         // What stands below a `<<` is text that this script hands on, but for a program that runs it: `bash <<END`.
         if c.place == .HereText && !c.heard { continue }
-        if endless(c) is .Some((tool, _)) { out.push(Call { rule: "shell-$tool-no-timeout", at: c.at, end: c.end }) }
+        if endless(c, s, mut kept)? is .Some((tool, _)) { out.push(Call { rule: "shell-$tool-no-timeout", at: c.at, end: c.end }) }
     }
     out
 }
 
 /// The program that waits without an end in a command, and which word names it.
-fn endless(c: shell.Command) -> Option<(str, u64)> {
-    let u = c.uses(["curl", "wget"])?
+fn endless(c: shell.Command, script: [u8], mut kept: Kept) -> Option<(str, u64)> fails { source.TooMuch } {
+    let .Some(u) = c.uses(["curl", "wget"]) else { return .None }
     if u.limited { return .None }
     let after = [c.words[i].text.clone() for i in u.word + 1..c.words.len()]
     // `curl --version` asks nobody.
@@ -26,9 +27,56 @@ fn endless(c: shell.Command) -> Option<(str, u64)> {
     if !u.sure && !after.any({ w => w.contains("://") || w.contains("$") }) { return .None }
     if after.any({ w => names_limit(w) }) { return .None }
     let tool = shell.program_name(c.words[u.word].text)
-    let given = if tool == "curl" { c.option(u.word + 1, 'm', "--max-time", CURL_VALUES) } else { c.option(u.word + 1, 'T', "--timeout", WGET_VALUES) }
-    if given is .Some(v) && (v.contains("$") || shell.is_time(v)) { return .None }
+    if sets_limit(c, u.word + 1, tool) { return .None }
+    // `args=(--max-time 5)`, then `curl "$${args[@]}"`
+    for w in after {
+        if !w.contains("$") { continue }
+        if !kept.is_read { kept.read(script)? }
+        for name in variables(w) { if kept.limits.contains("$tool $name") { return .None } }
+    }
     .Some((tool, u.word))
+}
+fn sets_limit(c: shell.Command, from: u64, tool: str) -> bool {
+    let given = if tool == "curl" { c.option(from, 'm', "--max-time", CURL_VALUES) } else { c.option(from, 'T', "--timeout", WGET_VALUES) }
+    given is .Some(v) && (v.contains("$") || shell.is_time(v))
+}
+
+/// The variables of a script that hold a limit for one of the programs: `curl args`.
+struct Kept { is_read: bool = false, limits: Set<str> = Set.new() }
+/// Reads every `name=(..)`, `name+=(..)`, `name=".."` and `name='..'`.
+fn Kept.read(mut k: Kept, s: [u8]) fails { source.TooMuch } {
+    k.is_read = true
+    let i: u64 = 0
+    while i + 1 < s.len() {
+        let open = s[i + 1]
+        if s[i] != '=' || (open != '(' && open != '"' && open != '\'') { i += 1; continue }
+        let to = if i > 0 && s[i - 1] == '+' { i - 1 } else { i }
+        let from = to
+        while from > 0 && source.is_word(s[from - 1]) { from -= 1 }
+        let end = i + 2
+        while end < s.len() && s[end] != if open == '(' { ')' } else { open } { end += 1 }
+        if end >= s.len() { return }
+        if from < to {
+            for tool in ["curl", "wget"] {
+                let line = std.bytes.of_str("$tool ${source.text(s, i + 2, end).replace("\n", " ")}")
+                for c in shell.read(line, 0, line.len())? { if c.at == 0 && sets_limit(c, 1, tool) { let _ = k.limits.insert("$tool ${source.text(s, from, to)}") } }
+            }
+        }
+        i = end
+    }
+}
+/// The names in `$a`, `$${b}` and `$${c[@]}`.
+fn variables(word: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let parts = word.split("$")
+    for i in 1..parts.len() {
+        let p = std.bytes.of_str(parts[i])
+        let from: u64 = if source.at(p, 0) == '{' { 1 } else { 0 }
+        let to = from
+        while to < p.len() && source.is_word(p[to]) { to += 1 }
+        if to > from { out.push(source.text(p, from, to)) }
+    }
+    out
 }
 
 /// A variable whose name says it holds a limit: `$TIMEOUT`, `"${CURL_TIMEOUT[@]}"`.
