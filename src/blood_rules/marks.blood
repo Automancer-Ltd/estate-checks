@@ -7,6 +7,10 @@ const MARK: str = "estate-checks-allow:"
 @derive(Eq, Show, std.Json)
 pub enum Allowed { No, NoReason, Because { reason: str } }
 
+/// A folder that a workspace lets off, and why.
+@derive(Eq, Show, std.Json)
+pub struct LetOff { pub folder: str, pub says: Allowed }
+
 /// Looks on the finding's own line, and in the comments that stand right above it.
 pub fn Code.allowed(c: Code, rule: str, at: u64) -> Allowed {
     let first = source.line_start(c.bytes, at)
@@ -19,15 +23,31 @@ pub fn Code.allowed(c: Code, rule: str, at: u64) -> Allowed {
     let out = Allowed.No
     for (a, b) in c.notes {
         if a < first || a >= end { continue }
-        let said = source.text(c.bytes, a + 2, b).trim().clone()
-        if !said.starts_with("$MARK ") { continue }
-        // The space at the end lets a mark that stops at its dash be told that its reason is missing.
-        let rest = "${said[MARK.len()..said.len()].trim()} "
-        let cut = rest.find(" - ") ?? rest.len()
-        if rest[0..cut].trim() != rule { continue }
-        let reason = if cut < rest.len() { rest[cut + 3..rest.len()].trim().clone() } else { "" }
-        if !reason.is_empty() { return .Because { reason } }
-        out = .NoReason
+        let (what, says) = mark(source.text(c.bytes, a + 2, b))
+        if what != rule { continue }
+        if says is .Because { .. } { return says }
+        out = says
+    }
+    out
+}
+
+/// What a comment lets off, which is "" for one that is no mark, and whether it gives a reason.
+fn mark(comment: str) -> (str, Allowed) {
+    let said = comment.trim().clone()
+    if !said.starts_with("$MARK ") { return ("", .No) }
+    // The space at the end lets a mark that stops at its dash be told that its reason is missing.
+    let rest = "${said[MARK.len()..said.len()].trim()} "
+    let cut = rest.find(" - ") ?? rest.len()
+    let reason = if cut < rest.len() { rest[cut + 3..rest.len()].trim().clone() } else { "" }
+    (rest[0..cut].trim().clone(), if reason.is_empty() { .NoReason } else { .Because { reason } })
+}
+
+/// The marks of a rule that name a folder, wherever they stand in a file: `// estate-checks-allow: <rule> <folder> - <reason>`.
+fn Code.let_off(c: Code, rule: str) -> Vec<LetOff> {
+    let out: Vec<LetOff> = []
+    for (a, b) in c.notes {
+        let (what, says) = mark(source.text(c.bytes, a + 2, b))
+        if what.starts_with("$rule ") { out.push(LetOff { folder: what[rule.len()..what.len()].trim().clone(), says }) }
     }
     out
 }

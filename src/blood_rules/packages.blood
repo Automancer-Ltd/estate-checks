@@ -15,6 +15,8 @@ pub struct Manifest {
     /// Where it opens, and what a comment there says about tests that are never run.
     pub at: u64 = 0
     pub untested: Allowed = Allowed.No
+    /// The folders a workspace names with the reason why it does not run their tests. A copy that must stay as it came can hold no comment.
+    pub let_off: Vec<LetOff> = []
 }
 
 /// The token that opens a manifest, or the end of the file.
@@ -26,6 +28,7 @@ pub fn manifest(c: Code) -> Manifest {
     if start >= c.len() { return out }
     out.at = c.place(start)
     out.untested = c.allowed(NEVER_RUN, out.at)
+    out.let_off = c.let_off(NEVER_RUN)
     let end = c.other_end(start + 1)
     let i = start + 2
     while i < end {

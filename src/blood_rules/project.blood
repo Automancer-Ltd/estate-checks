@@ -31,7 +31,8 @@ fn nearest(path: str, folders: Set<str>) -> Option<str> {
 pub fn project(manifests: Vec<(str, Manifest)>) -> Vec<Package> {
     let members: Map<str, Vec<str>> = Map.new()
     let workspaces: Set<str> = Set.new()
-    for (path, m) in manifests { if is_workspace(path) { members.insert(folder_of(path), m.members.clone()); let _ = workspaces.insert(folder_of(path)) } }
+    let let_off: Map<str, Vec<LetOff>> = Map.new()
+    for (path, m) in manifests { if is_workspace(path) { members.insert(folder_of(path), m.members.clone()); let_off.insert(folder_of(path), m.let_off.clone()); let _ = workspaces.insert(folder_of(path)) } }
     let out: Vec<Package> = []
     let homes: Vec<str> = []
     let beside: Map<str, Vec<str>> = Map.new()
@@ -43,8 +44,10 @@ pub fn project(manifests: Vec<(str, Manifest)>) -> Vec<Package> {
         let below = if home.is_empty() { folder.clone() } else { folder[std.num.min(home.len() + 1, folder.len())..folder.len()].clone() }
         let run = if members.get_cloned(home) is .Some(named) { covers(named, below) } else { true }
         if run { let names = beside.get_cloned(home) ?? []; names.push(m.name.clone()); beside.insert(home.clone(), names) }
+        let says = m.clone()
+        for l in let_off.get_cloned(home) ?? [] { if l.folder == below && says.untested is .No | .NoReason { says.untested = l.says.clone() } }
         homes.push(home)
-        out.push(Package { folder, says: m.clone(), run })
+        out.push(Package { folder, says, run })
     }
     for i in 0..out.len() { if out[i].run { out[i].beside = beside.get_cloned(homes[i]) ?? [] } }
     out
@@ -94,5 +97,5 @@ pub fn manifest_faults(c: Code, alone: bool) -> Vec<Fault> {
 
 /// For a package with tests that its workspace does not run.
 pub fn never_run(p: Package, tests: u64) -> str {
-    "`${p.says.name}` has $tests test(s) that nothing runs: the workspace above it does not name `${p.folder}`, so `blood test` passes whatever they say. Add the folder to `members` in workspace.blood, or give it a workspace.blood of its own and test it from a workflow."
+    "`${p.says.name}` has $tests test(s) that nothing runs: the workspace above it does not name `${p.folder}`, so `blood test` passes whatever they say. Add the folder to `members` in workspace.blood, or give it a workspace.blood of its own and test it from a workflow. If nothing should run them here, say why in workspace.blood: `// estate-checks-allow: $NEVER_RUN ${p.folder} - <reason>`."
 }

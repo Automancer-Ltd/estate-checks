@@ -4,7 +4,8 @@
 # The program that looks at the disk lies on that disk, so for a while it may be missing, half there or gone again. Only its own
 # "ready" (exit 0) ends the wait early, and only the time limit ends it in failure. Everything else means: look again.
 #
-# Settings: DISK_READY_TIMEOUT seconds (180), DISK_READY_PATH (the workspace), DISK_READY_INTERVAL seconds (0.5), ASCII_LAZY_DIR.
+# Settings: DISK_READY_TIMEOUT seconds (180), DISK_READY_PATH (the workspace), DISK_READY_INTERVAL seconds (0.5), DISK_READY_HANG seconds (30),
+# ASCII_LAZY_DIR.
 set -uo pipefail
 dir="${ASCII_LAZY_DIR:-/var/lib/ascii-lazy}"
 path="${DISK_READY_PATH:-${GITHUB_WORKSPACE:-$HOME}}"
@@ -26,7 +27,7 @@ fi
 
 SECONDS=0
 # A look that hangs is stopped 30 seconds after the limit, as the whole step always was.
-until timeout "$((limit - SECONDS + 30))" "$program" disk "$dir" "$path" "$SECONDS" 2>/dev/null; do
+until timeout "$((limit - SECONDS + ${DISK_READY_HANG:-30}))" "$program" disk "$dir" "$path" "$SECONDS" 2>/dev/null; do
   code=$?
   # SECONDS can be up to a second ahead, so equal is not yet over.
   if [ "$SECONDS" -gt "$limit" ]; then

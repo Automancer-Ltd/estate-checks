@@ -46,7 +46,7 @@ fn provided_closures(c: Code) -> Vec<Fault> {
             for k in open + 1..c.other_end(open) {
                 if c.kind(k) != .Word || c.is(k - 1, ".") || !c.is(k + 1, "(") || !given.contains(c.text(k)) || !told.insert(c.text(k)) { continue }
                 let work = c.text(k)
-                out.push(c.fault(KEEPS_LAYER, c.place(k), "`${c.text(c.chain_end(f.name))}` calls its argument `$work` inside `provide`, but a closure keeps the services of the place where it was written (Blood 0.0.20), so `$work` never gets these. Hand it what it should use, as `sql.tx` does: `$work: (mut sql.Tx) -> T`."))
+                out.push(c.fault(KEEPS_LAYER, c.place(k), "`${c.text(c.chain_end(f.name))}` calls its argument `$work` inside `provide`, but a closure keeps the services of the place where it was written (Blood 0.0.20), so `$work` never gets these. That is harmless only when nothing given to `$work` needs them, which cannot be seen from here. Otherwise hand it what it should use, as `sql.tx` does: `$work: (mut sql.Tx) -> T`."))
             }
         }
     }

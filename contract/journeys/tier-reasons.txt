@@ -1,0 +1,40 @@
+The job goes on.
+
+--- steps
+
+
+--- outputs
+
+--- log
+label: standard: label ci:full
+another-label: core: small change: 1 files, 1 lines, 1 test files name the changed code
+nothing-changed: standard: no changed files reported
+always-full: standard: .github/workflows/ci.yml always needs the full suite
+database-test: standard: tests/cost_db_test.ts is a database test or its harness, only the full suite runs database tests
+ordinary-test: core: small change: 1 files, 1 lines, 1 test files name the changed code
+deleted-code: standard: src/cost.ts is a deleted code file, only the full suite finds what still uses it
+deleted-document: none: all 1 changed files are documentation no code reads
+four-files: standard: 4 files, 4 lines changed
+three-files: core: small change: 3 files, 3 lines, 2 test files name the changed code
+51-lines: standard: 1 files, 51 lines changed
+50-lines: core: small change: 1 files, 50 lines, 1 test files name the changed code
+31-tests: standard: small change: 1 files, 1 lines, but 31 test files name the changed code quick limit 30, running the full suite
+30-tests: core: small change: 1 files, 1 lines, 30 test files name the changed code
+setup: standard: small change: 1 files, 1 lines, but src/cost.ts is test setup that jest.config.js runs before every test, running the full suite
+setup-of-another: core: small change: 1 files, 1 lines, 1 test files name the changed code
+helper-of-two: standard: small change: 1 files, 1 lines, but tests/helpers/make.ts is a test fixture, helper or setup file used by 2 test files, running the full suite
+helper-of-one: core: small change: 1 files, 1 lines, 1 test files name the changed code
+helper-of-none: standard: small change: 1 files, 1 lines, but tests/helpers/make.ts is a test fixture, helper or setup file used by unknown test files, running the full suite
+convex-untested: standard: small change: 1 files, 1 lines, but no test names Convex file convex/bill.ts, running the full suite
+convex-tested: core: small change: 1 files, 1 lines, 1 test files name the changed code
+code-untested: standard: small change: 1 files, 1 lines, but no test names src/lone.ts, so the planner cannot say which tests it affects, running the full suite
+a-test-left-out: standard: small change: 1 files, 1 lines, but no test names src/cost.ts, so the planner cannot say which tests it affects, 1 test files could not be read, such as tests/cost.test.ts, running the full suite
+a-config-left-out: standard: small change: 1 files, 1 lines, but jest.config.js, which may name test setup, could not be searched, running the full suite
+a-reader-left-out: standard: 1 files that may read the changed docs are not in this checkout or too large to search, such as tools/show.py
+document-read-by-code: core: small change: 1 files, 1 lines, docs read by code: docs/guide.md tools/show.py, 0 test files name the changed code
+document-unread: none: all 1 changed files are documentation no code reads
+ci-full-input: standard: repository variable CI_FULL is set
+ci-full-variable: standard: repository variable CI_FULL is set
+another-event: standard: event schedule always runs the full suite
+
+--- summary

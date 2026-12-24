@@ -33,7 +33,7 @@ Fallow: no package.json at the repository root; skipped.
 fallow-count=0
 ## Run Blood Checks
 ::error file=shop/more.blood,line=3,title=Blood%3A blood-package-unlisted::`shop` uses `fakes.sum`, but its package.blood does not list `fakes`. Blood then holds `fakes` to no limit: a package with `caps: []` can still reach files or the network through it. Add `Dep { name: "fakes" }` to `deps`. The mark beside it gives no reason after ` - `, so it does not count.
-::error file=trials/one/package.blood,line=1,title=Blood%3A blood-tests-never-run::`one` has 2 test(s) that nothing runs: the workspace above it does not name `trials/one`, so `blood test` passes whatever they say. Add the folder to `members` in workspace.blood, or give it a workspace.blood of its own and test it from a workflow.
+::error file=trials/one/package.blood,line=1,title=Blood%3A blood-tests-never-run::`one` has 2 test(s) that nothing runs: the workspace above it does not name `trials/one`, so `blood test` passes whatever they say. Add the folder to `members` in workspace.blood, or give it a workspace.blood of its own and test it from a workflow. If nothing should run them here, say why in workspace.blood: `// estate-checks-allow: blood-tests-never-run trials/one - <reason>`.
 Blood: 2 finding(s) in 12 file(s), and 0 meant.
 ::error title=Blood::the Blood check failed this run — see the annotations and job summary.
 ## Run Install Timeout Check
@@ -56,7 +56,7 @@ What `blood check`, `blood lint` and `blood test` accept, and should not. Tests 
 | Where | Rule | What to do |
 |---|---|---|
 | `shop/more.blood:3` | `blood-package-unlisted` | `shop` uses `fakes.sum`, but its package.blood does not list `fakes`. Blood then holds `fakes` to no limit: a package with `caps: []` can still reach files or the network through it. Add `Dep { name: "fakes" }` to `deps`. The mark beside it gives no reason after ` - `, so it does not count. |
-| `trials/one/package.blood:1` | `blood-tests-never-run` | `one` has 2 test(s) that nothing runs: the workspace above it does not name `trials/one`, so `blood test` passes whatever they say. Add the folder to `members` in workspace.blood, or give it a workspace.blood of its own and test it from a workflow. |
+| `trials/one/package.blood:1` | `blood-tests-never-run` | `one` has 2 test(s) that nothing runs: the workspace above it does not name `trials/one`, so `blood test` passes whatever they say. Add the folder to `members` in workspace.blood, or give it a workspace.blood of its own and test it from a workflow. If nothing should run them here, say why in workspace.blood: `// estate-checks-allow: blood-tests-never-run trials/one - &lt;reason>`. |
 
 If one is meant, say why on its line or right above: `// estate-checks-allow: <rule> - <reason>`.
 ## Install timeouts: no unbounded installs

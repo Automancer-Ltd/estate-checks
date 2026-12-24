@@ -118,6 +118,74 @@ test "whatever GitHub, git or the checkout do, doubt is the full suite" {
     }
 }
 
+/// One pull request: what the repository holds beside `tested()`, which files changed and how, and what `tier` must say.
+struct Ask {
+    name: str
+    files: Vec<(str, str)> = []
+    changed: Vec<str> = ["src/cost.ts"]
+    /// GitHub's words for each file, in place of `modified`.
+    status: str = "modified"
+    lines: u64 = 1
+    labels: str = ""
+    inputs: Vec<(str, str)> = []
+    env: Vec<str> = []
+    checkout: str = CHECKOUT
+    event_name: str = "pull_request"
+    /// The name of the lighter tier, or "" for the full suite.
+    lighter: str = ""
+}
+
+// Each pair is one repository that gives `tier` this one reason for the full suite, and the same without it. Both answers are kept word for
+// word, so a reason that is no longer joined to the action, or speaks where it should not, is seen here.
+test "each reason for the full suite is reached through the action, and without it the answer is lighter" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let four: Vec<str> = ["src/cost.ts", "src/a.ts", "src/b.ts", "src/c.ts"]
+        let all_named: Vec<(str, str)> = [("src/a.ts", CODE), ("src/b.ts", CODE), ("src/c.ts", CODE), ("tests/abc.test.ts", "import \"../src/a\"; import \"../src/b\"; import \"../src/c\";\n")]
+        let many_tests: Vec<(str, str)> = [("tests/t$i.test.ts", "import \"../src/cost\";\n") for i in 0..30u64]
+        let reader: Vec<(str, str)> = [("tools/show.py", "open(\"docs/guide.md\")\n")]
+        let config = "export default { setupFiles: [\"./src/cost.ts\"] }\n"
+        let helper: Vec<(str, str)> = [("tests/helpers/make.ts", CODE), ("tests/a.test.ts", "import \"./helpers/make\";\n")]
+        let two_use = helper.clone()
+        two_use.push(("tests/b.test.ts", "import \"./helpers/make\";\n"))
+        let asks: Vec<Ask> = [
+            Ask { name: "label", labels: "{\"name\":\"ci:full\"}" }, Ask { name: "another-label", labels: "{\"name\":\"ci:fast\"}", lighter: "core" },
+            Ask { name: "nothing-changed", changed: [] },
+            Ask { name: "always-full", files: [(".github/workflows/ci.yml", "on: push\n")], changed: [".github/workflows/ci.yml"] },
+            Ask { name: "database-test", changed: ["tests/cost_db_test.ts"], files: [("tests/cost_db_test.ts", CODE)] },
+            Ask { name: "ordinary-test", changed: ["tests/cost.test.ts"], lighter: "core" },
+            Ask { name: "deleted-code", status: "removed" }, Ask { name: "deleted-document", status: "removed", changed: ["docs/guide.md"], lighter: "none" },
+            Ask { name: "four-files", files: all_named.clone(), changed: four.clone() }, Ask { name: "three-files", files: all_named.clone(), changed: four[0..3].to_vec(), lighter: "core" },
+            Ask { name: "51-lines", lines: 51 }, Ask { name: "50-lines", lines: 50, lighter: "core" },
+            Ask { name: "31-tests", files: many_tests.clone() }, Ask { name: "30-tests", files: many_tests[0..29].to_vec(), lighter: "core" },
+            Ask { name: "setup", files: [("jest.config.js", config.clone())] }, Ask { name: "setup-of-another", files: [("jest.config.js", config.replace("cost", "other"))], lighter: "core" },
+            Ask { name: "helper-of-two", files: two_use.clone(), changed: ["tests/helpers/make.ts"] }, Ask { name: "helper-of-one", files: helper.clone(), changed: ["tests/helpers/make.ts"], lighter: "core" },
+            Ask { name: "helper-of-none", files: helper[0..1].to_vec(), changed: ["tests/helpers/make.ts"] },
+            Ask { name: "convex-untested", files: [("convex/bill.ts", CODE)], changed: ["convex/bill.ts"] },
+            Ask { name: "convex-tested", files: [("convex/bill.ts", CODE), ("tests/bill.test.ts", "api.bill.make()\n")], changed: ["convex/bill.ts"], lighter: "core" },
+            Ask { name: "code-untested", files: [("src/lone.ts", CODE)], changed: ["src/lone.ts"] },
+            Ask { name: "a-test-left-out", checkout: "$CHECKOUT; rm tests/cost.test.ts" },
+            Ask { name: "a-config-left-out", files: [("jest.config.js", config.clone())], checkout: "$CHECKOUT; rm jest.config.js" },
+            Ask { name: "a-reader-left-out", files: reader.clone(), changed: ["docs/guide.md"], checkout: "$CHECKOUT; rm tools/show.py" },
+            Ask { name: "document-read-by-code", files: reader.clone(), changed: ["docs/guide.md"], lighter: "core" },
+            Ask { name: "document-unread", changed: ["docs/guide.md"], lighter: "none" },
+            Ask { name: "ci-full-input", inputs: [("ci-full", "1")] }, Ask { name: "ci-full-variable", env: ["CI_FULL=1"] },
+            Ask { name: "another-event", event_name: "schedule" },
+        ]
+        let seen = ""
+        for a in asks {
+            let files = tested()
+            for f in a.files { files.push(f.clone()) }
+            let w = World.new("tier-why-${a.name}", files, [], "")?
+            let answers = changing(a.changed)
+            answers[0].body = answers[0].body.replace("modified", a.status).replace("\"additions\":1", "\"additions\":${a.lines}")
+            let o = w.tier(answers, Caller { event: w.pull().replace("\"labels\":[]", "\"labels\":[${a.labels}]"), inputs: a.inputs.clone(), env: a.env.clone(), checkout: a.checkout.clone(), event_name: a.event_name.clone() })?
+            assert "${a.name}: ${o.output("tier")}, ${o.failed}" == "${a.name}: ${if a.lighter.is_empty() { "standard" } else { a.lighter.clone() }}, false"
+            seen = "$seen${a.name}: ${o.output("tier")}: ${o.output("reason")}\n"
+        }
+        assert is_kept("tier-reasons", Outcome { failed: false, ran: [], outputs: [], log: seen, summary: "" })?
+    }
+}
+
 test "a link counts as the file it leads to, and one to a folder is no file" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let files = tested()
@@ -179,6 +247,10 @@ test "a caller's own full checkout is kept, and one of another commit is not" {
         elsewhere[1].path = "git/commits/$TREE"
         let o = perform_with(GitHub { answers: elsewhere, repositories: "" }, other.release, other.folder, move d)?
         assert o.ran.any({ r => r.contains("actions/checkout, persist-credentials=false") })
+
+        let sparse = World.new("tier-sparse", tested(), [], "")?
+        let s = sparse.tier(changing(["src/cost.ts"]), Caller { event: sparse.pull(), checkout: CHECKOUT, inputs: [("sparse-checkout", "src"), ("sparse-checkout-cone-mode", "false")] })?
+        assert s.ran.any({ r => r.contains("sparse-checkout=src") && r.contains("sparse-checkout-cone-mode=false") })
     }
 }
 

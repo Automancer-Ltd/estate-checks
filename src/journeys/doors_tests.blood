@@ -141,3 +141,24 @@ test "each fault in Blood code is found through the action, and none in the same
     ]
     provide { std.sys.Host } { assert opens(doors)? }
 }
+
+test "each line about today's version names a run that shows it, and none is missing or poorer" {
+    provide { std.sys.Host } {
+        let lines: u64 = 0
+        for l in std.sys.Fs.read_text("docs/blood/BESIDE-TODAY.md")?.lines() {
+            let cells = l.split(" | ")
+            // The rows of the tables with five columns, without their heads.
+            if !l.starts_with("| ") || cells.len() != 5 || cells[2] == "Missing or poorer" { continue }
+            lines += 1
+            assert "$l: ${cells[2]}" == "$l: no"
+            let names = cells[4].split("`")
+            assert names.len() > 2
+            for i in 0..names.len() {
+                if i % 2 == 0 { continue }
+                let at_: Vec<str> = if names[i].ends_with(".blood") { ["src/journeys/${names[i]}", "src/checks/${names[i]}"].to_vec() } else { ["contract/journeys/${names[i]}.txt"].to_vec() }
+                assert "${names[i]} ${at_.any({ f => std.sys.Fs.exists(f) ?? false })}" == "${names[i]} true"
+            }
+        }
+        assert lines > 80
+    }
+}

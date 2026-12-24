@@ -42,8 +42,10 @@ fn calls_step(move r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.
         if !has_commit(r.root, r.base) { could_not_run(CALLS_TITLE, CALLS_HEADING, "Baseline commit ${r.base} could not be resolved in git history. To enable differential scanning on pull requests, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0')."); return stop }
     }
     let base = r.base.clone()
-    if !base.is_empty() && !has_commit(r.root, base) { say("::warning::Baseline commit ${escaped(base)} could not be resolved in git history; scanning whole working tree."); base = "" }
-    say(if base.is_empty() { "Running full repository scan (no baseline commit specified)." } else { "Running differential scan against baseline commit: ${escaped(base)}" })
+    if base.is_empty() { say("Running full repository scan (no baseline commit specified).") } else if has_commit(r.root, base) { say("Running differential scan against baseline commit: ${escaped(base)}") } else {
+        say("::warning::Baseline commit ${escaped(base)} could not be resolved in git history; scanning whole working tree.")
+        base = ""
+    }
     let run = Run { base, ..r.clone() }
     let excludes = paths.listed(variable("INPUT_EXCLUDE_PATHS"))
     let picked = try { let s = pick_calls(run, excludes)?; Selection { jobs: with_old_texts(run, s.jobs)?, absent: s.absent } } catch { GitFailed { why } => { could_not_run(CALLS_TITLE, CALLS_HEADING, "$why. A pull request needs checkout with fetch-depth: 0."); return stop } }

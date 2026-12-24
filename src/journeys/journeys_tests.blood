@@ -156,6 +156,44 @@ test "a strict caller's job fails for a finding, a file nobody could read, and a
     }
 }
 
+test "each way to say that a finding is meant is heard through the action, and only for its own rule" {
+    provide { std.sys.Host } {
+        let call = "fetch(\"https://example.invalid\")"
+        let step = CLEAN_WORKFLOW.replace("    steps:\n", "    steps:\n      - uses: actions/checkout@v4\n")
+        for (path, text, count, left) in [
+            ("a.ts", "$call\n", "findings-count", "1"),
+            ("a.ts", "$call // nosemgrep\n", "findings-count", "0"),
+            ("a.ts", "// nosemgrep: fetch-no-signal - it is meant to wait\n$call\n", "findings-count", "0"),
+            ("a.ts", "$call // nosemgrep: axios-no-timeout - another rule\n", "findings-count", "1"),
+            (CI, step.clone(), "workflow-warnings-count", "1"),
+            (CI, step.replace("      - uses", "      # estate-checks-allow: checkout-persists-credentials a reason\n      - uses"), "workflow-warnings-count", "0"),
+            (CI, step.replace("      - uses", "      # estate-checks-allow: pr-job-fanout a reason\n      - uses"), "workflow-warnings-count", "1"),
+            ("a.ts", "debugger\n", "lint-findings-count", "1"),
+            ("a.ts", "debugger // oxlint-disable-line no-debugger -- a reason\n", "lint-findings-count", "0"),
+            ("a.ts", "// eslint-disable-next-line no-debugger -- a reason\ndebugger\n", "lint-findings-count", "0"),
+            ("a.ts", "// eslint-disable-next-line no-empty -- another rule\ndebugger\n", "lint-findings-count", "1"),
+        ] {
+            let w = World.new("silence", [(path.clone(), text.clone())], [], "")?
+            let o = w.run(Caller { event_name: "push", event: PUSH })?
+            assert "$path $text $count ${o.output(count)}" == "$path $text $count $left"
+        }
+    }
+}
+
+test "more findings than GitHub shows are all counted, and said to be" {
+    provide { std.sys.Host } {
+        let w = World.new("many", spotless(), [("m.ts", std.text.repeat("debugger\nfetch(\"https://example.invalid\")\n", 12)), ("docs/readme.md", "Words\n")], "")?
+        assert is_kept("many", w.run(Caller { event: w.pull() })?)?
+    }
+}
+
+test "a push that names a commit nobody has is scanned whole, and says so" {
+    provide { std.sys.Host } {
+        let w = World.new("push-from-nowhere", [("a.ts", "fetch(\"https://example.invalid\")\n")], [], "")?
+        assert is_kept("push-from-nowhere", w.run(Caller { event_name: "push", event: PUSH, inputs: [("baseline-commit", "0000000000000000000000000000000000000000")] })?)?
+    }
+}
+
 test "every check can be switched off, and the inputs reach the check they are for" {
     provide { std.sys.Host } {
         let w = World.new("off", faulty(), [], "")?
@@ -229,6 +267,12 @@ test "a Blood package outside its workspace is tested when it is a project of it
             ("ci.sh", "cd trials/one\nblood test\n", false),
             ("ci.sh", "for d in trials/*; do (cd \"$$d\" && blood test); done\n", false),
             ("Makefile", "test:\n\tcd ./trials/one && blood test\n", false),
+            ("trials/one/Dockerfile", "FROM scratch\nCOPY . .\nRUN blood pkg fetch && blood test --release\n", false),
+            ("ops/Dockerfile", "COPY trials/one /src\nRUN blood test\n", false),
+            ("ops/Dockerfile", "COPY . /src\nRUN blood test\n", true),
+            ("workspace.blood", "// estate-checks-allow: blood-tests-never-run trials/one - a copy, tested where it comes from\nWorkspace { members: [\"shop\", \"pkg/*\"], toolchain: \"0.0.20\" }\n", false),
+            ("workspace.blood", "// estate-checks-allow: blood-tests-never-run trials/one\nWorkspace { members: [\"shop\", \"pkg/*\"], toolchain: \"0.0.20\" }\n", true),
+            ("workspace.blood", "// estate-checks-allow: blood-tests-never-run trials/two - another\nWorkspace { members: [\"shop\", \"pkg/*\"], toolchain: \"0.0.20\" }\n", true),
             ("ci.sh", "cd trials/one-more\nblood test\n", true),
             ("ci.sh", "# cd trials/one\nblood test\n", true),
             ("ci.sh", "cd trials/one\nblood check\n", true),
@@ -391,5 +435,13 @@ test "disk-ready waits for nothing, for the disk, and not for ever" {
         assert !o.failed && o.log.contains("disk-ready: real disk after ")
         let _ = w.sh("rm lazy/hydration-done")?
         assert is_kept("disk-never", w.run(Caller { action: "disk-ready", inputs: [("timeout", "1")], env: ["ASCII_LAZY_DIR=${w.folder}/lazy"] })?)?
+        // A look that hangs, and a limit that is no number.
+        let slow = "${w.folder}/slow"
+        let _ = w.sh("printf '#!/bin/sh\nexec sleep 60\n' > slow && chmod +x slow")?
+        let hung = w.run(Caller { action: "disk-ready", inputs: [("timeout", "1")], env: ["ASCII_LAZY_DIR=${w.folder}/lazy", "DISK_READY_PROGRAM=$slow", "DISK_READY_HANG=2"] })?
+        assert hung.failed && hung.log.contains("::error::disk-ready: workspace disk not hydrated after 1s, and the program that looks at it did not run (exit 124)")
+        let _ = w.sh("touch lazy/hydration-done")?
+        let odd = w.run(Caller { action: "disk-ready", inputs: [("timeout", "soon")], env: ["ASCII_LAZY_DIR=${w.folder}/lazy"] })?
+        assert !odd.failed && odd.log.contains("the timeout is not a whole number of seconds up to 999999, so 180 is used") && odd.log.contains("disk-ready: real disk after ")
     }
 }

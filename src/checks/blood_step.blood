@@ -51,15 +51,17 @@ fn never_run(r: Run, packages: Vec<blood_rules.Package>, tests: Vec<(str, u64)>,
     out
 }
 /// Whether a script or a workflow runs `blood test` in this folder: it says `blood test`, and names the folder, or all folders beside it, on a
-/// line that goes somewhere or runs something. A document runs nothing.
+/// line that goes somewhere or runs something. So does a Dockerfile, which also speaks for the folder it stands in. A document runs nothing.
 fn is_tested_by_name(r: Run, files: Vec<Tracked>, folder: str) -> bool needs { std.sys.Fs } {
     for t in files {
-        if !t.runs && !is_script(t.path) && !(match paths.ending(t.path) { ".sh" | ".bash" | ".yml" | ".yaml" | ".json" | ".toml" | ".py" => true, _ => paths.file_name(t.path) is "Makefile" | "justfile" }) { continue }
+        let in_docker = paths.file_name(t.path).starts_with("Dockerfile")
+        if !t.runs && !in_docker && !is_script(t.path) && !(match paths.ending(t.path) { ".sh" | ".bash" | ".yml" | ".yaml" | ".json" | ".toml" | ".py" => true, _ => paths.file_name(t.path) is "Makefile" | "justfile" }) { continue }
         // One that cannot be read is no proof that the tests run.
         let text = source.text(std.sys.Fs.read("${r.root}/${t.path}") ?? [], 0, std.u64.MAX)
         if !text.contains("blood test") { continue }
         for line in text.lines() {
-            if line.trim_start().starts_with("#") || !["blood test", "cd ", "working-directory:", "for "].any({ w => line.contains(w) }) { continue }
+            if line.trim_start().starts_with("#") || !["blood test", "cd ", "working-directory:", "for ", "COPY "].any({ w => line.contains(w) }) { continue }
+            if in_docker && paths.folder(t.path) == folder && line.contains("blood test") { return true }
             if names_folder(line, folder) || (folder.contains("/") && names_folder(line, "${paths.folder(folder)}/*")) { return true }
         }
     }
