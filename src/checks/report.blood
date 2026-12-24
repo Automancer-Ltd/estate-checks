@@ -89,6 +89,9 @@ fn could_not_run(title: str, heading: str, why: str) needs { std.sys.Env, std.sy
     p.publish()
 }
 
+/// A check that its caller switched off, or that is not for this run. Its count is 0, so the summary says that nobody looked.
+fn did_not_look(what: str, why: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { add_to("GITHUB_STEP_SUMMARY", ":heavy_minus_sign: **$what did not run:** $why. Its count of 0 says nothing.\n\n") }
+
 /// Names every file that nobody could read, in the summary.
 fn Page.unread(mut p: Page, unread: Vec<(str, str)>) {
     if unread.is_empty() { return }

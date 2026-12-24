@@ -49,6 +49,8 @@ install-timeout-count=0
 ## Workflow standards
 
 :warning: **The check could not run:** .github/workflows could not be read
+:heavy_minus_sign: **The shared lint did not run:** the caller set `check-lint` to false. Its count of 0 says nothing.
+
 ## Install timeouts: not proven
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.

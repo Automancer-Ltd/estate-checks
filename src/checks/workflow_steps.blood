@@ -23,7 +23,7 @@ fn tell_absent(r: Run, title: str) needs { Programs, std.sys.Fs, std.sys.Stdio }
 const WORKFLOWS_TITLE: str = "Workflow could not be checked"
 
 fn workflows_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
-    if !is_on("INPUT_CHECK_WORKFLOWS") { output("warnings_count", "0"); say("Workflow standards check skipped (check-workflows: false)."); return 0 }
+    if !is_on("INPUT_CHECK_WORKFLOWS") { output("warnings_count", "0"); say("Workflow standards check skipped (check-workflows: false)."); did_not_look("The workflow check", "the caller set `check-workflows` to false"); return 0 }
     // Only a comparison that shows no change to them may skip the workflows. With no history they are all checked.
     if r.is_pull() && !r.base.is_empty() && (try git(r.root, ["diff", "--quiet", "--no-ext-diff", "${r.base}...HEAD", "--", "$WORKFLOWS/"], "")).is_ok() { output("warnings_count", "0"); return 0 }
     let jobs = workflow_jobs(r, .Workflow) catch { std.sys.IoError { .. } => { output("warnings_count", "0"); could_not_run(WORKFLOWS_TITLE, "Workflow standards", "$WORKFLOWS could not be read"); return 0 } }
@@ -50,7 +50,7 @@ const INSTALLS_TITLE: str = "Install timeout check could not run"
 
 /// The gate. Unlike the others it fails the job: for a finding, a file nobody could read, or a damaged allowlist.
 fn installs_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
-    if !is_on("INPUT_CHECK_INSTALLS") { output("count", "0"); say("Install timeout check skipped (check-installs: false)."); return 0 }
+    if !is_on("INPUT_CHECK_INSTALLS") { output("count", "0"); say("Install timeout check skipped (check-installs: false)."); did_not_look("The install timeout check", "the caller set `check-installs` to false"); return 0 }
     let blocked: Vec<str> = []
     let allowlist = std.sys.Fs.read_text("${r.home}/install-timeout-allowlist.tsv") catch { std.sys.IoError { .. } => { blocked.push("the allowlist could not be read"); "" }, std.Malformed { .. } => { blocked.push("the allowlist is not UTF-8 text"); "" } }
     if (try workflows.allowlist(allowlist)) is .Err(e) { blocked.push(e.why.clone()) }

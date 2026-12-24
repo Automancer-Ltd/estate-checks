@@ -18,3 +18,5 @@ Fallow: this repository has no .fallowrc.json, so pull requests get no fallow an
 fallow-count=0
 
 --- summary
+:heavy_minus_sign: **Fallow did not run:** without a `.fallowrc.json` this repository gets no fallow report on a pull request. Its count of 0 says nothing.
+

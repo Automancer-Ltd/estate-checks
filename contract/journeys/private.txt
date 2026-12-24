@@ -80,7 +80,7 @@ Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `p
 :warning: **The check could not run:** fallow exited 2: could not determine changed files for base ref 'e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68': fatal: e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68...HEAD: no merge base. Verify the ref exists in this git repository
 ## Estate Checks: Blood code
 
-What `blood check`, `blood lint` and `blood test` accept, and should not. `blood-tests-never-run` and `blood-package-unlisted` fail the job; the others warn.
+What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns.
 
 | Where | Rule | What to do |
 |---|---|---|

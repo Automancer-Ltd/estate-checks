@@ -82,6 +82,8 @@ Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `p
 | `.github/workflows/a.yaml:4` | runs-on names a hosted runner label | job 'check' runs on the literal label 'ubuntu-latest'. An organisation job takes `runs-on: ${{ fromJSON(vars.CI_RUNNER \|\| '"ubuntu-latest"') }}` so the monthly runner switch reaches it. |
 | `.github/workflows/a.yaml:1` | Workflow declares no concurrency group | This workflow declares no concurrency group, so every push runs the whole matrix to completion. Add the standard block (group keyed on workflow, event and pull-request number or ref; cancel-in-progress true only on pull requests). A deploy scheduler or worker keeps its own group with cancel-in-progress: false. |
 | `.github/workflows/a.yaml:1` | push is not filtered to a branch | `push:` carries no branch filter, so every branch push bills the whole matrix a second time alongside the pull request. Filter it to the default branch. |
+:heavy_minus_sign: **The shared lint did not run:** the caller set `check-lint` to false. Its count of 0 says nothing.
+
 ## Install timeouts: no unbounded installs
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.

@@ -54,3 +54,13 @@ Install timeout check skipped (check-installs: false).
 > [!TIP]
 > If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:
 > `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.
+:heavy_minus_sign: **The workflow check did not run:** the caller set `check-workflows` to false. Its count of 0 says nothing.
+
+:heavy_minus_sign: **The shared lint did not run:** the caller set `check-lint` to false. Its count of 0 says nothing.
+
+:heavy_minus_sign: **Fallow did not run:** the caller set `check-fallow` to false. Its count of 0 says nothing.
+
+:heavy_minus_sign: **The Blood check did not run:** the caller set `check-blood` to false. Its count of 0 says nothing.
+
+:heavy_minus_sign: **The install timeout check did not run:** the caller set `check-installs` to false. Its count of 0 says nothing.
+

@@ -59,7 +59,7 @@ Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs
 fallow did not see 4 file(s) that this checkout does not hold, so its answer may be wrong.
 ## Estate Checks: Blood code
 
-What `blood check`, `blood lint` and `blood test` accept, and should not. `blood-tests-never-run` and `blood-package-unlisted` fail the job; the others warn, on lines this pull request adds.
+What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns, on lines this pull request adds.
 
 No findings in 0 file(s).
 

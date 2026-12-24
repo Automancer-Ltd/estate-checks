@@ -80,7 +80,7 @@ fn names_folder(line: str, folder: str) -> bool {
 }
 
 fn blood_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
-    if !is_on("INPUT_CHECK_BLOOD") { output("findings_count", "0"); say("Blood check skipped (check-blood: false)."); return 0 }
+    if !is_on("INPUT_CHECK_BLOOD") { output("findings_count", "0"); say("Blood check skipped (check-blood: false)."); did_not_look("The Blood check", "the caller set `check-blood` to false"); return 0 }
     let files = tracked(r.root) catch { GitFailed { why } => { return blood_unlisted(r, why) } }
     let excludes = paths.listed(variable("INPUT_EXCLUDE_PATHS"))
     let absent: u64 = 0
@@ -111,7 +111,7 @@ fn blood_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.S
     annotate_first([f.clone() for f in found if !blood_rules.fails_job(f.rule)], "Blood")
     for (path, why) in first.unread { annotate(.Error, path, 1, BLOOD_TITLE, "This manifest could not be read ($why), so nobody knows whether its tests run.") }
     let p = Page.titled(BLOOD_HEADING)
-    p.line("What `blood check`, `blood lint` and `blood test` accept, and should not. `${blood_rules.NEVER_RUN}` and `${blood_rules.UNLISTED}` fail the job; the others warn${if compares { ", on lines this pull request adds" } else { "" }}.")
+    p.line("What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns${if compares { ", on lines this pull request adds" } else { "" }}.")
     p.line("")
     if found.is_empty() && first.unread.is_empty() && read.unread.is_empty() { p.line("No findings in ${manifests.len() + jobs.len()} file(s).") }
     if found.len() > 0 {

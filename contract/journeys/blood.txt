@@ -51,7 +51,7 @@ Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `p
 Every workflow in this repository satisfies the mechanical rules.
 ## Estate Checks: Blood code
 
-What `blood check`, `blood lint` and `blood test` accept, and should not. `blood-tests-never-run` and `blood-package-unlisted` fail the job; the others warn.
+What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns.
 
 | Where | Rule | What to do |
 |---|---|---|

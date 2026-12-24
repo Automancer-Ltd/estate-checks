@@ -76,3 +76,5 @@ Automancer's shared rules. **Warning only; this never blocks.**
 | File | Why |
 |---|---|
 | `b.ts` | line 1: expected a name |
+:heavy_minus_sign: **The install timeout check did not run:** the caller set `check-installs` to false. Its count of 0 says nothing.
+
