@@ -166,6 +166,25 @@ oxlint and fallow, each one exact release, checked against a sum that is part of
 tool cache, see no token and nothing else of the job, and are stopped after 60 seconds or 4 GB, which is then a "could not run". Nothing is
 sent anywhere.
 
+## A secret scan that read nothing
+
+gitleaks 8.30.1 says "no leaks found" and ends well also when git failed and it read nothing: a commit that is not there, or a folder that git
+refuses to open. `scripts/scan-secrets.sh` runs it, and fails unless it read at least one commit. It takes gitleaks's own arguments, and with
+none it reads the whole history. A finding gives gitleaks's own exit code. `git --staged` is judged by its errors alone, since gitleaks counts
+no commits there.
+
+```yaml
+- name: Scan for secrets
+  timeout-minutes: 5
+  run: |
+    set -euo pipefail
+    for f in fetch-gitleaks.sh scan-secrets.sh; do
+      curl -fsSL --max-time 60 -o "$RUNNER_TEMP/$f" "https://raw.githubusercontent.com/Automancer-Ltd/estate-checks/v1/scripts/$f"
+    done
+    bash "$RUNNER_TEMP/fetch-gitleaks.sh" 8.30.1 "$RUNNER_TEMP"
+    PATH="$RUNNER_TEMP:$PATH" bash "$RUNNER_TEMP/scan-secrets.sh" git --redact --no-banner --log-opts=HEAD
+```
+
 ## disk-ready
 
 Some virtual machines start a job while their real disk is still on its way. Make this the first step of a job that may land on one:
