@@ -40,11 +40,14 @@ install-timeout-count=0
 ## Estate Checks: Unbounded Outside Calls
 
 :warning: **The check could not run:** Baseline commit 0000000000000000000000000000000000000000 could not be resolved in git history. To enable differential scanning on pull requests, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0').
+
 ## Estate Checks: Shared lint
 
 :warning: **The check could not run:** git could not list the files to check (git diff failed: fatal: Invalid symmetric difference expression 0000000000000000000000000000000000000000...HEAD). A pull request needs checkout with fetch-depth: 0.
+
 ## Install timeouts: no unbounded installs
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
 Every package install in this repository's workflows is bounded.
+

@@ -37,21 +37,28 @@ install-timeout-count:
 ## Estate check could not run
 
 :warning: **The check could not run:** there is no program for Linux on X64
+
 ## Estate check could not run
 
 :warning: **The check could not run:** there is no program for Linux on X64
+
 ## Workflow could not be checked
 
 :warning: **The check could not run:** there is no program for Linux on X64
+
 ## Shared lint could not run
 
 :warning: **The check could not run:** there is no program for Linux on X64
+
 ## Fallow could not run
 
 :warning: **The check could not run:** there is no program for Linux on X64
+
 ## Blood code could not be checked
 
 :warning: **The check could not run:** there is no program for Linux on X64
+
 ## Install timeout check could not run
 
 :warning: **The check could not run:** there is no program for Linux on X64
+

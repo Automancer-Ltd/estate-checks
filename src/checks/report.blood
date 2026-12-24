@@ -43,12 +43,37 @@ fn output(name: str, value: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio 
 struct Page { lines: Vec<str> }
 fn Page.titled(title: str) -> Page { let p = Page { lines: [] }; p.line("## $title"); p.line(""); p }
 fn Page.line(mut p: Page, text: str) { p.lines.push(text.clone()) }
-fn Page.publish(p: Page) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { add_to("GITHUB_STEP_SUMMARY", "${std.text.join(p.lines, "\n")}\n") }
+/// Ends with an empty line, so that nothing written later becomes another row of its last table.
+fn Page.publish(p: Page) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { add_to("GITHUB_STEP_SUMMARY", "${std.text.join(p.lines, "\n")}\n\n") }
 
-/// A table cell that cannot end early, or bring markup of its own.
-fn cell(text: str) -> str { text.replace("\r", " ").replace("\n", " ").replace("&", "&amp;").replace("<", "&lt;").replace("|", "\\|") }
-/// The same, shown as code.
-fn code_cell(text: str) -> str { "`${text.replace("\r", " ").replace("\n", " ").replace("`", "'").replace("|", "\\|")}`" }
+/// A table cell. What stands between backticks is shown as code, just as it is; outside them nothing can start markup, and nowhere can it
+/// end the cell.
+fn cell(text: str) -> str {
+    let flat = on_one_line(text)
+    while flat.contains("``") { flat = flat.replace("``", "`") }
+    let parts = flat.split("`")
+    let out = ""
+    for i in 0..parts.len() {
+        if i % 2 == 0 {
+            out = "$out${words_only(parts[i])}"
+        } else if i + 1 < parts.len() {
+            out = "$out`${pipes_escaped(parts[i])}`"
+        } else {
+            // A backtick with no partner.
+            out = "$out\\`${words_only(parts[i])}"
+        }
+    }
+    out
+}
+/// A name from the repository, shown as code.
+fn code_cell(text: str) -> str { "`${pipes_escaped(on_one_line(text).replace("`", "'"))}`" }
+
+fn on_one_line(text: str) -> str { text.replace("\r", " ").replace("\n", " ") }
+fn words_only(text: str) -> str {
+    text.replace("\\", "\\\\").replace("&", "&amp;").replace("<", "&lt;").replace("[", "\\[").replace("*", "\\*").replace("|", "\\|")
+}
+/// Two backslashes and a bar would end the cell, also in code, so a space goes between.
+fn pipes_escaped(code: str) -> str { code.replace("\\|", "\\ |").replace("|", "\\|") }
 
 fn Page.table(mut p: Page, head: [str], rows: Vec<Vec<str>>) {
     p.line("| ${std.text.join([h.clone() for h in head], " | ")} |")

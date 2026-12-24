@@ -18,7 +18,7 @@ fn with_old_texts(r: Run, move jobs: Vec<Job>) -> Vec<Job> needs { Programs, std
         let .Some(text) = texts[k] else { fail GitFailed { why: "the base's ${j.before_path} is not in this checkout" } }
         j.before = "$folder/$k"
         if made.is_err() || (try std.sys.Fs.write(j.before, text.clone())).is_err() {
-            fail GitFailed { why: "the base's files could not be written to $folder" }
+            fail GitFailed { why: "the base's files could not be written to the disk of this runner" }
         }
         k += 1
     }

@@ -325,7 +325,7 @@ test "no name or text in a repository can give the runner an order" {
         let call = "fetch(\"https://example.invalid\")\ndebugger\n"
         let w = World.new("hostile", [("a.ts", "\n")], [
             ("x\n::error::one.ts", call.clone()), ("y%0A::error::two.ts", call.clone()), ("z,line=9,title=t::three.ts", call.clone()), ("`|<b>four.ts", call.clone()), ("--help.ts", call.clone()), ("\"five\".ts", call.clone()),
-            (".github/workflows/a\n::error::six.yml", "on: push\njobs:\n  \"j\\n::error::seven\":\n    runs-on: ubuntu-latest\n    steps: [{ run: npm ci }]\n"),
+            (".github/workflows/a\n::error::six.yml", "on: push\njobs:\n  \"j\\n::error::seven [a](https://example.invalid) ![b](c) <img src=x> `|\":\n    runs-on: ubuntu-latest\n    steps: [{ run: npm ci }]\n"),
         ], "")?
         let o = w.run(Caller { event: w.pull() })?
         assert is_kept("hostile", o)?

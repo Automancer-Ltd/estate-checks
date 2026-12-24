@@ -37,21 +37,28 @@ install-timeout-count:
 ## Estate check could not run
 
 :warning: **The check could not run:** this commit holds the source and no program. Use Automancer-Ltd/estate-checks@v1, or pin a release commit
+
 ## Estate check could not run
 
 :warning: **The check could not run:** this commit holds the source and no program. Use Automancer-Ltd/estate-checks@v1, or pin a release commit
+
 ## Workflow could not be checked
 
 :warning: **The check could not run:** this commit holds the source and no program. Use Automancer-Ltd/estate-checks@v1, or pin a release commit
+
 ## Shared lint could not run
 
 :warning: **The check could not run:** this commit holds the source and no program. Use Automancer-Ltd/estate-checks@v1, or pin a release commit
+
 ## Fallow could not run
 
 :warning: **The check could not run:** this commit holds the source and no program. Use Automancer-Ltd/estate-checks@v1, or pin a release commit
+
 ## Blood code could not be checked
 
 :warning: **The check could not run:** this commit holds the source and no program. Use Automancer-Ltd/estate-checks@v1, or pin a release commit
+
 ## Install timeout check could not run
 
 :warning: **The check could not run:** this commit holds the source and no program. Use Automancer-Ltd/estate-checks@v1, or pin a release commit
+

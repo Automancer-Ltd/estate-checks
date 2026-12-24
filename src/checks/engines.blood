@@ -61,7 +61,7 @@ fn ready(e: Engine) -> str needs { Programs, std.sys.Env, std.sys.Fs } fails { E
         f.write_all(bytes) catch { x => { std.sys.AtomicFile.abort(move f); fail x } }
         std.sys.AtomicFile.commit(move f)?
     }
-    if kept.is_err() { fail EngineFailed { why: "${e.name} could not be saved in $folder" } }
+    if kept.is_err() { fail EngineFailed { why: "${e.name} could not be saved on the disk of this runner" } }
     path
 }
 fn sum_of(bytes: [u8]) -> str { std.enc.hex_32(std.crypto.sha256(bytes)) }

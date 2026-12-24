@@ -98,5 +98,7 @@ fn fed_run(move command: std.sys.Command, input: str, seconds: u64) -> Ran needs
     }
     // It may close its output and stay.
     let exit = std.sys.IoChild.close_exit(move child) catch { e => { if e.kind == .TimedOut { return Ran { end: .TimeOut, out: out.into_vec() } }; fail e } }
-    Ran { end: if fed { end_of(exit, false) } else { .Killed }, out: out.into_vec() }
+    // One that left early with an error says so itself. Without one, it answered something it was not asked in full.
+    let end = end_of(exit, false)
+    Ran { end: if !fed && end == .Code { code: 0 } { .Killed } else { end }, out: out.into_vec() }
 }

@@ -55,6 +55,7 @@ install-timeout-count=0
 > [!TIP]
 > If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:
 > `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.
+
 ## Estate Checks: Shared lint
 
 Automancer's shared rules. **Warning only; this never blocks.**
@@ -64,6 +65,7 @@ Automancer's shared rules. **Warning only; this never blocks.**
 | Rule | Findings |
 |---|---|
 | `eslint/no-debugger` | 1 |
+
 ## Estate Checks: Fallow
 
 Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs/fallow). **Warning only; this never blocks.**
@@ -73,13 +75,16 @@ Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs
 | Category | Findings |
 |---|---|
 | `unused_files` | 1 |
+
 ## Estate Checks: Blood code
 
 What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns, on lines this pull request adds.
 
 No findings in 2 file(s).
+
 ## Install timeouts: no unbounded installs
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
 Every package install in this repository's workflows is bounded.
+

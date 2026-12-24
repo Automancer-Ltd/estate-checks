@@ -53,6 +53,7 @@ install-timeout-count=0
 | `a.sh` | it could not be opened |
 | `shut/b.sh` | it could not be opened |
 | `shut/b.ts` | it could not be opened |
+
 ## Workflow standards: not all checked
 
 Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
@@ -63,9 +64,11 @@ Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `p
 | File | Why |
 |---|---|
 | `.github/workflows/ci.yml` | it could not be opened |
+
 ## Estate Checks: Shared lint
 
 :warning: **The check could not run:** oxlint gave an answer nobody can read
+
 ## Install timeouts: not proven
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
@@ -76,3 +79,4 @@ Failing check of `.github/workflows`: a step that installs packages (`pip instal
 | File | Why |
 |---|---|
 | `.github/workflows/ci.yml` | it could not be opened |
+

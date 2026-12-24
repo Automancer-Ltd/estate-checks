@@ -32,8 +32,8 @@ Total findings: 6
 ::warning title=Unbounded outside calls::6 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 Estate check completed successfully.
 ## Run Workflow Standards Check
-::warning file=.github/workflows/a%0A%3A%3Aerror%3A%3Asix.yml,line=3,title=Job declares no timeout-minutes::job 'j%0A::error::seven' declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes.
-::warning file=.github/workflows/a%0A%3A%3Aerror%3A%3Asix.yml,line=4,title=runs-on names a hosted runner label::job 'j%0A::error::seven' runs on the literal label 'ubuntu-latest'. An organisation job takes `runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}` so the monthly runner switch reaches it.
+::warning file=.github/workflows/a%0A%3A%3Aerror%3A%3Asix.yml,line=3,title=Job declares no timeout-minutes::job 'j%0A::error::seven [a](https://example.invalid) ![b](c) <img src=x> `|' declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes.
+::warning file=.github/workflows/a%0A%3A%3Aerror%3A%3Asix.yml,line=4,title=runs-on names a hosted runner label::job 'j%0A::error::seven [a](https://example.invalid) ![b](c) <img src=x> `|' runs on the literal label 'ubuntu-latest'. An organisation job takes `runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}` so the monthly runner switch reaches it.
 ::warning file=.github/workflows/a%0A%3A%3Aerror%3A%3Asix.yml,line=1,title=Workflow declares no concurrency group::This workflow declares no concurrency group, so every push runs the whole matrix to completion. Add the standard block (group keyed on workflow, event and pull-request number or ref; cancel-in-progress true only on pull requests). A deploy scheduler or worker keeps its own group with cancel-in-progress: false.
 ::warning file=.github/workflows/a%0A%3A%3Aerror%3A%3Asix.yml,line=1,title=push is not filtered to a branch::`push:` carries no branch filter, so every branch push bills the whole matrix a second time alongside the pull request. Filter it to the default branch.
 Workflow standards: 4 warning(s) across 1 workflow file(s).
@@ -55,7 +55,7 @@ fallow-count=0
 ## Run Blood Checks
 Blood: no Blood code to check.
 ## Run Install Timeout Check
-::error file=.github/workflows/a%0A%3A%3Aerror%3A%3Asix.yml,line=5,title=Step installs packages with no timeout::job 'j%0A::error::seven' step #1 runs `npm ci / npm install` with no timeout-minutes on the step or the job. An install that stalls holds the job until its limit (360 minutes with none declared). Add the job's `timeout-minutes:` (20 or more; it bounds every step). A step limit, if any, sits at several times the install's slowest honest time, never near its normal time. A deliberate exception is a row in install-timeout-allowlist.tsv in Automancer-Ltd/estate-checks.
+::error file=.github/workflows/a%0A%3A%3Aerror%3A%3Asix.yml,line=5,title=Step installs packages with no timeout::job 'j%0A::error::seven [a](https://example.invalid) ![b](c) <img src=x> `|' step #1 runs `npm ci / npm install` with no timeout-minutes on the step or the job. An install that stalls holds the job until its limit (360 minutes with none declared). Add the job's `timeout-minutes:` (20 or more; it bounds every step). A step limit, if any, sits at several times the install's slowest honest time, never near its normal time. A deliberate exception is a row in install-timeout-allowlist.tsv in Automancer-Ltd/estate-checks.
 Install timeouts: 1 unbounded install step(s) across 1 workflow file(s).
 install-timeout-count=1
 ::error title=Install timeouts::the install-timeout check failed this run — see the annotations and job summary.
@@ -77,16 +77,18 @@ install-timeout-count=1
 > [!TIP]
 > If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:
 > `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.
+
 ## Workflow standards: 4 warning(s)
 
 Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
 
 | Where | Rule | What to fix |
 |---|---|---|
-| `.github/workflows/a ::error::six.yml:3` | Job declares no timeout-minutes | job 'j ::error::seven' declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes. |
-| `.github/workflows/a ::error::six.yml:4` | runs-on names a hosted runner label | job 'j ::error::seven' runs on the literal label 'ubuntu-latest'. An organisation job takes `runs-on: ${{ fromJSON(vars.CI_RUNNER \|\| '"ubuntu-latest"') }}` so the monthly runner switch reaches it. |
+| `.github/workflows/a ::error::six.yml:3` | Job declares no timeout-minutes | job 'j ::error::seven \[a](https://example.invalid) !\[b](c) &lt;img src=x> `\|' declares no timeout-minutes. Add `timeout-minutes:\` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes. |
+| `.github/workflows/a ::error::six.yml:4` | runs-on names a hosted runner label | job 'j ::error::seven \[a](https://example.invalid) !\[b](c) &lt;img src=x> `\|' runs on the literal label 'ubuntu-latest'. An organisation job takes `runs-on: ${{ fromJSON(vars.CI_RUNNER \|\| '"ubuntu-latest"') }}\` so the monthly runner switch reaches it. |
 | `.github/workflows/a ::error::six.yml:1` | Workflow declares no concurrency group | This workflow declares no concurrency group, so every push runs the whole matrix to completion. Add the standard block (group keyed on workflow, event and pull-request number or ref; cancel-in-progress true only on pull requests). A deploy scheduler or worker keeps its own group with cancel-in-progress: false. |
 | `.github/workflows/a ::error::six.yml:1` | push is not filtered to a branch | `push:` carries no branch filter, so every branch push bills the whole matrix a second time alongside the pull request. Filter it to the default branch. |
+
 ## Estate Checks: Shared lint
 
 Automancer's shared rules. **Warning only; this never blocks.**
@@ -96,10 +98,12 @@ Automancer's shared rules. **Warning only; this never blocks.**
 | Rule | Findings |
 |---|---|
 | `eslint/no-debugger` | 6 |
+
 ## Install timeouts: 1 unbounded install step(s)
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
 | Where | Rule | What to fix |
 |---|---|---|
-| `.github/workflows/a ::error::six.yml:5` | Step installs packages with no timeout | job 'j ::error::seven' step #1 runs `npm ci / npm install` with no timeout-minutes on the step or the job. An install that stalls holds the job until its limit (360 minutes with none declared). Add the job's `timeout-minutes:` (20 or more; it bounds every step). A step limit, if any, sits at several times the install's slowest honest time, never near its normal time. A deliberate exception is a row in install-timeout-allowlist.tsv in Automancer-Ltd/estate-checks. |
+| `.github/workflows/a ::error::six.yml:5` | Step installs packages with no timeout | job 'j ::error::seven \[a](https://example.invalid) !\[b](c) &lt;img src=x> `\|' step #1 runs `npm ci / npm install` with no timeout-minutes on the step or the job. An install that stalls holds the job until its limit (360 minutes with none declared). Add the job's `timeout-minutes:\` (20 or more; it bounds every step). A step limit, if any, sits at several times the install's slowest honest time, never near its normal time. A deliberate exception is a row in install-timeout-allowlist.tsv in Automancer-Ltd/estate-checks. |
+

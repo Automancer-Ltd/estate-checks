@@ -56,12 +56,12 @@ install-timeout-count=0
 
 | Rule | Location | Description & Fix |
 |---|---|---|
-| `workflow-curl-no-timeout` | `.github/workflows/a.yaml:6` | Unbounded curl command in workflow: GitHub Actions `run:` step invokes `curl` without `--max-time` or `-m`. A hung request can exhaust runner minutes up to job timeout limits. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
-| `shell-curl-no-timeout` | `big.sh:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
-| `shell-curl-no-timeout` | `deep/er/two.bash:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
-| `shell-curl-no-timeout` | `one.sh:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
-| `shell-curl-no-timeout` | `tool.old:2` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
-| `shell-curl-no-timeout` | `é ü.sh:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
+| `workflow-curl-no-timeout` | `.github/workflows/a.yaml:6` | Unbounded curl command in workflow: GitHub Actions `run:` step invokes `curl` without `--max-time` or `-m`. A hung request can exhaust runner minutes up to job timeout limits. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation. |
+| `shell-curl-no-timeout` | `big.sh:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation. |
+| `shell-curl-no-timeout` | `deep/er/two.bash:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation. |
+| `shell-curl-no-timeout` | `one.sh:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation. |
+| `shell-curl-no-timeout` | `tool.old:2` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation. |
+| `shell-curl-no-timeout` | `é ü.sh:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation. |
 
 > [!TIP]
 > If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:
@@ -72,6 +72,7 @@ install-timeout-count=0
 | File | Why |
 |---|---|
 | `deep.ts` | it needs too much nesting |
+
 ## Workflow standards: 4 warning(s)
 
 Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
@@ -82,6 +83,7 @@ Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `p
 | `.github/workflows/a.yaml:4` | runs-on names a hosted runner label | job 'check' runs on the literal label 'ubuntu-latest'. An organisation job takes `runs-on: ${{ fromJSON(vars.CI_RUNNER \|\| '"ubuntu-latest"') }}` so the monthly runner switch reaches it. |
 | `.github/workflows/a.yaml:1` | Workflow declares no concurrency group | This workflow declares no concurrency group, so every push runs the whole matrix to completion. Add the standard block (group keyed on workflow, event and pull-request number or ref; cancel-in-progress true only on pull requests). A deploy scheduler or worker keeps its own group with cancel-in-progress: false. |
 | `.github/workflows/a.yaml:1` | push is not filtered to a branch | `push:` carries no branch filter, so every branch push bills the whole matrix a second time alongside the pull request. Filter it to the default branch. |
+
 :heavy_minus_sign: **The shared lint did not run:** the caller set `check-lint` to false. Its count of 0 says nothing.
 
 ## Install timeouts: no unbounded installs
@@ -89,3 +91,4 @@ Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `p
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
 Every package install in this repository's workflows is bounded.
+

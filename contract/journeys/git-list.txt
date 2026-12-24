@@ -41,17 +41,21 @@ install-timeout-count=0
 ## Estate Checks: Unbounded Outside Calls
 
 :warning: **The check could not run:** git ls-files failed: fatal: made up. A pull request needs checkout with fetch-depth: 0.
+
 ## Estate Checks: Shared lint
 
 Automancer's shared rules. **Warning only; this never blocks.**
 
 0 finding(s) on lines this pull request adds, in 1 changed file(s) checked.
 
+
 ## Estate Checks: Blood code
 
 :warning: **The check could not run:** Git could not list the files to check: git ls-files failed: fatal: made up
+
 ## Install timeouts: no unbounded installs
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
 Every package install in this repository's workflows is bounded.
+

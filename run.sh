@@ -19,6 +19,6 @@ level=warning
 [ "$2" = fail ] && level=error
 echo "::$level title=$3::$why"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-  printf '## %s\n\n:warning: **The check could not run:** %s\n' "$3" "$why" >> "$GITHUB_STEP_SUMMARY"
+  printf '## %s\n\n:warning: **The check could not run:** %s\n\n' "$3" "$why" >> "$GITHUB_STEP_SUMMARY"
 fi
 [ "$2" != fail ]

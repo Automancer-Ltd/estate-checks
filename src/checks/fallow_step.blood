@@ -84,7 +84,7 @@ fn fallow_failed(why: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio 
 fn keep_report(report: std.json.Value) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let folder = "${scratch_folder()}-fallow-report"
     let saved = try { std.sys.Fs.make_dir_all(folder)?; std.sys.write_text("$folder/fallow-report.json", std.json.Value.encode(report))? }
-    if saved.is_ok() { output("report_dir", folder) } else { warn(FALLOW_TITLE, "the report could not be saved in $folder, so there is no artifact") }
+    if saved.is_ok() { output("report_dir", folder) } else { warn(FALLOW_TITLE, "the report could not be saved on the disk of this runner, so there is no artifact") }
 }
 
 /// Runs fallow with the shared settings, and the repository's own on top.
@@ -101,7 +101,7 @@ fn fallow_report(r: Run, own: str, has_own: bool) -> std.json.Value needs { Prog
         if has_own { extends.push(path_from(folder, own)) }
         std.sys.write_text(settings, "{\"extends\":${std.json.encode(extends)}}")?
     }
-    if written.is_none() { fail EngineFailed { why: "the shared settings could not be written to $folder" } }
+    if written.is_none() { fail EngineFailed { why: "the shared settings could not be written to the disk of this runner" } }
     let args: Vec<str> = if r.is_pull() { ["audit", "--base", r.base.clone()] } else { [] }
     for a in ["--root", r.root.clone(), "--config", settings.clone(), "--format", "json", "--quiet"] { args.push(a.clone()) }
     report_in(ask(e, program, r.root, args)?, r.is_pull())?
@@ -109,7 +109,8 @@ fn fallow_report(r: Run, own: str, has_own: bool) -> std.json.Value needs { Prog
 /// A report, unless fallow says in it that it failed, which it may do and still exit like a success, or a part that holds findings is not there.
 fn report_in(said: [u8], audit: bool) -> std.json.Value fails { EngineFailed } {
     let report = std.json.Value.parse_bytes(said) catch { _ => fail EngineFailed { why: "fallow gave an answer nobody can read" } }
-    if !report.is_object() || truth(report, "error") { fail EngineFailed { why: "fallow reported an error: ${words(report, "message")}" } }
+    if !report.is_object() { fail EngineFailed { why: "fallow gave an answer nobody can read" } }
+    if truth(report, "error") { fail EngineFailed { why: "fallow reported an error: ${words(report, "message")}" } }
     // An audit of no files has no parts.
     let parts: Vec<str> = if !audit {
         ["check", "dupes", "health"]

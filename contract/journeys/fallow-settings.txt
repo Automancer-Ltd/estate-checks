@@ -18,3 +18,4 @@ fallow-count=0
 ## Estate Checks: Fallow
 
 :warning: **The check could not run:** fallow exited 2: failed to load config 'FOLDER/temp/estate-checks/fallow/settings.json': extends must be a string or an array of strings, got a number (in FOLDER/work/.fallowrc.json)
+

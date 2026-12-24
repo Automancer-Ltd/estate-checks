@@ -30,3 +30,4 @@ Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs
 |---|---|
 | `unused_exports` | 1 |
 | `unused_files` | 1 |
+

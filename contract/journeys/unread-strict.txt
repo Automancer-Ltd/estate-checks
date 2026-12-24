@@ -54,6 +54,7 @@ Install timeout check skipped (check-installs: false).
 |---|---|
 | `.github/workflows/x.yml` | line 2: unterminated flow collection |
 | `b.ts` | line 1: expected a name |
+
 ## Workflow standards: 1 warning(s)
 
 Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
@@ -61,6 +62,7 @@ Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `p
 | Where | Rule | What to fix |
 |---|---|---|
 | `.github/workflows/x.yml:1` | Workflow could not be checked | This workflow could not be parsed (line 2: unterminated flow collection), so the workflow standards check skipped it. |
+
 ## Estate Checks: Shared lint
 
 Automancer's shared rules. **Warning only; this never blocks.**
@@ -76,5 +78,6 @@ Automancer's shared rules. **Warning only; this never blocks.**
 | File | Why |
 |---|---|
 | `b.ts` | line 1: expected a name |
+
 :heavy_minus_sign: **The install timeout check did not run:** the caller set `check-installs` to false. Its count of 0 says nothing.
 

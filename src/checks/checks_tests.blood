@@ -114,7 +114,9 @@ test "another program sees no more than it should, and stopping early or saying 
         assert seen(.Network)? == "PATH=/usr/bin:/bin\nHOME=/h\nHTTPS_PROXY=p\n"
         assert Programs.run(Call { program: "sh", args: ["-c", "ulimit -d"], folder: "/", seconds: 9, megabytes: .Some(64) })?.text() == "65536\n"
         // It goes without reading what it was given.
-        assert !Programs.run(Call { program: "true", args: [], folder: "/", input: "x".repeat(200_000), seconds: 9 })?.is_ok()
+        for (program, end) in [("true", End.Killed), ("false", End.Code { code: 1 })] {
+            assert Programs.run(Call { program: program.clone(), args: [], folder: "/", input: "x".repeat(200_000), seconds: 9 })?.end == end
+        }
         for piecemeal in [false, true] {
             let slow = Programs.run(Call { program: "sh", args: ["-c", "echo so far; exec sleep 9"], folder: "/", seconds: 1, piecemeal })?
             assert slow.end == .TimeOut && slow.text() == if piecemeal { "so far\n" } else { "" }
@@ -183,6 +185,15 @@ test "what fallow says it could not do is not a report" {
     for part in ["dead_code", "duplication", "complexity"] { assert (try report_in(std.bytes.of_str(audit.replace("\"$part\"", "\"x\"")), true)).is_err() }
 }
 
+/// Whether every bar has an odd number of backslashes before it, so that none of them ends a cell.
+fn ends_nothing(shown: str) -> bool {
+    let before: u64 = 0
+    for i in 0..shown.len() {
+        if shown.byte(i) == '|' && before % 2 == 0 { return false }
+        before = if shown.byte(i) == '\\' { before + 1 } else { 0 }
+    }
+    true
+}
 test "no text can leave its place in the log, an output or a table" {
     let bits: [str; 14] = ["\n", "\r", "::error::", "%0A", "%", ",", ":", "|", "`", "<img>", "\\", "=", "a", "&lt;"]
     verify.property(seed: 41, trials: 3_000) { mut t =>
@@ -191,8 +202,21 @@ test "no text can leave its place in the log, an output or a table" {
         let flat = !"$a$b$c$d".contains("\n") && !"$a$b$c$d".contains("\r")
         // The runner's own way back gives the same text.
         let back = b.replace("%2C", ",").replace("%3A", ":").replace("%0A", "\n").replace("%0D", "\r").replace("%25", "%")
-        flat && !b.contains(",") && !b.contains(":") && back == s && !c.contains("<") && !d[1..d.len() - 1].contains("`") && c.split("|").len() == c.split("\\|").len()
+        flat && !b.contains(",") && !b.contains(":") && back == s && !d[1..d.len() - 1].contains("`") && ends_nothing(c) && ends_nothing(d)
     }
+}
+
+test "a cell shows code as it is written, and words as words" {
+    for (text, want) in [
+        ("give `timeout=<seconds>` & go", "give `timeout=<seconds>` &amp; go"),
+        ("[a](https://a.example) <img> *b*", "\\[a](https://a.example) &lt;img> \\*b\\*"),
+        ("`a|b` c|d", "`a\\|b` c\\|d"),
+        ("`a\\|b` c\\|d", "`a\\ \\|b` c\\\\\\|d"),
+        // One with no partner does not turn the rest into code, and two together are one.
+        ("a ` <b>", "a \\` &lt;b>"), ("``<b>`` <i>", "`<b>` &lt;i>"), ("`<b>` ` [c]", "`<b>` \\` \\[c]"),
+        ("", ""), ("`", "\\`"),
+    ] { assert cell(text) == want }
+    assert code_cell("a`b|c\\|d\ne") == "`a'b\\|c\\ \\|d e`"
 }
 
 test "the kind of file system is that of the device" {

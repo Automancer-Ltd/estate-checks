@@ -57,6 +57,7 @@ install-timeout-count=1
 |---|---|
 | `.github/workflows/x.yml` | line 2: unterminated flow collection |
 | `b.ts` | line 1: expected a name |
+
 ## Workflow standards: 1 warning(s)
 
 Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
@@ -64,6 +65,7 @@ Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `p
 | Where | Rule | What to fix |
 |---|---|---|
 | `.github/workflows/x.yml:1` | Workflow could not be checked | This workflow could not be parsed (line 2: unterminated flow collection), so the workflow standards check skipped it. |
+
 ## Estate Checks: Shared lint
 
 Automancer's shared rules. **Warning only; this never blocks.**
@@ -79,6 +81,7 @@ Automancer's shared rules. **Warning only; this never blocks.**
 | File | Why |
 |---|---|
 | `b.ts` | line 1: expected a name |
+
 ## Install timeouts: 1 unbounded install step(s)
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
@@ -86,3 +89,4 @@ Failing check of `.github/workflows`: a step that installs packages (`pip instal
 | Where | Rule | What to fix |
 |---|---|---|
 | `.github/workflows/x.yml:1` | Workflow could not be checked | This workflow could not be parsed (line 2: unterminated flow collection), so its install steps are not proven bounded. |
+

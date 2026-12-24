@@ -51,9 +51,9 @@ install-timeout-count=0
 
 | Rule | Location | Description & Fix |
 |---|---|---|
-| `python-requests-no-timeout` | `deep.py:2` | Unbounded requests call: `requests` network call without `timeout=` or with `timeout=None`. A dropped connection will block the thread indefinitely. Fix: Add `timeout=&lt;seconds>` (e.g. `timeout=10` or a tuple `(connect, read)`) to the call. |
-| `shell-curl-no-timeout` | `latin.sh:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
-| `shell-curl-no-timeout` | `long.sh:2` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
+| `python-requests-no-timeout` | `deep.py:2` | Unbounded requests call: `requests` network call without `timeout=` or with `timeout=None`. A dropped connection will block the thread indefinitely. Fix: Add `timeout=<seconds>` (e.g. `timeout=10` or a tuple `(connect, read)`) to the call. |
+| `shell-curl-no-timeout` | `latin.sh:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation. |
+| `shell-curl-no-timeout` | `long.sh:2` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation. |
 
 > [!TIP]
 > If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:
@@ -66,14 +66,17 @@ install-timeout-count=0
 | `deep.ts` | it needs too much nesting |
 | `wide.py` | it is not UTF-8 |
 | `wide.sh` | it is not UTF-8 |
+
 ## Workflow standards: no warnings
 
 Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
 
 Every workflow in this repository satisfies the mechanical rules.
+
 ## Estate Checks: Shared lint
 
 :warning: **The check could not run:** oxlint was stopped, perhaps at its limit of 4096 MB, so its findings are not shown
+
 ## Estate Checks: Blood code
 
 What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns.
@@ -89,8 +92,10 @@ If one is meant, say why on its line or right above: `// estate-checks-allow: <r
 | File | Why |
 |---|---|
 | `wide.blood` | it is not UTF-8 |
+
 ## Install timeouts: no unbounded installs
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
 Every package install in this repository's workflows is bounded.
+

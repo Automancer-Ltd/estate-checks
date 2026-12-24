@@ -49,6 +49,7 @@ install-timeout-count=0
 :white_check_mark: **Passed:** No unbounded network or subprocess calls detected.
 
 2 file(s) that this checkout does not hold were not read.
+
 ## Estate Checks: Fallow
 
 Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs/fallow). **Warning only; this never blocks.**
@@ -57,6 +58,7 @@ Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs
 
 
 fallow did not see 4 file(s) that this checkout does not hold, so its answer may be wrong.
+
 ## Estate Checks: Blood code
 
 What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns, on lines this pull request adds.
@@ -64,8 +66,10 @@ What `blood check`, `blood lint` and `blood test` accept, and should not. Tests 
 No findings in 0 file(s).
 
 2 Blood file(s) that this checkout does not hold were not read.
+
 ## Install timeouts: no unbounded installs
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
 Every package install in this repository's workflows is bounded.
+

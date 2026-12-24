@@ -12,7 +12,7 @@ cut-short: could not classify an answer that is not what was asked for, running 
 refused: could not classify GitHub refused to answer 403, running the full suite
 page-missing: could not classify GitHub has nothing at that address 404, running the full suite
 moved: could not classify GitHub refused to answer 302, running the full suite
-no-curl: could not classify curl could not ask GitHub exit 127, running the full suite
+no-curl: could not classify curl was stopped before GitHub answered, running the full suite
 curl-dies: could not classify curl was stopped before GitHub answered, running the full suite
 wrong-token: could not classify GitHub refused to answer 401, running the full suite
 token-with-a-quote: could not classify a request that cannot be written, running the full suite
@@ -27,5 +27,7 @@ first-look-damaged: could not classify the first look cannot be read, running th
 shut-folder: could not classify src/cost.ts could not be looked at, running the full suite
 shut-file: could not classify src/cost.ts could not be read, running the full suite
 bad-number: could not classify small-max-files is not a number, running the full suite
+count-missing: could not classify GitHub did not say how many files changed, running the full suite
+count-of-more: could not classify 1 changed files where GitHub counts 2, running the full suite
 
 --- summary

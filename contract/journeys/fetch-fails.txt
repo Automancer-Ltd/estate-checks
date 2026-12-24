@@ -48,22 +48,25 @@ Install timeout check skipped (check-installs: false).
 
 | Rule | Location | Description & Fix |
 |---|---|---|
-| `workflow-curl-no-timeout` | `.github/workflows/ci.yml:6` | Unbounded curl command in workflow: GitHub Actions `run:` step invokes `curl` without `--max-time` or `-m`. A hung request can exhaust runner minutes up to job timeout limits. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
-| `python-requests-no-timeout` | `ops/call.py:2` | Unbounded requests call: `requests` network call without `timeout=` or with `timeout=None`. A dropped connection will block the thread indefinitely. Fix: Add `timeout=&lt;seconds>` (e.g. `timeout=10` or a tuple `(connect, read)`) to the call. |
-| `shell-curl-no-timeout` | `ops/call.sh:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time &lt;seconds>` or `-m &lt;seconds>` to the curl invocation. |
+| `workflow-curl-no-timeout` | `.github/workflows/ci.yml:6` | Unbounded curl command in workflow: GitHub Actions `run:` step invokes `curl` without `--max-time` or `-m`. A hung request can exhaust runner minutes up to job timeout limits. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation. |
+| `python-requests-no-timeout` | `ops/call.py:2` | Unbounded requests call: `requests` network call without `timeout=` or with `timeout=None`. A dropped connection will block the thread indefinitely. Fix: Add `timeout=<seconds>` (e.g. `timeout=10` or a tuple `(connect, read)`) to the call. |
+| `shell-curl-no-timeout` | `ops/call.sh:1` | Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation. |
 | `fetch-no-signal` | `src/index.ts:3` | Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options. |
 
 > [!TIP]
 > If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:
 > `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.
+
 :heavy_minus_sign: **The workflow check did not run:** the caller set `check-workflows` to false. Its count of 0 says nothing.
 
 ## Estate Checks: Shared lint
 
 :warning: **The check could not run:** oxlint 1.96.0 could not be fetched in 2 tries (curl: (6) Could not resolve host)
+
 ## Estate Checks: Fallow
 
 :warning: **The check could not run:** fallow 3.59.1 could not be fetched in 2 tries (curl: (6) Could not resolve host)
+
 ## Estate Checks: Blood code
 
 What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns.
@@ -74,5 +77,6 @@ What `blood check`, `blood lint` and `blood test` accept, and should not. Tests 
 | `app/package.blood:1` | `blood-toolchain-unpinned` | This Blood project names no compiler version, so each machine may build it with a different one. Add `toolchain:` with the version it is built with. |
 
 If one is meant, say why on its line or right above: `// estate-checks-allow: <rule> - <reason>`.
+
 :heavy_minus_sign: **The install timeout check did not run:** the caller set `check-installs` to false. Its count of 0 says nothing.
 

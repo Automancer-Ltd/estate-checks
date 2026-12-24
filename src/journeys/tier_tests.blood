@@ -105,10 +105,16 @@ test "whatever GitHub, git or the checkout do, doubt is the full suite" {
         cases.push(("shut-folder", changing(["docs/guide.md"]), Caller { checkout: "$CHECKOUT; chmod 000 src" }))
         cases.push(("shut-file", changing(["docs/guide.md"]), Caller { checkout: "$CHECKOUT; chmod 000 src/cost.ts" }))
         cases.push(("bad-number", small.clone(), Caller { checkout: CHECKOUT, inputs: [("small-max-files", "three")] }))
+        // GitHub lists one file, and says nothing of how many there are, or that there are two.
+        for name in ["count-missing", "count-of-more"] { cases.push((name.clone(), small.clone(), Caller { checkout: CHECKOUT })) }
         let seen = ""
         for (name, answers, c) in move cases {
             let w = World.new("tier-$name", tested(), [], "")?
-            c.event = w.pull()
+            c.event = match name {
+                "count-missing" => w.pull().replace("\"number\":3,", "\"number\": 3,"),
+                "count-of-more" => w.pull().replace("\"number\":3,", "\"number\": 3, \"changed_files\": 2,"),
+                _ => w.pull(),
+            }
             let o = w.tier(answers, move c)?
             assert "$name: ${o.output("tier")}, ${o.failed}" == "$name: standard, false"
             assert !o.log.contains(TOKEN)
@@ -228,6 +234,26 @@ test "a push uses the pass of its own workflow on the same tree again, and no ot
             let o = w.tier(merged(notices), Caller { event_name: "push", event: PUSH, env: ["GITHUB_WORKFLOW_REF=$REPOSITORY/.github/workflows/$workflow@refs/heads/main"] })?
             assert "$workflow ${o.output("tier")}" == "$workflow $want"
             if want == "none" { assert is_kept("tier-merged", o)? }
+        }
+        // The same answers with one thing wrong in one of them: each time the pass is another's, or no pass.
+        for (name, path, from, to) in [
+            ("another-tree", "git/commits/branch", TREE, "another"),
+            ("a-fork's-branch", "commits/HEAD/pulls", REPOSITORY, "stranger/copy"),
+            ("a-fork's-run", "actions/runs?", REPOSITORY, "stranger/copy"),
+            ("a-run-that-failed", "actions/runs?", "\"success\"", "\"failure\""),
+            ("a-run-for-a-push", "actions/runs?", "\"event\":\"pull_request\"", "\"event\":\"push\""),
+            ("a-job-that-failed", "actions/runs/7/jobs", "\"success\"", "\"failure\""),
+        ] {
+            let w = World.new("tier-merged-wrong", tested(), [], "")?
+            let answers = merged(real)
+            for a in mut answers {
+                if a.path.starts_with(path) {
+                    assert a.body.contains(from)
+                    a.body = a.body.replace(from, to)
+                }
+            }
+            let o = w.tier(answers, Caller { event_name: "push", event: PUSH, env: ["GITHUB_WORKFLOW_REF=$REPOSITORY/.github/workflows/ci.yml@refs/heads/main"] })?
+            assert "$name ${o.output("tier")}" == "$name standard"
         }
     }
 }

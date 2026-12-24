@@ -51,6 +51,7 @@ install-timeout-count=0
 ## Estate Checks: Unbounded Outside Calls
 
 :warning: **The check could not run:** Baseline commit e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68 could not be resolved in git history. To enable differential scanning on pull requests, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0').
+
 ## Workflow standards: 4 warning(s)
 
 Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
@@ -61,12 +62,15 @@ Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `p
 | `.github/workflows/ci.yml:4` | runs-on names a hosted runner label | job 'check' runs on the literal label 'ubuntu-latest'. An organisation job takes `runs-on: ${{ fromJSON(vars.CI_RUNNER \|\| '"ubuntu-latest"') }}` so the monthly runner switch reaches it. |
 | `.github/workflows/ci.yml:1` | Workflow declares no concurrency group | This workflow declares no concurrency group, so every push runs the whole matrix to completion. Add the standard block (group keyed on workflow, event and pull-request number or ref; cancel-in-progress true only on pull requests). A deploy scheduler or worker keeps its own group with cancel-in-progress: false. |
 | `.github/workflows/ci.yml:1` | push is not filtered to a branch | `push:` carries no branch filter, so every branch push bills the whole matrix a second time alongside the pull request. Filter it to the default branch. |
+
 ## Estate Checks: Shared lint
 
 :warning: **The check could not run:** git could not list the files to check (git diff failed: fatal: Invalid symmetric difference expression e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68...HEAD). A pull request needs checkout with fetch-depth: 0.
+
 ## Estate Checks: Fallow
 
 :warning: **The check could not run:** the pull request base e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68 is not in the checkout. A pull request needs checkout with fetch-depth: 0.
+
 ## Estate Checks: Blood code
 
 What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns.
@@ -77,8 +81,10 @@ What `blood check`, `blood lint` and `blood test` accept, and should not. Tests 
 | `app/package.blood:1` | `blood-toolchain-unpinned` | This Blood project names no compiler version, so each machine may build it with a different one. Add `toolchain:` with the version it is built with. |
 
 If one is meant, say why on its line or right above: `// estate-checks-allow: <rule> - <reason>`.
+
 ## Install timeouts: no unbounded installs
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
 
 Every package install in this repository's workflows is bounded.
+
