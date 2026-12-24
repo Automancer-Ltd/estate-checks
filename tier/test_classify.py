@@ -204,7 +204,8 @@ def changed(path, lines=1, status="modified"):
 class PullRequest(unittest.TestCase):
     def test_docs_nobody_reads_run_nothing(self):
         event, routes = pr([changed("docs/plans/a.md", 40), changed("README.md")])
-        repo = {"docs/plans/a.md": "", "README.md": "", "app/x.ts": "// see docs/plans/b.md\n"}
+        # The citation is a different folder: naming `docs/plans` would be naming this file.
+        repo = {"docs/plans/a.md": "", "README.md": "", "app/x.ts": "// see docs/notes/b.md\n"}
         self.assertEqual(run_main("pull_request", event, routes, repo)["tier"], NONE)
 
     def test_verification_skill_markdown_is_not_documentation_until_named(self):
@@ -230,28 +231,74 @@ class PullRequest(unittest.TestCase):
         }
         result = run_main("pull_request", event, routes, repo,
                           extra_env={"INPUT_DOCS_INCLUDE": ".agents/skills/verify-dissidium/**"})
-        self.assertEqual(result["tier"], CORE)
+        self.assertEqual(result["tier"], STANDARD)
 
-    def test_docs_only_cited_in_comments_still_run_nothing(self):
+    def test_docs_named_in_a_comment_or_in_prose_are_code(self):
+        # t44824: a comment is a read too. Go's //go:embed directive is a comment line,
+        # and stripping comments dropped it, so the doc took `none`. Prose that names a
+        # doc (automancer-ops PR #976) is the same call: when unsure, the suite runs.
         event, routes = pr([changed("docs/RUNBOOK.md", 4), changed("AGENTS.md", 2)])
         repo = {"docs/RUNBOOK.md": "", "AGENTS.md": "",
                 "src/db.ts": "// See docs/RUNBOOK.md for the restore drill.\nexport const x = 1;\n",
                 ".env.example": "# documented in AGENTS.md\nAPI_URL=\n",
-                ".github/workflows/ci.yml": "    # AGENTS.md says why\n    run: pnpm test\n"}
-        self.assertEqual(run_main("pull_request", event, routes, repo)["tier"], NONE)
+                "drain/drain.py": 'PROMPT = """\n1. Read the project\'s AGENTS.md and the skills.\n"""\n',
+                "src/msg.ts": 'const m = "See docs/RUNBOOK.md for the drill";\n'}
+        result = run_main("pull_request", event, routes, repo)
+        self.assertEqual(result["tier"], STANDARD)
+        self.assertIn("no test names the changed document", result["reason"])
 
-    def test_docs_named_in_prose_or_skipped_by_name_run_nothing(self):
-        # automancer-ops PR #976 ran the full suite: drain.py's prompt names AGENTS.md.
+    def test_docs_only_skipped_by_name_still_run_nothing(self):
+        # An explicit skip is not a read: `find -not -name`, a systemd Documentation=
+        # link, and a name that is a different file (`guides`, not `guide`).
         event, routes = pr([changed("AGENTS.md", 2), changed("docs/RUNBOOK.md", 2)])
         repo = {"AGENTS.md": "", "docs/RUNBOOK.md": "",
-                "drain/drain.py": 'PROMPT = """\n1. Read the project\'s AGENTS.md and the skills.\n"""\n',
-                "src/msg.ts": 'const m = "See docs/RUNBOOK.md for the drill";\nconst n = "(see docs/RUNBOOK.md)";\n',
-                "scripts/clutter.py": 'HOME_ALLOW = {\n    "AGENTS.md",\n}\n',
                 "scripts/purge.sh": "find . -not -name 'AGENTS.md' -print0\n",
-                "scripts/msg.sh": 'echo "Read AGENTS.md first"\n',
-                "tests/fixture.test.sh": 'touch "$FIXTURE/docs/AGENTS.md"\n',
-                "systemd/x.service": "[Unit]\nDocumentation=file:/opt/ops/docs/RUNBOOK.md\n"}
+                "systemd/x.service": "[Unit]\nDocumentation=file:/opt/ops/docs/RUNBOOK.md\n",
+                "src/other.ts": 'const m = "see docs/RUNBOOKS.md and the AGENTS.md.bak copy";\n',
+                "notes/elsewhere.md": "nothing about either file\n"}
         self.assertEqual(run_main("pull_request", event, routes, repo)["tier"], NONE)
+
+    def test_eight_forms_that_name_a_doc_sideways_run_the_full_suite(self):
+        # t44824, measured on bb2bae2: each of these names the document and got `none`,
+        # because the old rules demanded a path shape the form does not have.
+        forms = {
+            "rust include_str": ("docs/GUIDE.md",
+                                 {"src/lib.rs": 'const G: &str = include_str!("../docs/GUIDE.md");\n'}),
+            "go embed": ("docs/GUIDE.md",
+                         {"cmd/main.go": "package main\n//go:embed docs/GUIDE.md\nvar guide string\n"}),
+            "readme through a constant": ("README.md",
+                                          {"src/load.py": 'NAME = "README.md"\nopen(os.path.join(ROOT, NAME))\n'}),
+            "folder through a constant": ("handbook/chapter.md",
+                                          {"src/load.py": 'DIR = "handbook"\nos.listdir(DIR)\n'}),
+            "join dirname absolute": ("docs/GUIDE.md",
+                                      {"web/page.js": 'fs.readFileSync(path.join(__dirname, "/docs"))\n'}),
+            "pytest doctest glob": ("docs/GUIDE.md",
+                                    {"pytest.ini": '[pytest]\naddopts = --doctest-glob=*.md\n'}),
+            "markdownlint-cli2 globs": ("docs/GUIDE.md",
+                                        {".markdownlint-cli2.jsonc": '{ "globs": ["*.md", "docs/**/*.md"] }\n'}),
+            "read but no test names it": ("docs/GUIDE.md",
+                                          {"src/load.py": 'open("docs/GUIDE.md").read()\n'}),
+        }
+        for name, (doc, reader) in forms.items():
+            with self.subTest(name):
+                event, routes = pr([changed(doc, 2)])
+                repo = {doc: "# the document\n", **reader}
+                result = run_main("pull_request", event, routes, repo)
+                self.assertEqual(result["tier"], STANDARD, result["reason"])
+                self.assertNotEqual(json.loads(result["direct-tests"]),
+                                    None)
+                self.assertEqual(json.loads(result["direct-tests"]), [])
+                self.assertIn("no test names the changed document", result["reason"])
+
+    def test_a_doc_a_test_names_keeps_the_quick_run(self):
+        # The full suite is the fallback for a read with no tests, not for every read:
+        # a test that names the document still runs, and only that test.
+        event, routes = pr([changed("docs/GUIDE.md", 2)])
+        repo = {"docs/GUIDE.md": "", "src/load.py": 'open("docs/GUIDE.md")\n',
+                "tests/guide.test.ts": 'readFileSync("docs/GUIDE.md")\n'}
+        result = run_main("pull_request", event, routes, repo)
+        self.assertEqual(result["tier"], CORE)
+        self.assertEqual(json.loads(result["direct-tests"]), ["tests/guide.test.ts"])
 
     def test_doc_code_uses_as_a_path_is_code(self):
         readers = {"scripts/load.sh": 'RUNBOOK="${RUNBOOK:-$OPS_DIR/docs/RUNBOOK.md}"\n',
@@ -262,12 +309,12 @@ class PullRequest(unittest.TestCase):
             with self.subTest(path):
                 event, routes = pr([changed("AGENTS.md", 2), changed("docs/RUNBOOK.md", 2)])
                 repo = {"AGENTS.md": "", "docs/RUNBOOK.md": "", path: text}
-                self.assertEqual(run_main("pull_request", event, routes, repo)["tier"], CORE)
+                self.assertEqual(run_main("pull_request", event, routes, repo)["tier"], STANDARD)
 
     def test_doc_a_script_reads_on_a_code_line_is_code(self):
         event, routes = pr([changed("docs/RUNBOOK.md", 4)])
         repo = {"docs/RUNBOOK.md": "", "scripts/check.sh": "# check the runbook\ngrep -q drill docs/RUNBOOK.md\n"}
-        self.assertEqual(run_main("pull_request", event, routes, repo)["tier"], CORE)
+        self.assertEqual(run_main("pull_request", event, routes, repo)["tier"], STANDARD)
 
     def test_doc_a_test_reads_by_path_is_code(self):
         event, routes = pr([changed("docs/schema-classification.md", 2)])
@@ -279,12 +326,12 @@ class PullRequest(unittest.TestCase):
         event, routes = pr([changed("docs/playtest-reports/phase-9.md", 2)])
         repo = {"docs/playtest-reports/phase-9.md": "",
                 "scripts/collect.mjs": 'readdirSync(join(root, "docs/playtest-reports"))\n'}
-        self.assertEqual(run_main("pull_request", event, routes, repo)["tier"], CORE)
+        self.assertEqual(run_main("pull_request", event, routes, repo)["tier"], STANDARD)
 
     def test_doc_found_by_distinctive_name_is_code(self):
         event, routes = pr([changed("guides/ONBOARDING.md", 2)])
         repo = {"guides/ONBOARDING.md": "", "scripts/build.py": 'glob("**/ONBOARDING.md")\n'}
-        self.assertEqual(run_main("pull_request", event, routes, repo)["tier"], CORE)
+        self.assertEqual(run_main("pull_request", event, routes, repo)["tier"], STANDARD)
 
     def test_records_naming_a_doc_do_not_make_it_code(self):
         # t6067: logs and records under plans/ named new lane notes, so plans-only
@@ -298,7 +345,7 @@ class PullRequest(unittest.TestCase):
     def test_a_manifest_listing_a_docs_full_path_is_code(self):
         event, routes = pr([changed("guides/STYLE.md", 2)])
         repo = {"guides/STYLE.md": "", "config/prompts.json": '["guides/STYLE.md"]\n'}
-        self.assertEqual(run_main("pull_request", event, routes, repo)["tier"], CORE)
+        self.assertEqual(run_main("pull_request", event, routes, repo)["tier"], STANDARD)
 
     def test_no_checkout_means_full_suite(self):
         event, routes = pr([changed("README.md")])

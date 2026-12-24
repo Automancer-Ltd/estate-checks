@@ -9,6 +9,13 @@ token. The same config can name a credential helper, a git proxy, an askpass
 program or a fsmonitor program (which runs on plain `ls-files`), and a pull
 request's `.gitattributes` can name a filter a worktree diff or checkout runs.
 
+Two more ways through, measured on git 2.53 on 24 Dec 2026 (t44824). A fetch
+advertises the tips of an alternate by running whatever `core.alternateRefsCommand`
+names, and that key was not reset, so the program ran with the fetch's
+environment. And `GIT_CONFIG_PARAMETERS`, git's private config channel, outranks
+`GIT_CONFIG_COUNT`: a parameter set by an earlier step still names the command
+after our own pairs are applied. Both are planted here too.
+
 Each case builds a throwaway repository, plants every one of those programs
 pointing at one log, and runs the real entry points the way the actions do:
 both fetch scripts against a loopback server that only answers with the
@@ -121,6 +128,7 @@ class GitSafety(unittest.TestCase):
             ("ask.sh", f"#!/bin/sh\necho \"askpass $*\" >> {cls.log}\necho x\n"),
             ("filt.sh", f"#!/bin/sh\necho \"filter $*\" >> {cls.log}\ncat\n"),
             ("proxy.sh", f"#!/bin/sh\necho \"gitproxy $*\" >> {cls.log}\nexit 1\n"),
+            ("alt.sh", f"#!/bin/sh\necho \"alternate-refs $*\" >> {cls.log}\nexit 0\n"),
         ):
             program = cls.tmp / name
             program.write_text(body)
@@ -163,6 +171,18 @@ class GitSafety(unittest.TestCase):
         git(work, "config", "credential.helper", f"!{self.cred}")
         git(work, "config", "core.gitProxy", str(self.proxy))
         git(work, "config", "core.askPass", str(self.ask))
+        git(work, "config", "core.alternateRefsCommand", str(self.alt))
+        # The alternate whose tips the command would advertise. Without one, git
+        # never runs core.alternateRefsCommand, so the plant would prove nothing.
+        alt = self.tmp / "objects"
+        if not (alt / ".git").exists():
+            alt.mkdir()
+            git(alt, "init", "-q", "-b", "main")
+            (alt / "a.txt").write_text("alt\n")
+            git(alt, "add", ".")
+            git(alt, "commit", "-qm", "alt")
+        (work / ".git" / "objects" / "info").mkdir(parents=True, exist_ok=True)
+        (work / ".git" / "objects" / "info" / "alternates").write_text(str(alt / ".git" / "objects") + "\n")
         git(work, "config", "filter.evil.smudge", str(self.filt))
         git(work, "config", "filter.evil.clean", str(self.filt))
         (work / ".gitattributes").write_text("*.txt filter=evil\n")
@@ -186,8 +206,11 @@ class GitSafety(unittest.TestCase):
         return work
 
     def fetch_env(self) -> dict[str, str]:
+        # An earlier step of the job can also plant a command through git's private
+        # config channel. It outranks GIT_CONFIG_COUNT, which is how the token travels.
         return {**os.environ, "FETCH_TOKEN": TOKEN, "GITHUB_SERVER_URL": self.url,
-                "GIT_TERMINAL_PROMPT": "0"}
+                "GIT_TERMINAL_PROMPT": "0",
+                "GIT_CONFIG_PARAMETERS": f"'core.alternateRefsCommand'='{self.alt}'"}
 
     def setUp(self) -> None:
         # Each case starts from an empty log, so a later verification step
@@ -241,10 +264,10 @@ class GitSafety(unittest.TestCase):
         import git_safety as _gs
 
         subprocess.run([*_gs.git_prefix(), "fetch", "--no-tags", "--depth=1", "origin", self.base],
-                       cwd=work, env={**_gs.run_env(), 
-                           "GIT_CONFIG_COUNT": "6",
-                           "GIT_CONFIG_KEY_5": f"http.{self.url}/.extraheader",
-                           "GIT_CONFIG_VALUE_5": f"AUTHORIZATION: {AUTH}"},
+                       cwd=work, env={**_gs.run_env(),
+                           "GIT_CONFIG_COUNT": "7",
+                           "GIT_CONFIG_KEY_6": f"http.{self.url}/.extraheader",
+                           "GIT_CONFIG_VALUE_6": f"AUTHORIZATION: {AUTH}"},
                        capture_output=True, timeout=60, check=True)
         self.assert_nothing_ran("the setup fetch")
         self.plant(work)
@@ -265,10 +288,26 @@ class GitSafety(unittest.TestCase):
         env = git_safety.protected_env(
             {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.example/.extraheader",
              "GIT_CONFIG_VALUE_0": "AUTHORIZATION: basic SECRET"})
-        self.assertEqual(env["GIT_CONFIG_COUNT"], "6")
+        self.assertEqual(env["GIT_CONFIG_COUNT"], "7")
         self.assertEqual(env["GIT_CONFIG_KEY_0"], "http.example/.extraheader")
         self.assertEqual(env["GIT_CONFIG_KEY_1"], "core.hooksPath")
+        self.assertEqual(env["GIT_CONFIG_KEY_6"], "core.alternateRefsCommand")
+        self.assertEqual(env["GIT_CONFIG_VALUE_6"], "false")
+        self.assertNotIn("GIT_CONFIG_PARAMETERS", env)
         self.assertEqual(env["GIT_ATTR_SOURCE"], git_safety.EMPTY_TREE)
+
+    def test_parameters_cannot_rename_a_protected_key(self) -> None:
+        # The token pair must survive while the parameter is dropped: a fetch that
+        # kept the token by also keeping GIT_CONFIG_PARAMETERS would still run it.
+        sys.path.insert(0, str(REPO_ROOT / "scripts"))
+        import git_safety
+
+        env = git_safety.protected_env(
+            {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.example/.extraheader",
+             "GIT_CONFIG_VALUE_0": "AUTHORIZATION: basic SECRET",
+             "GIT_CONFIG_PARAMETERS": "'core.alternateRefsCommand'='/tmp/planted'"})
+        self.assertEqual(env["GIT_CONFIG_VALUE_0"], "AUTHORIZATION: basic SECRET")
+        self.assertNotIn("GIT_CONFIG_PARAMETERS", env)
 
 
 if __name__ == "__main__":

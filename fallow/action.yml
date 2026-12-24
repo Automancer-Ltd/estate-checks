@@ -46,8 +46,9 @@ runs:
         INPUT_CHECK_FALLOW: ${{ inputs.check-fallow }}
       run: |
         set -euo pipefail
+        . "$ACTION_PATH/scripts/git-env.sh"
         [ -n "$BASE" ] && [ "$INPUT_CHECK_FALLOW" = "true" ] && [ -f .fallowrc.json ] || exit 0
-        if ! git -c core.hooksPath=/dev/null -c core.fsmonitor=false rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
+        if ! git_safe rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
           echo "Fetching baseline commit $BASE..."
           bash "$ACTION_PATH/scripts/fetch-base.sh" "$BASE" || true
         fi
