@@ -35,9 +35,9 @@ fallow-count=0
 Blood: no Blood code to check.
 ## Run Install Timeout Check
 ::error title=Install timeout check could not run::allowlist row 9 is not `repo<TAB>workflow<TAB>job<TAB>reason`
+::error title=Install timeouts::the install-timeout check failed this run: 0 unbounded install step(s), 0 workflow(s) that could not be read. See the job summary.
 Install timeouts: 0 unbounded install step(s) across 1 workflow file(s).
 install-timeout-count=0
-::error title=Install timeouts::the install-timeout check failed this run — see the annotations and job summary.
 
 --- summary
 ## Estate Checks: Unbounded Outside Calls

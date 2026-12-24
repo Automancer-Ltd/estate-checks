@@ -13,11 +13,13 @@ fn workflow_jobs(r: Run, asks: Asks) -> Vec<Job> needs { std.sys.Fs } fails { st
 }
 
 /// Says which workflows git has and a sparse checkout left out: they are not known to be right.
-fn tell_absent(r: Run, title: str) needs { Programs, std.sys.Fs, std.sys.Stdio } {
+/// Whether it warned.
+fn tell_absent(r: Run, title: str) -> bool needs { Programs, std.sys.Fs, std.sys.Stdio } {
     let n: u64 = 0
-    let files = tracked(r.root) catch { GitFailed { why } => { warn(title, "Nobody knows whether this checkout holds every workflow: $why"); return } }
+    let files = tracked(r.root) catch { GitFailed { why } => { warn(title, "Nobody knows whether this checkout holds every workflow: $why"); return true } }
     for t in files { if t.path.starts_with("$WORKFLOWS/") && size_of("${r.root}/${t.path}").is_none() { n += 1 } }
     if n > 0 { warn(title, "$n file(s) in $WORKFLOWS are not in this checkout, so nothing is known about them.") }
+    n > 0
 }
 
 const WORKFLOWS_TITLE: str = "Workflow could not be checked"
@@ -32,30 +34,36 @@ fn workflows_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.s
     // Only a comparison that shows no change to them may skip the workflows. With no history they are all checked.
     if r.is_pull() && !r.base.is_empty() && (try git(r.root, ["diff", "--quiet", "--no-ext-diff", "${r.base}...HEAD", "--", "$WORKFLOWS/"], "")).is_ok() {
         output("warnings_count", "0")
+        say("Workflow standards: this pull request changes no workflow.")
+        did_not_look("The workflow check", "this pull request changes no workflow")
         return 0
     }
     let jobs = workflow_jobs(r, .Workflow) catch { std.sys.IoError { .. } => { output("warnings_count", "0"); could_not_run(WORKFLOWS_TITLE, "Workflow standards", "$WORKFLOWS could not be read"); return 0 } }
     let read = read_all(r.place(), jobs, 1)
     let found = read.found.len()
-    for f in read.found { annotate(.Warning, f.path, f.line, workflows.title(f.rule), f.message) }
+    tell_unread(WORKFLOWS_TITLE, read.unread)
+    let absent = tell_absent(r, WORKFLOWS_TITLE)
+    if found > 0 {
+        warn("Workflow standards", "$found ci-standards rule warning(s) in this repository's workflows — see the annotations and job summary. Warning only; this does not block the PR.")
+    }
+    // A workflow that cannot be parsed counts as one of them, and comes first.
+    for unread in [true, false] {
+        for f in read.found { if (f.rule == "workflow-unparsable") == unread { annotate(.Warning, f.path, f.line, workflows.title(f.rule), f.message) } }
+    }
     let p = Page.titled("Workflow standards: ${if found > 0 { "$found warning(s)" } else if read.unread.is_empty() { "no warnings" } else { "not all checked" }}")
     p.line("Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.")
     p.line("")
     if found > 0 {
+        p.of_all(found, 1 + one_if(!read.unread.is_empty()) + one_if(absent))
         p.table(["Where", "Rule", "What to fix"], [[code_cell("${f.path}:${f.line}"), cell(workflows.title(f.rule)), cell(f.message)] for f in read.found])
     } else if read.unread.is_empty() {
         p.line("Every workflow in this repository satisfies the mechanical rules.")
     }
     p.unread(read.unread)
     p.publish()
-    tell_unread(WORKFLOWS_TITLE, read.unread)
-    tell_absent(r, WORKFLOWS_TITLE)
     output("warnings_count", "$found")
     say("Workflow standards: $found warning(s) across ${jobs.len()} workflow file(s).")
     say("workflow-standards-count=$found")
-    if found > 0 {
-        warn("Workflow standards", "$found ci-standards rule warning(s) in this repository's workflows — see the annotations and job summary. Warning only; this does not block the PR.")
-    }
     say("Workflow standards check completed successfully.")
     0
 }
@@ -76,26 +84,27 @@ fn installs_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sy
     let jobs = workflow_jobs(r, .Installs) catch { std.sys.IoError { .. } => { blocked.push("$WORKFLOWS could not be read"); [] } }
     let read = read_all(Place { allowlist, ..r.place() }, jobs, 1)
     let found = read.found.len()
+    let fails = found > 0 || read.unread.len() > 0 || blocked.len() > 0
     for why in blocked { annotate(.Error, "", 0, INSTALLS_TITLE, why) }
-    for f in read.found { annotate(.Error, f.path, f.line, workflows.title(f.rule), f.message) }
+    if fails { annotate(.Error, "", 0, "Install timeouts", "the install-timeout check failed this run: $found unbounded install step(s), ${read.unread.len()} workflow(s) that could not be read. See the job summary.") }
     for (path, why) in read.unread {
         annotate(.Error, path, 1, "Workflow could not be checked", "This workflow could not be read ($why), so its install steps are not proven bounded.")
     }
+    for f in read.found { annotate(.Error, f.path, f.line, workflows.title(f.rule), f.message) }
     let p = Page.titled("Install timeouts: ${if found > 0 { "$found unbounded install step(s)" } else if read.unread.is_empty() && blocked.is_empty() { "no unbounded installs" } else { "not proven" }}")
     p.line("Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.")
     p.line("")
     if found > 0 {
+        p.of_all(found, 1 + blocked.len() + read.unread.len())
         p.table(["Where", "Rule", "What to fix"], [[code_cell("${f.path}:${f.line}"), cell(workflows.title(f.rule)), cell(f.message)] for f in read.found])
     } else if read.unread.is_empty() && blocked.is_empty() {
         p.line("Every package install in this repository's workflows is bounded.")
     }
     p.unread(read.unread)
     p.publish()
-    tell_absent(r, INSTALLS_TITLE)
+    let _ = tell_absent(r, INSTALLS_TITLE)
     output("count", "$found")
     say("Install timeouts: $found unbounded install step(s) across ${jobs.len()} workflow file(s).")
     say("install-timeout-count=$found")
-    if found == 0 && read.unread.is_empty() && blocked.is_empty() { return 0 }
-    annotate(.Error, "", 0, "Install timeouts", "the install-timeout check failed this run — see the annotations and job summary.")
-    FAIL_JOB
+    if fails { FAIL_JOB } else { 0 }
 }

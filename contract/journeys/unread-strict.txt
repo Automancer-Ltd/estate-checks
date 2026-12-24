@@ -22,19 +22,19 @@ install-timeout-count: 0
 ::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
 ## Run Unbounded Calls Check
 Running differential scan against baseline commit: e1d4274b99d1a6c7462228204f94517c28a4f6cb
-Total findings: 0
 ::warning title=Estate check could not run::2 file(s) could not be read, so nothing is known about them: .github/workflows/x.yml (line 2: unterminated flow collection); b.ts (line 1: expected a name)
+Total findings: 0
 ::error::Estate check failed: 2 file(s) could not be read.
 ## Run Workflow Standards Check
+::warning title=Workflow standards::1 ci-standards rule warning(s) in this repository's workflows — see the annotations and job summary. Warning only; this does not block the PR.
 ::warning file=.github/workflows/x.yml,line=1,title=Workflow could not be checked::This workflow could not be parsed (line 2: unterminated flow collection), so the workflow standards check skipped it.
 Workflow standards: 1 warning(s) across 2 workflow file(s).
 workflow-standards-count=1
-::warning title=Workflow standards::1 ci-standards rule warning(s) in this repository's workflows — see the annotations and job summary. Warning only; this does not block the PR.
 Workflow standards check completed successfully.
 ## Run Shared Lint
+::warning title=Shared lint could not run::1 file(s) could not be read, so nothing is known about them: b.ts (line 1: expected a name)
 ::warning file=b.ts,line=1,title=Shared lint (warning only)%3A unknown::Unexpected token
 Shared lint: 1 finding(s) on added lines (1 in the changed files).
-::warning title=Shared lint could not run::1 file(s) could not be read, so nothing is known about them: b.ts (line 1: expected a name)
 shared-lint-count=1
 ## Run Fallow
 Fallow: no package.json at the repository root; skipped.

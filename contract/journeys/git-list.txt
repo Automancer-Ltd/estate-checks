@@ -24,6 +24,7 @@ install-timeout-count: 0
 Running differential scan against baseline commit: e1d4274b99d1a6c7462228204f94517c28a4f6cb
 ::warning title=Estate check could not run::git ls-files failed: fatal: made up. A pull request needs checkout with fetch-depth: 0.
 ## Run Workflow Standards Check
+Workflow standards: this pull request changes no workflow.
 ## Run Shared Lint
 Shared lint: 0 finding(s) on added lines (0 in the changed files).
 shared-lint-count=0
@@ -41,6 +42,8 @@ install-timeout-count=0
 ## Estate Checks: Unbounded Outside Calls
 
 :warning: **The check could not run:** git ls-files failed: fatal: made up. A pull request needs checkout with fetch-depth: 0.
+
+:heavy_minus_sign: **The workflow check did not run:** this pull request changes no workflow. Its count of 0 says nothing.
 
 ## Estate Checks: Shared lint
 

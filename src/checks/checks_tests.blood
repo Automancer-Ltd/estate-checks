@@ -263,31 +263,34 @@ fn listing(paths_: [str]) -> Vec<(str, Ran)> { [("git ls-files", ran(std.text.jo
 fn warned(files: Vec<str>) -> str fails { std.sys.IoError } {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, Says(listing(files)) } {
         for f in files { std.sys.Fs.make_dir_all("/r/${paths.folder(f)}")?; std.sys.write_text("/r/$f", if f.ends_with("act.ts") { "\"use server\"\n" } else if f.ends_with("act2.ts") { "'use server'\n" } else { "x\n" })? }
-        warn_of_hidden_servers(Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }, ["a/**"])
+        let _ = warn_of_hidden_servers(Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }, ["a/**"])
         std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
     }
 }
-test "server code that an exclusion hides is told of, ten times at most" {
+test "server code that an exclusion hides is told of, and beyond ten how many there are" {
     let hidden: Vec<str> = ["a/app/x/route.ts", "a/app/x/route.js", "a/app/api/x.ts", "a/pages/api/x.ts", "a/server/x.py", "a/workers/x.ts", "a/functions/x.ts", "a/convex/x.ts", "a/act.ts", "a/act2.ts"]
     let quiet: Vec<str> = ["a/lib/route.ts", "a/app/x/page.ts", "a/server/x.txt", "a/web.ts", "b/server/x.ts"]
     for f in hidden { assert "$f ${warned([f.clone()])?.contains("file=$f,line=1,")}" == "$f true" }
     for f in quiet { assert "$f ${warned([f.clone()])?}" == "$f " }
+    // Ten are named. With one more, that is said first, so that GitHub shows it.
+    assert warned(hidden)?.lines().len() == SHOWN && !warned(hidden)?.contains("11 files")
     hidden.push("a/server/last.ts")
-    assert warned(hidden)?.lines().len() == SHOWN
+    let many = warned(hidden)?
+    assert many.lines().len() == SHOWN + 1 && many.starts_with("::warning title=exclude-paths hides server code::11 files look server-side") && !many.contains("last.ts")
 }
 
 test "hidden files that nobody could read, or list, are said to be unknown" {
     let r = Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }
     let said = provide { std.sys.MemFs, std.sys.Stdio.Capture, Says(listing(["a/gone.ts", "a/folder.ts"])) } {
         std.sys.Fs.make_dir_all("/r/a/folder.ts")?
-        warn_of_hidden_servers(r, ["a/**"])
+        let _ = warn_of_hidden_servers(r, ["a/**"])
         std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
     }
     assert said.contains("::1 file(s) that exclude-paths skips could not be read")
     let refused: Vec<(str, Ran)> = [("git ls-files", Ran { end: .Code { code: 128 }, out: [] })]
     let unlisted = provide { std.sys.MemFs, std.sys.Stdio.Capture, Says(refused) } {
-        warn_of_hidden_servers(r, ["a/**"])
-        tell_absent(r, "T")
+        let _ = warn_of_hidden_servers(r, ["a/**"])
+        let _ = tell_absent(r, "T")
         std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
     }
     assert unlisted.contains("Nobody knows whether exclude-paths hides server code") && unlisted.contains("Nobody knows whether this checkout holds every workflow")
@@ -357,9 +360,12 @@ test "findings are shown by file and line, the first ten, and more than ten are 
     for (n, more) in [(SHOWN - 1, false), (SHOWN, false), (SHOWN + 1, true)] {
         let many = [Found { rule: "r", path: "a", line: k + 1, message: "m" } for k in 0..n]
         let said = provide { std.sys.Stdio.Capture } { annotate_first(many, "T"); std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()) }
-        let p = Page { lines: [] }
-        p.of_all(n)
-        assert said.lines().len() == std.num.min(n, SHOWN) && said.starts_with("::warning file=a,line=1,title=T%3A r::m\n") && p.lines.len() == (if more { 1u64 } else { 0 })
+        let (p, beside) = (Page { lines: [] }, Page { lines: [] })
+        p.of_all(n, 0)
+        // Another warning of the step takes one of the ten places.
+        beside.of_all(n, 1)
+        assert beside.lines.is_empty() == (n < SHOWN)
+        assert said.lines().len() == std.num.min(n, SHOWN) && said.starts_with("::warning file=a,line=1,title=T%3A r::m\n") && p.lines.is_empty() == !more
     }
 }
 
@@ -450,5 +456,41 @@ test "each way that wide text begins is no UTF-8, and ordinary text is" {
             let read: Option<Vec<u8>> = try text_at("/f")
             assert "$bytes ${read.is_none()}" == "$bytes $wide"
         }
+    }
+}
+
+test "a table that just fits is whole, and one byte more leaves out one row, and says so" {
+    // The head is 12 bytes, and a row its text and 5 more.
+    let whole = Page { lines: [] }
+    whole.table(["A"], [["x".repeat(SUMMARY_BYTES - 12 - 5 - 6)], ["y"]])
+    let over = Page { lines: [] }
+    over.table(["A"], [["x".repeat(SUMMARY_BYTES - 12 - 5 - 6)], ["yy"]])
+    assert std.text.join(whole.lines, "\n").len() + 1 == SUMMARY_BYTES && whole.lines[whole.lines.len() - 1] == "| y |"
+    assert over.lines[over.lines.len() - 1].starts_with("1 more are not shown") && !over.lines.contains("| yy |")
+}
+
+test "up to five unread files are named in the log, and more are said to be more" {
+    provide { std.sys.Stdio.Capture } {
+        for n in [5u64, 6u64] { tell_unread("T", [("f$i", "why") for i in 0..n]) }
+        let said = std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()).lines()
+        assert said[0].ends_with("f4 (why)") && said[1].ends_with("f4 (why); and more") && said[1].contains("::6 file(s)")
+    }
+}
+
+test "a file is searched up to the size that is said, and one byte more is not taken for searched" {
+    provide { std.sys.MemFs, Says([]) } {
+        std.sys.Fs.make_dir_all("/r")?
+        for (more, searched) in [(0u64, true), (1u64, false)] {
+            std.sys.write_text("/r/a", "x".repeat(MAX_SEARCHED + more))?
+            let got = provide { InFolder("/r") } { tier.Checkout.read("a")? }
+            assert (got is .Ok(_)) == searched && (searched || got is .Err(.TooLarge))
+        }
+    }
+}
+
+test "names are asked for in groups, and none falls between two of them" {
+    for n in [NAMES_AT_ONCE - 1, NAMES_AT_ONCE, NAMES_AT_ONCE + 1, 2 * NAMES_AT_ONCE] {
+        let answers: Vec<Ran> = [many(std.num.min(NAMES_AT_ONCE, n - i * NAMES_AT_ONCE)) for i in 0..(n + NAMES_AT_ONCE - 1) / NAMES_AT_ONCE]
+        assert provide { InTurn(answers) } { at_base("/", "base", ["f$i" for i in 0..n])? }.len() == n
     }
 }

@@ -23,11 +23,12 @@ install-timeout-count: 0
 Fetched the old files that this partial clone left out.
 ## Run Unbounded Calls Check
 Running differential scan against baseline commit: e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68
+::warning title=Unbounded outside calls::1 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 ::warning file=ops/call.sh,line=2,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
 Total findings: 1
-::warning title=Unbounded outside calls::1 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 Estate check completed successfully.
 ## Run Workflow Standards Check
+Workflow standards: this pull request changes no workflow.
 ## Run Shared Lint
 Shared lint: 0 finding(s) on added lines (0 in the changed files).
 shared-lint-count=0
@@ -53,6 +54,8 @@ install-timeout-count=0
 > [!TIP]
 > If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:
 > `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.
+
+:heavy_minus_sign: **The workflow check did not run:** this pull request changes no workflow. Its count of 0 says nothing.
 
 ## Estate Checks: Shared lint
 

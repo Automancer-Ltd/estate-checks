@@ -20,11 +20,11 @@ install-timeout-count: 0
 ## Run Unbounded Calls Check
 semgrep-version is no longer used: nothing here runs Semgrep.
 Running full repository scan (no baseline commit specified).
+::warning title=Unbounded outside calls::2 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 ::warning file=server/a.ts,line=1,title=exclude-paths hides server code::This file looks server-side (API route, server action, worker or backend folder) but exclude-paths skips it. Narrow exclude-paths to browser-only code.
 ::warning file=web/a.test.ts,line=1,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
 ::warning file=web/a.ts,line=1,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
 Total findings: 2
-::warning title=Unbounded outside calls::2 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 Estate check completed successfully.
 ## Run Workflow Standards Check
 Workflow standards: 0 warning(s) across 0 workflow file(s).

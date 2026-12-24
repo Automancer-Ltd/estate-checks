@@ -94,7 +94,11 @@ fn in_order(mut found: Vec<Found>) { found.sort_by({ a, b => if a.path == b.path
 fn annotate_first(found: Vec<Found>, title: str) needs { std.sys.Stdio } {
     for i in 0..std.num.min(found.len(), SHOWN) { annotate(.Warning, found[i].path, found[i].line, "$title: ${found[i].rule}", found[i].message) }
 }
-fn Page.of_all(mut p: Page, total: u64) { if total > SHOWN { p.line("GitHub shows $SHOWN annotations; the table counts them all.") } }
+fn one_if(is: bool) -> u64 { if is { 1 } else { 0 } }
+/// Says so when GitHub leaves out some of a step's warnings: `total` findings, and `others` that come before them.
+fn Page.of_all(mut p: Page, total: u64, others: u64) {
+    if total > 0 && total + others > SHOWN { p.line("GitHub shows the first $SHOWN annotations of a step; the table counts them all."); p.line("") }
+}
 
 /// A count, in six columns.
 fn padded(n: u64) -> str { let out = ""; std.text.push_pad_start(mut out, "$n", 6, std.text.Char(' ')); out }

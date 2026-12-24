@@ -24,6 +24,7 @@ Fetching baseline commit 0000000000000000000000000000000000000000...
 ## Run Unbounded Calls Check
 ::warning title=Estate check could not run::Baseline commit 0000000000000000000000000000000000000000 could not be resolved in git history. To enable differential scanning on pull requests, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0').
 ## Run Workflow Standards Check
+Workflow standards: this pull request changes no workflow.
 ## Run Shared Lint
 ::warning title=Shared lint could not run::git could not list the files to check (git diff failed: fatal: Invalid symmetric difference expression 0000000000000000000000000000000000000000...HEAD). A pull request needs checkout with fetch-depth: 0.
 shared-lint-count=0
@@ -40,6 +41,8 @@ install-timeout-count=0
 ## Estate Checks: Unbounded Outside Calls
 
 :warning: **The check could not run:** Baseline commit 0000000000000000000000000000000000000000 could not be resolved in git history. To enable differential scanning on pull requests, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0').
+
+:heavy_minus_sign: **The workflow check did not run:** this pull request changes no workflow. Its count of 0 says nothing.
 
 ## Estate Checks: Shared lint
 

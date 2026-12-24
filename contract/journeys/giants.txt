@@ -19,12 +19,12 @@ install-timeout-count: 0
 --- log
 ## Run Unbounded Calls Check
 Running full repository scan (no baseline commit specified).
+::warning title=Estate check could not run::3 file(s) could not be read, so nothing is known about them: deep.ts (it needs too much nesting); wide.py (it is not UTF-8); wide.sh (it is not UTF-8)
+::warning title=Unbounded outside calls::3 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 ::warning file=deep.py,line=2,title=Unbounded outside call (python-requests-no-timeout)::Unbounded requests call: `requests` network call without `timeout=` or with `timeout=None`. A dropped connection will block the thread indefinitely. Fix: Add `timeout=<seconds>` (e.g. `timeout=10` or a tuple `(connect, read)`) to the call.
 ::warning file=latin.sh,line=1,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
 ::warning file=long.sh,line=2,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
 Total findings: 3
-::warning title=Estate check could not run::3 file(s) could not be read, so nothing is known about them: deep.ts (it needs too much nesting); wide.py (it is not UTF-8); wide.sh (it is not UTF-8)
-::warning title=Unbounded outside calls::3 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 Estate check completed successfully.
 ## Run Workflow Standards Check
 Workflow standards: 0 warning(s) across 0 workflow file(s).
@@ -37,8 +37,8 @@ shared-lint-count=0
 Fallow: no package.json at the repository root; skipped.
 fallow-count=0
 ## Run Blood Checks
-::warning file=deep.blood,line=2,title=Blood%3A blood-process-no-timeout::This program has no time limit: one that hangs holds this one for ever. Give the command one with `std.sys.timeout(mut cmd, ns)` or `timeout_ns:`.
 ::warning title=Blood code could not be checked::1 file(s) could not be read, so nothing is known about them: wide.blood (it is not UTF-8)
+::warning file=deep.blood,line=2,title=Blood%3A blood-process-no-timeout::This program has no time limit: one that hangs holds this one for ever. Give the command one with `std.sys.timeout(mut cmd, ns)` or `timeout_ns:`.
 Blood: 1 finding(s) in 2 file(s), and 0 meant.
 ## Run Install Timeout Check
 Install timeouts: 0 unbounded install step(s) across 0 workflow file(s).

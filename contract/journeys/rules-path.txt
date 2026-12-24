@@ -23,6 +23,7 @@ install-timeout-count: 0
 ## Run Unbounded Calls Check
 ::warning title=Estate check could not run::rules-path names a Semgrep rules file, and this check no longer uses Semgrep. Remove the input.
 ## Run Workflow Standards Check
+Workflow standards: this pull request changes no workflow.
 ## Run Shared Lint
 Shared lint: no JavaScript or TypeScript files to check.
 shared-lint-count=0
@@ -39,6 +40,8 @@ install-timeout-count=0
 ## Estate Checks: Unbounded Outside Calls
 
 :warning: **The check could not run:** rules-path names a Semgrep rules file, and this check no longer uses Semgrep. Remove the input.
+
+:heavy_minus_sign: **The workflow check did not run:** this pull request changes no workflow. Its count of 0 says nothing.
 
 ## Install timeouts: no unbounded installs
 

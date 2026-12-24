@@ -51,6 +51,9 @@ expect "does not sit directly" "a release on another commit" "$(changed "$good" 
 expect "names no source commit" "a commit that is no release" "$source"
 expect "is not here" "a name nobody knows" v9.9.9
 expect "does not hold a commit" "a source that is no commit" "$(changed "$source" 'echo main > SOURCE')"
+# A build that makes nothing, and a release of it.
+sed -i 's/^echo program.*/true/' tools/build && git commit -qam "builds no program" && git update-ref refs/remotes/origin/main HEAD && tools/release > /dev/null
+expect "made no program" "a build that made nothing" release
 # Source that was never on main.
 echo evil > README.md && git commit -qam "not reviewed" && tools/release > /dev/null
 expect "is not on origin/main" "source that is not on main" release

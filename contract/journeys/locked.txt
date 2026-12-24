@@ -19,8 +19,8 @@ install-timeout-count: 0
 --- log
 ## Run Unbounded Calls Check
 Running full repository scan (no baseline commit specified).
-Total findings: 0
 ::warning title=Estate check could not run::4 file(s) could not be read, so nothing is known about them: .github/workflows/ci.yml (it could not be opened); a.sh (it could not be opened); shut/b.sh (it could not be opened); shut/b.ts (it could not be opened)
+Total findings: 0
 Estate check completed successfully.
 ## Run Workflow Standards Check
 ::warning title=Workflow could not be checked::1 file(s) could not be read, so nothing is known about them: .github/workflows/ci.yml (it could not be opened)
@@ -36,10 +36,10 @@ fallow-count=0
 ## Run Blood Checks
 Blood: no Blood code to check.
 ## Run Install Timeout Check
+::error title=Install timeouts::the install-timeout check failed this run: 0 unbounded install step(s), 1 workflow(s) that could not be read. See the job summary.
 ::error file=.github/workflows/ci.yml,line=1,title=Workflow could not be checked::This workflow could not be read (it could not be opened), so its install steps are not proven bounded.
 Install timeouts: 0 unbounded install step(s) across 1 workflow file(s).
 install-timeout-count=0
-::error title=Install timeouts::the install-timeout check failed this run — see the annotations and job summary.
 
 --- summary
 ## Estate Checks: Unbounded Outside Calls

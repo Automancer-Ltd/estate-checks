@@ -22,12 +22,13 @@ install-timeout-count: 0
 ::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
 ## Run Unbounded Calls Check
 Running differential scan against baseline commit: e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68
+::warning title=Unbounded outside calls::2 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 ::warning file=src/index.ts,line=5,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
 ::warning file=src/index.ts,line=6,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
 Total findings: 2
-::warning title=Unbounded outside calls::2 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 Estate check completed successfully.
 ## Run Workflow Standards Check
+Workflow standards: this pull request changes no workflow.
 ## Run Shared Lint
 ::warning file=src/index.ts,line=7,title=Shared lint (warning only)%3A eslint/no-debugger::`debugger` statement is not allowed Remove the debugger statement
 Shared lint: 1 finding(s) on added lines (1 in the changed files).
@@ -55,6 +56,8 @@ install-timeout-count=0
 > [!TIP]
 > If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:
 > `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.
+
+:heavy_minus_sign: **The workflow check did not run:** this pull request changes no workflow. Its count of 0 says nothing.
 
 ## Estate Checks: Shared lint
 

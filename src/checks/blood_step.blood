@@ -128,16 +128,21 @@ fn blood_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.S
     let meant = [f.clone() for f in shown if !f.allowed.is_empty()]
     let found = [f.clone() for f in shown if f.allowed.is_empty()]
     let failing = [f.clone() for f in found if blood_rules.fails_job(f.rule)]
-    for f in failing { annotate(.Error, f.path, f.line, "Blood: ${f.rule}", f.message) }
-    annotate_first([f.clone() for f in found if !blood_rules.fails_job(f.rule)], "Blood")
+    let fails = failing.len() > 0 || first.unread.len() > 0
+    if fails { annotate(.Error, "", 0, "Blood", "the Blood check failed this run: ${failing.len()} finding(s) that must be mended, ${first.unread.len()} manifest(s) that could not be read. See the job summary.") }
     for (path, why) in first.unread {
         annotate(.Error, path, 1, BLOOD_TITLE, "This manifest could not be read ($why), so nobody knows whether its tests run.")
     }
+    for f in failing { annotate(.Error, f.path, f.line, "Blood: ${f.rule}", f.message) }
+    tell_unread(BLOOD_TITLE, read.unread)
+    let warned = [f.clone() for f in found if !blood_rules.fails_job(f.rule)]
+    annotate_first(warned, "Blood")
     let p = Page.titled(BLOOD_HEADING)
     p.line("What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns${if compares { ", on lines this pull request adds" } else { "" }}.")
     p.line("")
     if found.is_empty() && first.unread.is_empty() && read.unread.is_empty() { p.line("No findings in ${manifests.len() + jobs.len()} file(s).") }
     if found.len() > 0 {
+        p.of_all(warned.len(), one_if(!read.unread.is_empty()))
         p.table(["Where", "Rule", "What to do"], [[code_cell("${f.path}:${f.line}"), code_cell(f.rule), cell(f.message)] for f in found])
         p.line("")
         p.line("If one is meant, say why on its line or right above: `// estate-checks-allow: <rule> - <reason>`.")
@@ -158,12 +163,9 @@ fn blood_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.S
         say(left_out)
     }
     p.publish()
-    tell_unread(BLOOD_TITLE, read.unread)
     output("findings_count", "${found.len()}")
     say("Blood: ${found.len()} finding(s) in ${manifests.len() + jobs.len()} file(s), and ${meant.len()} meant.")
-    if failing.is_empty() && first.unread.is_empty() { return 0 }
-    annotate(.Error, "", 0, "Blood", "the Blood check failed this run — see the annotations and job summary.")
-    FAIL_JOB
+    if fails { FAIL_JOB } else { 0 }
 }
 /// Git did not answer. That fails the job only where Blood code is plain to see: many a repository has none, and this step is not for it.
 fn blood_unlisted(r: Run, why: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {

@@ -19,9 +19,9 @@ install-timeout-count: 0
 --- log
 ## Run Unbounded Calls Check
 ::warning::Baseline commit 0000000000000000000000000000000000000000 could not be resolved in git history; scanning whole working tree.
+::warning title=Unbounded outside calls::1 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 ::warning file=a.ts,line=1,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
 Total findings: 1
-::warning title=Unbounded outside calls::1 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 Estate check completed successfully.
 ## Run Workflow Standards Check
 Workflow standards: 0 warning(s) across 0 workflow file(s).

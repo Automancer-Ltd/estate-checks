@@ -19,12 +19,12 @@ install-timeout-count: 0
 --- log
 ## Run Unbounded Calls Check
 Running full repository scan (no baseline commit specified).
+::warning title=Unbounded outside calls::4 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 ::warning file=.github/workflows/ci.yml,line=6,title=Unbounded outside call (workflow-curl-no-timeout)::Unbounded curl command in workflow: GitHub Actions `run:` step invokes `curl` without `--max-time` or `-m`. A hung request can exhaust runner minutes up to job timeout limits. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
 ::warning file=ops/call.py,line=2,title=Unbounded outside call (python-requests-no-timeout)::Unbounded requests call: `requests` network call without `timeout=` or with `timeout=None`. A dropped connection will block the thread indefinitely. Fix: Add `timeout=<seconds>` (e.g. `timeout=10` or a tuple `(connect, read)`) to the call.
 ::warning file=ops/call.sh,line=1,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
 ::warning file=src/index.ts,line=3,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
 Total findings: 4
-::warning title=Unbounded outside calls::4 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 Estate check completed successfully.
 ## Run Workflow Standards Check
 Workflow standards check skipped (check-workflows: false).

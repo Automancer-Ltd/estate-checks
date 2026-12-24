@@ -68,13 +68,17 @@ fn calls_step(move r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.
         Selection { jobs: with_old_texts(run, s.jobs)?, absent: s.absent }
     } catch { GitFailed { why } => { could_not_run(CALLS_TITLE, CALLS_HEADING, "$why. A pull request needs checkout with fetch-depth: 0."); return stop } }
     let read = read_all(run.place(), picked.jobs, std.tasks.Tasks.width())
-    warn_of_hidden_servers(run, excludes)
-    for f in read.found { annotate(.Warning, f.path, f.line, "Unbounded outside call (${f.rule})", f.message) }
     let count = read.found.len()
-    output("findings_count", "$count")
-    publish_calls(run, read, picked)
-    say("Total findings: $count")
+    // GitHub shows the first ten of a step, so what was not read and how many there are come before the calls themselves.
     tell_unread(CALLS_TITLE, read.unread)
+    if count > 0 && !strict {
+        warn("Unbounded outside calls", "$count call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.")
+    }
+    let others = one_if(!read.unread.is_empty()) + one_if(count > 0 && !strict) + warn_of_hidden_servers(run, excludes)
+    for f in read.found { annotate(.Warning, f.path, f.line, "Unbounded outside call (${f.rule})", f.message) }
+    output("findings_count", "$count")
+    publish_calls(run, read, picked, others)
+    say("Total findings: $count")
     if strict && (count > 0 || read.unread.len() > 0) {
         if count > 0 {
             say("::error::Estate check failed: $count unbounded outside call(s) detected.")
@@ -82,9 +86,6 @@ fn calls_step(move r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.
             say("::error::Estate check failed: ${read.unread.len()} file(s) could not be read.")
         }
         return FAIL_JOB
-    }
-    if count > 0 {
-        warn("Unbounded outside calls", "$count call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.")
     }
     say("Estate check completed successfully.")
     0
@@ -118,13 +119,13 @@ fn is_server_path(path: str) -> bool {
     (name == "route.ts" || name == "route.js") && p.contains("/app/")
 }
 /// Exclusions are for code that runs in a browser. One that hides server code is the mistake this looks for.
-fn warn_of_hidden_servers(r: Run, excludes: Vec<str>) needs { Programs, std.sys.Fs, std.sys.Stdio } {
-    if excludes.is_empty() { return }
-    let shown: u64 = 0
+/// Gives how many warnings that made.
+fn warn_of_hidden_servers(r: Run, excludes: Vec<str>) -> u64 needs { Programs, std.sys.Fs, std.sys.Stdio } {
+    if excludes.is_empty() { return 0 }
+    let hidden: Vec<str> = []
     let unknown = 0u64
-    let files = tracked(r.root) catch { GitFailed { why } => { warn("exclude-paths not checked", "Nobody knows whether exclude-paths hides server code: $why"); return } }
+    let files = tracked(r.root) catch { GitFailed { why } => { warn("exclude-paths not checked", "Nobody knows whether exclude-paths hides server code: $why"); return 1 } }
     for t in files {
-        if shown == SHOWN { break }
         if calls.language(t.path, false, "").is_none() || !paths.ignored(t.path, excludes) { continue }
         let server = is_server_path(t.path) || {
             // A sparse checkout leaves files out on purpose. One that is here and cannot be read may be the mistake.
@@ -132,14 +133,17 @@ fn warn_of_hidden_servers(r: Run, excludes: Vec<str>) needs { Programs, std.sys.
             let start = source.text(b, 0, 400)
             start.contains("\"use server\"") || start.contains("'use server'")
         }
-        if !server { continue }
-        annotate(.Warning, t.path, 1, "exclude-paths hides server code", "This file looks server-side (API route, server action, worker or backend folder) but exclude-paths skips it. Narrow exclude-paths to browser-only code.")
-        shown += 1
+        if server { hidden.push(t.path.clone()) }
     }
     if unknown > 0 { warn("exclude-paths not checked", "$unknown file(s) that exclude-paths skips could not be read, so they may be server code.") }
+    if hidden.len() > SHOWN { warn("exclude-paths hides server code", "${hidden.len()} files look server-side but exclude-paths skips them. The first $SHOWN are named.") }
+    for i in 0..std.num.min(hidden.len(), SHOWN) {
+        annotate(.Warning, hidden[i], 1, "exclude-paths hides server code", "This file looks server-side (API route, server action, worker or backend folder) but exclude-paths skips it. Narrow exclude-paths to browser-only code.")
+    }
+    one_if(unknown > 0) + one_if(hidden.len() > SHOWN) + std.num.min(hidden.len(), SHOWN)
 }
 
-fn publish_calls(r: Run, read: Readings, picked: Selection) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+fn publish_calls(r: Run, read: Readings, picked: Selection, others: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let p = Page.titled(CALLS_HEADING)
     let count = read.found.len()
     if count == 0 && read.unread.is_empty() {
@@ -151,6 +155,7 @@ fn publish_calls(r: Run, read: Readings, picked: Selection) needs { std.sys.Env,
     }
     if count > 0 {
         p.line("")
+        p.of_all(count, others)
         p.table(["Rule", "Location", "Description & Fix"], [[code_cell(f.rule), code_cell("${f.path}:${f.line}"), cell(f.message)] for f in read.found])
         p.line("")
         p.line("> [!TIP]")

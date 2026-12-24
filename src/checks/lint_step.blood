@@ -130,10 +130,11 @@ fn lint_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.St
     let p = Page.titled(LINT_HEADING)
     p.line("Automancer's shared rules. **Warning only; this never blocks.**")
     p.line("")
+    tell_unread(LINT_TITLE, ours.unread)
     if pull {
         annotate_first(found, "Shared lint (warning only)")
         p.line("${found.len()} finding(s) on lines this pull request adds, in $read_by_oxlint changed file(s) checked.")
-        p.of_all(found.len())
+        p.of_all(found.len(), one_if(!ours.unread.is_empty()))
         if in_files > 0 && found.is_empty() { p.line("The changed files hold $in_files older finding(s); none is on an added line.") }
         say("Shared lint: ${found.len()} finding(s) on added lines ($in_files in the changed files).")
     } else {
@@ -145,8 +146,9 @@ fn lint_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.St
     p.counts("Rule", counts)
     p.unread(ours.unread)
     if absent > 0 { p.line(""); p.line("$absent file(s) that this checkout does not hold were not linted.") }
+    // Bundles named `.min.`, and what oxlint leaves out by itself.
+    if read_by_oxlint < scripts.len() { p.line(""); p.line("oxlint passed over ${scripts.len() - read_by_oxlint} of them, such as bundles.") }
     p.publish()
-    tell_unread(LINT_TITLE, ours.unread)
     output("findings_count", "${found.len()}")
     say("shared-lint-count=${found.len()}")
     0

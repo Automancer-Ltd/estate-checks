@@ -257,6 +257,17 @@ test "every page of a pull request counts" {
     names.push("package.json")
     assert match first_look(names, 251, 0)? { .Decided { d } => d.tier.weight() == 2 && d.reason.contains("package.json"), .Search { .. } => false }
 }
+test "a full page, a full list and one more than either are counted right" {
+    for n in [99u64, 100u64, 101u64, 200u64, 3_000u64] {
+        let names = ["docs/a$i.md" for i in 0..n]
+        assert first_look(names, n, 0)? is .Search { .. }
+        // The last one of all decides.
+        names[(n - 1)] = "package.json"
+        assert first_look(names, n, 0)? is .Decided { d } && d.tier.weight() == 2 && d.files.len() == n
+        // GitHub lists no more than 3,000, whatever it counts.
+        assert is_unsure(names, n + 1, 0) && is_unsure(names, n - 1, 0)
+    }
+}
 test "a pull request that does not say how many files it changes is not judged" {
     let event = "{\"pull_request\":{\"number\":3,\"labels\":[]}}"
     let r = Rules.of(Inputs {})?

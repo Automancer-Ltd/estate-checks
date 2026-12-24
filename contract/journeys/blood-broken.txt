@@ -32,10 +32,10 @@ shared-lint-count=0
 Fallow: no package.json at the repository root; skipped.
 fallow-count=0
 ## Run Blood Checks
+::error title=Blood::the Blood check failed this run: 0 finding(s) that must be mended, 1 manifest(s) that could not be read. See the job summary.
 ::error file=pkg/till/package.blood,line=1,title=Blood code could not be checked::This manifest could not be read (line 2: it ends inside a bracket or a string), so nobody knows whether its tests run.
 ::warning title=Blood code could not be checked::1 file(s) could not be read, so nothing is known about them: shop/broken.blood (line 2: it ends inside a bracket or a string)
 Blood: 0 finding(s) in 11 file(s), and 0 meant.
-::error title=Blood::the Blood check failed this run — see the annotations and job summary.
 ## Run Install Timeout Check
 Install timeouts: 0 unbounded install step(s) across 0 workflow file(s).
 install-timeout-count=0

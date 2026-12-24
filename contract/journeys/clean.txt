@@ -25,6 +25,7 @@ Running differential scan against baseline commit: e1d4274b99d1a6c7462228204f945
 Total findings: 0
 Estate check completed successfully.
 ## Run Workflow Standards Check
+Workflow standards: this pull request changes no workflow.
 ## Run Shared Lint
 Shared lint: 0 finding(s) on added lines (0 in the changed files).
 shared-lint-count=0
@@ -41,6 +42,8 @@ install-timeout-count=0
 ## Estate Checks: Unbounded Outside Calls
 
 :white_check_mark: **Passed:** No unbounded network or subprocess calls detected.
+
+:heavy_minus_sign: **The workflow check did not run:** this pull request changes no workflow. Its count of 0 says nothing.
 
 ## Estate Checks: Shared lint
 

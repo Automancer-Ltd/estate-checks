@@ -48,7 +48,7 @@ fn fallow_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.
         total = found.len()
         annotate_first(found, "Fallow (warning only)")
         p.line("$total finding(s) this pull request introduces.")
-        p.of_all(total)
+        p.of_all(total, 0)
         p.line("")
         p.counts("Category", tally([f.rule.clone() for f in found]))
         say("Fallow: $total finding(s) introduced by this pull request.")

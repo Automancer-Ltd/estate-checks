@@ -27,6 +27,7 @@ Running differential scan against baseline commit: e61ec54fddfb5dfbbb601bfd1a083
 Total findings: 0
 Estate check completed successfully.
 ## Run Workflow Standards Check
+Workflow standards: this pull request changes no workflow.
 ## Run Shared Lint
 1 file(s) that this checkout does not hold were not linted.
 Shared lint: no JavaScript or TypeScript files to check.
@@ -49,6 +50,8 @@ install-timeout-count=0
 :white_check_mark: **Passed:** No unbounded network or subprocess calls detected.
 
 2 file(s) that this checkout does not hold were not read.
+
+:heavy_minus_sign: **The workflow check did not run:** this pull request changes no workflow. Its count of 0 says nothing.
 
 ## Estate Checks: Fallow
 

@@ -22,6 +22,7 @@ install-timeout-count: 0
 ::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
 ## Run Unbounded Calls Check
 Running differential scan against baseline commit: e1d4274b99d1a6c7462228204f94517c28a4f6cb
+::warning title=Unbounded outside calls::12 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 ::warning file=m.ts,line=2,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
 ::warning file=m.ts,line=4,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
 ::warning file=m.ts,line=6,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
@@ -35,9 +36,9 @@ Running differential scan against baseline commit: e1d4274b99d1a6c7462228204f945
 ::warning file=m.ts,line=22,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
 ::warning file=m.ts,line=24,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
 Total findings: 12
-::warning title=Unbounded outside calls::12 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 Estate check completed successfully.
 ## Run Workflow Standards Check
+Workflow standards: this pull request changes no workflow.
 ## Run Shared Lint
 ::warning file=m.ts,line=1,title=Shared lint (warning only)%3A eslint/no-debugger::`debugger` statement is not allowed Remove the debugger statement
 ::warning file=m.ts,line=3,title=Shared lint (warning only)%3A eslint/no-debugger::`debugger` statement is not allowed Remove the debugger statement
@@ -65,6 +66,8 @@ install-timeout-count=0
 
 :warning: **Warning:** this pull request adds **12** call(s) without a time limit (relative to baseline `e1d4274b`). Not blocking; please address.
 
+GitHub shows the first 10 annotations of a step; the table counts them all.
+
 | Rule | Location | Description & Fix |
 |---|---|---|
 | `fetch-no-signal` | `m.ts:2` | Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options. |
@@ -84,12 +87,15 @@ install-timeout-count=0
 > If a call is deliberately unbounded (e.g. a long-poll with its own watchdog), suppress it with a reason:
 > `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.
 
+:heavy_minus_sign: **The workflow check did not run:** this pull request changes no workflow. Its count of 0 says nothing.
+
 ## Estate Checks: Shared lint
 
 Automancer's shared rules. **Warning only; this never blocks.**
 
 12 finding(s) on lines this pull request adds, in 1 changed file(s) checked.
-GitHub shows 10 annotations; the table counts them all.
+GitHub shows the first 10 annotations of a step; the table counts them all.
+
 
 | Rule | Findings |
 |---|---|

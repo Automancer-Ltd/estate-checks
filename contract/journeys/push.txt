@@ -20,22 +20,22 @@ install-timeout-count: 0
 --- log
 ## Run Unbounded Calls Check
 Running full repository scan (no baseline commit specified).
+::warning title=Unbounded outside calls::5 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 ::warning file=.github/workflows/ci.yml,line=6,title=Unbounded outside call (workflow-curl-no-timeout)::Unbounded curl command in workflow: GitHub Actions `run:` step invokes `curl` without `--max-time` or `-m`. A hung request can exhaust runner minutes up to job timeout limits. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
 ::warning file=ops/call.py,line=2,title=Unbounded outside call (python-requests-no-timeout)::Unbounded requests call: `requests` network call without `timeout=` or with `timeout=None`. A dropped connection will block the thread indefinitely. Fix: Add `timeout=<seconds>` (e.g. `timeout=10` or a tuple `(connect, read)`) to the call.
 ::warning file=ops/call.sh,line=1,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.
 ::warning file=ops/tool,line=2,title=Unbounded outside call (shell-wget-no-timeout)::Unbounded wget command: `wget` invoked without `--timeout`. Stalled remote hosts will hold the download process indefinitely. Fix: Add `--timeout=<seconds>` or `-T <seconds>` to the wget command.
 ::warning file=src/index.ts,line=3,title=Unbounded outside call (fetch-no-signal)::Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.
 Total findings: 5
-::warning title=Unbounded outside calls::5 call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.
 Estate check completed successfully.
 ## Run Workflow Standards Check
+::warning title=Workflow standards::4 ci-standards rule warning(s) in this repository's workflows — see the annotations and job summary. Warning only; this does not block the PR.
 ::warning file=.github/workflows/ci.yml,line=3,title=Job declares no timeout-minutes::job 'check' declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes.
 ::warning file=.github/workflows/ci.yml,line=4,title=runs-on names a hosted runner label::job 'check' runs on the literal label 'ubuntu-latest'. An organisation job takes `runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}` so the monthly runner switch reaches it.
 ::warning file=.github/workflows/ci.yml,line=1,title=Workflow declares no concurrency group::This workflow declares no concurrency group, so every push runs the whole matrix to completion. Add the standard block (group keyed on workflow, event and pull-request number or ref; cancel-in-progress true only on pull requests). A deploy scheduler or worker keeps its own group with cancel-in-progress: false.
 ::warning file=.github/workflows/ci.yml,line=1,title=push is not filtered to a branch::`push:` carries no branch filter, so every branch push bills the whole matrix a second time alongside the pull request. Filter it to the default branch.
 Workflow standards: 4 warning(s) across 1 workflow file(s).
 workflow-standards-count=4
-::warning title=Workflow standards::4 ci-standards rule warning(s) in this repository's workflows — see the annotations and job summary. Warning only; this does not block the PR.
 Workflow standards check completed successfully.
 ## Run Shared Lint
 Shared lint: 1 finding(s) across 3 file(s) checked.
