@@ -149,24 +149,6 @@ var auditedStringRegexes = [
   }
 ];
 
-// node_modules/effect/dist/Pipeable.js
-var pipeArguments = (self, args2) => {
-  let ret = self;
-  for (let i = 0; i < args2.length; i++) ret = args2[i](ret);
-  return ret;
-};
-var Prototype = {
-  pipe() {
-    return pipeArguments(this, arguments);
-  }
-};
-var Class = /* @__PURE__ */ (function() {
-  function PipeableBase() {
-  }
-  PipeableBase.prototype = Prototype;
-  return PipeableBase;
-})();
-
 // node_modules/effect/dist/Function.js
 var dual = function(arity, body) {
   switch (arity) {
@@ -206,7 +188,9 @@ var constNull = /* @__PURE__ */ constant(null);
 var constUndefined = /* @__PURE__ */ constant(void 0);
 var constVoid = constUndefined;
 function pipe(a, ...args2) {
-  return pipeArguments(a, args2);
+  let ret = a;
+  for (let i = 0; i < args2.length; i++) ret = args2[i](ret);
+  return ret;
 }
 function memoize(f) {
   const cache2 = /* @__PURE__ */ new WeakMap();
@@ -251,7 +235,7 @@ var getAllObjectKeys = (obj) => {
     }
   }
   let current = proto;
-  while (current !== null && current !== Object.prototype) {
+  while (current !== null && current !== Object.prototype && !(typeof current === "function" && Object.getOwnPropertyDescriptor(current, "caller")?.get)) {
     for (const key5 of ownKeys(current)) keys3.add(key5);
     current = Object.getPrototypeOf(current);
   }
@@ -261,11 +245,16 @@ var getAllObjectKeys = (obj) => {
   return keys3;
 };
 var byReferenceInstances = /* @__PURE__ */ new WeakSet();
-var isDomReference = (u) => {
+var iteratorPrototype = /* @__PURE__ */ Object.getPrototypeOf(/* @__PURE__ */ Object.getPrototypeOf(/* @__PURE__ */ [][Symbol.iterator]()));
+var asyncIteratorPrototype = /* @__PURE__ */ Object.getPrototypeOf(/* @__PURE__ */ Object.getPrototypeOf(async function* () {
+}.prototype));
+var opaqueKey = (u) => {
   for (let p = Object.getPrototypeOf(u); p !== null; p = Object.getPrototypeOf(p)) {
-    if (Object.hasOwn(p, "DOCUMENT_NODE") && Object.hasOwn(p, "nodeType") || Object.getOwnPropertyDescriptor(p, Symbol.toStringTag)?.value === "AbstractRange" || Object.hasOwn(p, "compareBoundaryPoints") && Object.hasOwn(p, "startOffset")) return true;
+    const tag3 = Object.getOwnPropertyDescriptor(p, Symbol.toStringTag)?.value;
+    const serialize = tag3 === "URLSearchParams" && Object.getOwnPropertyDescriptor(p, "toString")?.value;
+    if (typeof serialize === "function") return "" + serialize.call(u);
+    if (p === iteratorPrototype || p === asyncIteratorPrototype || tag3 === "AbstractRange" || tag3 === "Headers" || tag3 === "FormData" || Object.hasOwn(p, "DOCUMENT_NODE") && Object.hasOwn(p, "nodeType") || Object.hasOwn(p, "compareBoundaryPoints") && Object.hasOwn(p, "startOffset")) return u;
   }
-  return false;
 };
 var objectKind = (u) => Array.isArray(u) ? 5 : ArrayBuffer.isView(u) ? u instanceof DataView ? 7 : 6 : Object.getPrototypeOf(u) === Object.prototype ? 0 : u instanceof Date ? 1 : u instanceof RegExp ? 2 : u instanceof Map ? 3 : u instanceof Set ? 4 : u instanceof ArrayBuffer ? 8 : typeof SharedArrayBuffer !== "undefined" && u instanceof SharedArrayBuffer ? 9 : 0;
 var toBytes = (u, kind) => {
@@ -345,7 +334,8 @@ var hash = (self) => {
           } else if (kind === 4) {
             h = hashUnordered(setSeed, self, hashSetElement);
           } else {
-            h = isDomReference(self) ? random(self) : structure(self);
+            const key5 = opaqueKey(self);
+            h = typeof key5 === "string" ? string(key5) : key5 ? random(self) : structure(self);
           }
         } finally {
           visitedObjects.delete(self);
@@ -520,14 +510,15 @@ function compareStructure(self, that) {
   } else if (kind === 4) {
     return self.size === that.size && compareHashed(self, that, hash, compareBoth);
   }
-  return !isDomReference(self) && !isDomReference(that) && compareRecords(self, that);
+  const key5 = opaqueKey(self);
+  return key5 === opaqueKey(that) && (key5 !== void 0 || compareRecords(self, that));
 }
 function compareArrays(self, that) {
   if (self.length !== that.length) {
     return false;
   }
   for (let i = 0; i < self.length; i++) {
-    if (!compareBoth(self[i], that[i])) {
+    if (i in self !== i in that || !compareBoth(self[i], that[i])) {
       return false;
     }
   }
@@ -600,6 +591,23 @@ var asEquivalence = () => equals;
 var byReferenceUnsafe = (obj) => {
   byReferenceInstances.add(obj);
   return obj;
+};
+
+// node_modules/effect/dist/Pipeable.js
+var pipeArguments = (self, args2) => {
+  let ret = self;
+  for (let i = 0; i < args2.length; i++) ret = args2[i](ret);
+  return ret;
+};
+var Prototype = {
+  pipe() {
+    return pipeArguments(this, arguments);
+  }
+};
+var Class = class {
+  pipe() {
+    return pipeArguments(this, arguments);
+  }
 };
 
 // node_modules/effect/dist/internal/record.js
@@ -704,6 +712,7 @@ var emptyContext = {
 
 // node_modules/effect/dist/Formatter.js
 function format(input, options) {
+  if (activeDiagnostic) return activeDiagnostic(input, options?.ignoreToString === true);
   const space = options?.space ?? 0;
   const ancestors = /* @__PURE__ */ new WeakSet();
   const gap = !space ? "" : typeof space === "number" ? " ".repeat(space) : space;
@@ -729,7 +738,7 @@ function format(input, options) {
   }
   function recurUnsafe(v, d = 0) {
     if (typeof v === "string") return JSON.stringify(v);
-    if (typeof v === "number" || v == null || typeof v === "boolean" || typeof v === "symbol") return String(v);
+    if (typeof v === "number" || v == null || typeof v === "boolean" || typeof v === "symbol") return Object.is(v, -0) ? "-0" : String(v);
     if (typeof v === "bigint") return String(v) + "n";
     if (typeof v === "object" || typeof v === "function") {
       if (ancestors.has(v)) return CIRCULAR;
@@ -767,6 +776,7 @@ ${ind(d)}}`;
   }
   return recur2(input, 0);
 }
+var activeDiagnostic;
 var CIRCULAR = "[Circular]";
 function formatPropertyKey(name) {
   return typeof name === "string" ? JSON.stringify(name) : String(name);
@@ -935,8 +945,12 @@ var canWriteStackTraceLimit = /* @__PURE__ */ isStackTraceLimitWritable();
 var getStackTraceLimit = () => Error.stackTraceLimit;
 var setStackTraceLimit = (value3) => {
   if (canWriteStackTraceLimit) {
-    ;
-    Error.stackTraceLimit = value3;
+    try {
+      ;
+      Error.stackTraceLimit = value3;
+    } catch {
+      canWriteStackTraceLimit = false;
+    }
   }
 };
 
@@ -985,9 +999,13 @@ var pickInternalCall = () => {
   };
   const limit = getStackTraceLimit();
   if (limit === 0) return forced[InternalTypeId];
+  let error;
   setStackTraceLimit(2);
-  const error = standard[InternalTypeId](() => new Error());
-  setStackTraceLimit(limit);
+  try {
+    error = standard[InternalTypeId](() => new Error());
+  } finally {
+    setStackTraceLimit(limit);
+  }
   return error.stack?.includes(InternalTypeId) === true ? standard[InternalTypeId] : forced[InternalTypeId];
 };
 var internalCall = /* @__PURE__ */ pickInternalCall();
@@ -1371,12 +1389,12 @@ var Error2 = /* @__PURE__ */ (function() {
     }
   };
 })();
-var TaggedError = (tag2) => {
+var TaggedError = (tag3) => {
   class Base extends Error2 {
-    _tag = tag2;
+    _tag = tag3;
   }
   ;
-  Base.prototype.name = tag2;
+  Base.prototype.name = tag3;
   return Base;
 };
 var NoSuchElementErrorTypeId = "~effect/Cause/NoSuchElementError";
@@ -1811,7 +1829,7 @@ var isContext = (u) => hasProperty(u, TypeId3);
 var isReference = (u) => !!u[ReferenceTypeId];
 var empty = () => emptyContext2;
 var emptyContext2 = /* @__PURE__ */ makeUnsafe(/* @__PURE__ */ new Map());
-var make3 = (key5, service2) => makeUnsafe(/* @__PURE__ */ new Map([[key5.key, service2]]));
+var make3 = (key5, service2) => makeUnsafe((/* @__PURE__ */ new Map()).set(key5.key, service2));
 var add = /* @__PURE__ */ dual(3, (self, key5, service2) => addUnsafe(self, key5.key, service2));
 var addUnsafe = (self, key5, service2) => {
   const impl = self;
@@ -1976,7 +1994,6 @@ var hashBucketsAdd = (buckets, value3) => {
   bucket.push(value3);
   return true;
 };
-var empty2 = () => [];
 var map3 = /* @__PURE__ */ dual(2, (self, f) => self.map(f));
 var makeEquivalence3 = Array_;
 var dedupe = (self) => {
@@ -2717,13 +2734,23 @@ var causePrettyMessage = (u) => {
 var locationRegExp = /\((.*)\)/g;
 var cleanErrorStack = (stack, error, annotations) => {
   const message = `${error.name}: ${error.message}`;
-  const lines = (stack.startsWith(message) ? stack.slice(message.length) : stack).split("\n");
-  const out = [message];
-  for (let i = 1; i < lines.length; i++) {
-    if (/Generator\.next|~effect\/(?:Effect|Utils)/.test(lines[i])) {
+  const flat = message.replace(/[\r\n]+/g, " ");
+  let title = message;
+  for (const header of [message, error.toString(), flat]) {
+    if (!stack.startsWith(header)) continue;
+    const end = header.length;
+    if (stack.length === end || stack[end] === "\n" || stack.startsWith("\r\n", end)) {
+      if (header === flat) title = flat;
+      stack = stack.slice(end + (stack[end] === "\r" ? 2 : 1));
       break;
     }
-    out.push(lines[i]);
+  }
+  const out = [title];
+  for (const line of stack ? stack.split("\n") : []) {
+    if (/Generator\.next|~effect\/(?:Effect|Utils)/.test(line)) {
+      break;
+    }
+    out.push(line);
   }
   return annotations ? addStackAnnotations(out.join("\n"), annotations) : out.join("\n");
 };
@@ -2803,6 +2830,9 @@ var AsyncResource = /* @__PURE__ */ (() => {
 var captureAsyncContext = () => AsyncResource === void 0 ? void 0 : new AsyncResource("effect/Fiber");
 var getCurrentFiber = () => globalThis[currentFiberTypeId];
 var FiberImpl = class {
+  toString() {
+    return `Fiber(${this.id})`;
+  }
   constructor(context2, interruptible2 = true, parent) {
     this.setContext(context2);
     this.id = ++nextFiberId;
@@ -2825,6 +2855,14 @@ var FiberImpl = class {
   }
   get [FiberTypeId]() {
     return fiberVariance;
+  }
+  // A fiber is a running process, not a value: compare it by identity so
+  // equality never walks its mutable state (stack, context, supervisor, ...)
+  [symbol2](that) {
+    return this === that;
+  }
+  [symbol]() {
+    return number(this.id);
   }
   get currentDispatcher() {
     return this._dispatcher ??= this.cache.scheduler.makeDispatcher();
@@ -3037,12 +3075,12 @@ var FiberImpl = class {
   pipe() {
     return pipeArguments(this, arguments);
   }
-  setContext(context2) {
+  setContext(context2, knownCache) {
     const previous = this.context;
     this.context = context2;
     if (previous !== void 0 && hasSameCache(previous, context2)) return;
     const root = context2.cacheRoot;
-    const cache2 = root._fiberCache ??= deriveFiberContextCache(previous, context2) ?? makeFiberContextCache(context2);
+    const cache2 = root._fiberCache ??= knownCache ?? deriveFiberContextCache(previous, context2) ?? makeFiberContextCache(context2);
     if (this.cache?.scheduler !== cache2.scheduler) {
       this._dispatcher = void 0;
     }
@@ -3125,15 +3163,6 @@ var fiberAwaitAll = (self) => suspend(() => {
     loop();
     return sync(() => cancel?.());
   }, fibers);
-});
-var fiberInterruptAll = (fibers) => withFiber((parent) => {
-  const annotations = fiberStackAnnotations(parent);
-  let fiberArr = empty2();
-  for (const fiber2 of fibers) {
-    fiber2.interruptUnsafe(parent.id, annotations);
-    fiberArr.push(fiber2);
-  }
-  return asVoid(fiberAwaitAll(fiberArr));
 });
 var succeed3 = exitSucceed;
 var failCause = exitFailCause;
@@ -3280,49 +3309,6 @@ var defineFunctionLength = (length2, fn2) => Object.defineProperty(fn2, "length"
   value: length2,
   configurable: true
 });
-var fnUntracedEager = (bodyOrOptions, ...pipeables) => {
-  const body = fnBody(bodyOrOptions, pipeables);
-  return defineFunctionLength(body.length, pipeables.length === 0 ? function() {
-    return fromIteratorEagerUnsafe(() => body.apply(this, arguments));
-  } : function(...args2) {
-    let effect2 = fromIteratorEagerUnsafe(() => body.apply(this, args2));
-    for (const pipeable of pipeables) {
-      effect2 = pipeable(effect2, ...args2);
-    }
-    return effect2;
-  });
-};
-var fromIteratorEagerUnsafe = (evaluate2) => {
-  try {
-    const iterator = evaluate2();
-    let value3 = void 0;
-    while (true) {
-      const state = iterator.next(value3);
-      if (state.done) {
-        return succeed3(state.value);
-      }
-      const primitive = state.value;
-      if (primitive && primitive._tag === "Success") {
-        value3 = primitive.value;
-        continue;
-      } else if (primitive && primitive._tag === "Failure") {
-        return state.value;
-      } else {
-        let isFirstExecution = true;
-        return suspend(() => {
-          if (isFirstExecution) {
-            isFirstExecution = false;
-            return flatMap3(state.value, (value4) => fromIteratorUnsafe(iterator, value4));
-          } else {
-            return suspend(() => fromIteratorUnsafe(evaluate2()));
-          }
-        });
-      }
-    }
-  } catch (error) {
-    return die(error);
-  }
-};
 var fromIteratorUnsafe = /* @__PURE__ */ (function() {
   const Proto7 = /* @__PURE__ */ makePrimitiveProto({
     op: "Iterator",
@@ -3373,26 +3359,28 @@ var returnPayload = function() {
 var continuationMarksStack = /* @__PURE__ */ (() => {
   const limit = /* @__PURE__ */ getStackTraceLimit();
   if (limit === 0) return false;
-  const marker = "~effect/Effect/stackProbe";
   const probe = {
-    [marker]: function stackProbe() {
-      return new Error();
+    [contA]() {
+      return new Error().stack;
     }
   };
   setStackTraceLimit(1);
-  const error = /* @__PURE__ */ probe[marker]();
-  setStackTraceLimit(limit);
-  return error.stack?.includes("[as " + marker + "]") === true;
+  try {
+    return probe[contA]()?.includes(contA) === true;
+  } finally {
+    setStackTraceLimit(limit);
+  }
 })();
-var mapCont = function(value3, fiber2) {
-  const f = this.payload;
-  return fiber2.succeedWith(continuationMarksStack ? f(value3) : internalCall(() => f(value3)));
-};
+var mapCont = {
+  [contA](value3, fiber2) {
+    const f = this.payload;
+    return fiber2.succeedWith(continuationMarksStack ? f(value3) : internalCall(() => f(value3)));
+  }
+}[contA];
 var andThenCont = function(value3) {
   const f = this.payload;
   return f(value3);
 };
-var asVoid = (self) => new ContImpl(self, returnPayload, exitVoid);
 var flatMap3 = /* @__PURE__ */ dual(2, (self, f) => new ContImpl(self, andThenCont, f));
 var effectIsExit = (effect2) => effect2[ExitTypeId] !== void 0;
 var flatMapEager = /* @__PURE__ */ dual(2, (self, f) => {
@@ -3456,48 +3444,55 @@ var provideService = function(first, second, third) {
   return provideServiceImpl(first, second, third);
 };
 var provideServiceImpl = (self, service2, implementation) => updateContext(self, add(service2, implementation));
-var catchCause = /* @__PURE__ */ dual(2, (self, f) => catchCauseUnary(self, f.length !== 1 ? (cause) => f(cause) : f));
-var catchCauseUnary = (self, f) => new OnFailureImpl(self, f);
+var catchCause = /* @__PURE__ */ dual(2, (self, f) => new OnFailureImpl(self, f));
 var OnFailureProto = /* @__PURE__ */ makePrimitiveProto({
   op: "OnFailure",
-  [evaluate]: evaluateCont
+  [evaluate]: evaluateCont,
+  [contE]: andThenCont
 });
 var OnFailureImpl = function(self, f) {
   this[args] = self;
-  this[contE] = f;
+  this.payload = f;
 };
 OnFailureImpl.prototype = OnFailureProto;
-var catchCauseFilter = /* @__PURE__ */ dual(3, (self, filter6, f) => catchCauseUnary(self, (cause) => {
+var catchCauseFilter = /* @__PURE__ */ dual(3, (self, filter6, f) => new OnFailureImpl(self, (cause) => {
   const eb = filter6(cause);
   return isFailure2(eb) ? failCause(eb.failure) : f(eb.success, cause);
 }));
 var catch_ = /* @__PURE__ */ dual(2, (self, f) => catchCauseFilter(self, findRecoverableError, (e) => f(e)));
-var mapError2 = /* @__PURE__ */ dual(2, (self, f) => catchCauseUnary(self, (cause) => failCause(causeMap(cause, f))));
+var mapError2 = /* @__PURE__ */ dual(2, (self, f) => new OnFailureImpl(self, (cause) => failCause(causeMap(cause, f))));
 var mapBoth = /* @__PURE__ */ dual(2, (self, options) => matchCauseEffect(self, {
   onFailure: (cause) => failCause(causeMap(cause, options.onFailure)),
   onSuccess: (a) => sync(() => options.onSuccess(a))
 }));
-var matchCauseEffect = /* @__PURE__ */ dual(2, (self, options) => new OnSuccessAndFailureImpl(self, options.onSuccess.length !== 1 ? (a) => options.onSuccess(a) : options.onSuccess, options.onFailure.length !== 1 ? (cause) => options.onFailure(cause) : options.onFailure));
+var matchCauseEffect = /* @__PURE__ */ dual(2, (self, options) => new OnSuccessAndFailureImpl(self, options.onSuccess, options.onFailure));
 var OnSuccessAndFailureProto = /* @__PURE__ */ makePrimitiveProto({
   op: "OnSuccessAndFailure",
-  [evaluate]: evaluateCont
+  [evaluate]: evaluateCont,
+  [contA]: andThenCont,
+  [contE](cause) {
+    const f = this.onFailure;
+    return f(cause);
+  }
 });
 var OnSuccessAndFailureImpl = function(self, onSuccess, onFailure) {
   this[args] = self;
-  this[contA] = onSuccess;
-  this[contE] = onFailure;
+  this.payload = onSuccess;
+  this.onFailure = onFailure;
 };
 OnSuccessAndFailureImpl.prototype = OnSuccessAndFailureProto;
-var matchSuccess = function(value3, fiber2) {
-  const handlers = this.payload;
-  return fiber2.succeedWith(continuationMarksStack ? handlers.onSuccess(value3) : internalCall(() => handlers.onSuccess(value3)));
-};
-var makeMatch = (op, onFailure) => {
+var matchSuccess = {
+  [contA](value3, fiber2) {
+    const handlers = this.payload;
+    return fiber2.succeedWith(continuationMarksStack ? handlers.onSuccess(value3) : internalCall(() => handlers.onSuccess(value3)));
+  }
+}[contA];
+var makeMatch = (op, cont) => {
   const Proto7 = makePrimitiveProto({
     op,
     [evaluate]: evaluateCont,
     [contA]: matchSuccess,
-    [contE]: onFailure
+    [contE]: cont[contE]
   });
   const MatchImpl2 = function(self, handlers) {
     this[args] = self;
@@ -3506,11 +3501,19 @@ var makeMatch = (op, onFailure) => {
   MatchImpl2.prototype = Proto7;
   return MatchImpl2;
 };
-var MatchImpl = /* @__PURE__ */ makeMatch("Match", function(cause, fiber2) {
-  const error = findRecoverableError(cause);
-  if (isFailure2(error)) return failCause(error.failure);
-  const handlers = this.payload;
-  return fiber2.succeedWith(continuationMarksStack ? handlers.onFailure(error.success) : internalCall(() => handlers.onFailure(error.success)));
+var MatchImpl = /* @__PURE__ */ makeMatch("Match", {
+  [contE](cause, fiber2) {
+    const error = findRecoverableError(cause);
+    if (isFailure2(error)) return failCause(error.failure);
+    const handlers = this.payload;
+    return fiber2.succeedWith(continuationMarksStack ? handlers.onFailure(error.success) : internalCall(() => handlers.onFailure(error.success)));
+  }
+});
+var MatchCauseImpl = /* @__PURE__ */ makeMatch("MatchCause", {
+  [contE](cause, fiber2) {
+    const handlers = this.payload;
+    return fiber2.succeedWith(continuationMarksStack ? handlers.onFailure(cause) : internalCall(() => handlers.onFailure(cause)));
+  }
 });
 var match4 = /* @__PURE__ */ dual(2, (self, options) => new MatchImpl(self, options));
 var exit = (self) => effectIsExit(self) ? exitSucceed(self) : exitPrimitive(self);
@@ -3561,9 +3564,9 @@ var runFinalizer = (finalizer, exit_) => {
     return exitDie(defect);
   }
 };
-var combineFinalizerCause = (exit_, finalizer) => exitIsSuccess(exit_) ? finalizer : catchCauseUnary(finalizer, (cause) => failCause(causeElectDefects(causeCombine(exit_.cause, cause))));
+var combineFinalizerCause = (exit_, finalizer) => exitIsSuccess(exit_) ? finalizer : new OnFailureImpl(finalizer, (cause) => failCause(causeElectDefects(causeCombine(exit_.cause, cause))));
 var scopeCloseFinalizers = /* @__PURE__ */ fnUntraced(function* (self, finalizers, exit_) {
-  let exits = [];
+  const exits = [];
   const fibers = [];
   const arr = Array.from(finalizers);
   const parent = getCurrentFiber();
@@ -3572,11 +3575,22 @@ var scopeCloseFinalizers = /* @__PURE__ */ fnUntraced(function* (self, finalizer
     if (self.strategy === "sequential") {
       exits.push(yield* exit(runFinalizer(finalizer, exit_)));
     } else if (key5 !== parent) {
-      fibers.push(forkUnsafe(parent, runFinalizer(finalizer, exit_), true, true, "inherit"));
+      const eff = runFinalizer(finalizer, exit_);
+      if (eff != null && effectIsExit(eff)) {
+        exits.push(eff);
+      } else {
+        const fiber2 = forkUnsafe(parent, eff, true, true, "inherit");
+        fibers.push(fiber2);
+        exits.push(fiber2);
+      }
     }
   }
   if (fibers.length > 0) {
-    exits = yield* fiberAwaitAll(fibers);
+    yield* fiberAwaitAll(fibers);
+    for (let i = 0; i < exits.length; i++) {
+      const slot = exits[i];
+      if (slot instanceof FiberImpl) exits[i] = slot._exit;
+    }
   }
   return yield* exitAsVoidAll(exits);
 });
@@ -3586,7 +3600,7 @@ var scopeForkUnsafe = (scope2, finalizerStrategy) => {
     child.state = scope2.state;
     return child;
   }
-  scopeAddFinalizerUnsafe(scope2, child, (exit3) => scopeClose(child, exit3));
+  scopeAddFinalizerUnsafe(scope2, child, (exit3) => child.state._tag === "Open" ? scopeClose(child, exit3) : scopeCloseUnsafe(child, exit3) ?? void_);
   return child;
 };
 var scopeAddFinalizerUnsafe = (scope2, key5, finalizer) => {
@@ -3681,12 +3695,6 @@ var onExitUnsafe = (fiber2, f) => {
   fiber2._stack.push(new OnExitImpl(void 0, f, void 0));
 };
 var onExit = /* @__PURE__ */ dual(2, onExitPrimitive);
-var uninterruptible = (self) => withFiber((fiber2) => {
-  if (!fiber2.interruptible) return self;
-  fiber2.interruptible = false;
-  fiber2._stack.push(setInterruptibleTrue);
-  return self;
-});
 var setInterruptible = /* @__PURE__ */ makePrimitive({
   op: "SetInterruptible",
   [contAll](fiber2) {
@@ -3743,111 +3751,87 @@ var iterateEager = () => (options) => {
 var iterateConcurrentImpl = (options) => {
   const onItem = options.onItem;
   const step = options.step;
-  return (state, items, opts) => {
-    let index2 = 0;
-    const end = opts.end ?? items.length;
-    const concurrency = opts.concurrency;
-    let done2 = false;
-    let parentFiber;
-    let fibers;
-    let resume;
-    let terminal;
-    let effect2;
-    const failDefect = (error) => {
-      const defect = exitDie(error);
-      terminal = defect;
-      done2 = true;
-      return fibers && fibers.size > 0 ? flatMap3(uninterruptible(fiberInterruptAll(Array.from(fibers))), () => terminal ?? defect) : defect;
-    };
-    const go = () => {
-      let paused = false;
-      for (; !terminal && index2 < end; index2++) {
-        const item = items[index2];
-        const eff = effect2 ?? onItem(state, item, index2);
-        if (effectIsExit(eff)) {
-          terminal = step(state, item, eff, index2);
-          if (terminal) break;
-        } else if (!parentFiber) {
-          fibers = /* @__PURE__ */ new Set();
-          return callbackNoSignal((cb) => {
-            parentFiber = getCurrentFiber();
-            effect2 = eff;
-            resume = cb;
-            let result2;
-            try {
-              result2 = go();
-            } catch (error) {
-              return cb(failDefect(error));
-            }
-            if (result2) return cb(result2);
-            return suspend(() => {
-              terminal ??= exitVoid;
-              return flatMap3(fibers ? fiberInterruptAll(fibers) : void_, () => terminal?._tag === "Failure" ? terminal : void_);
-            });
-          }, fibers);
-        } else {
-          effect2 = void 0;
-          const fiber2 = forkUnsafe(parentFiber, eff, true, true, "inherit");
-          if (fiber2._exit) {
-            terminal = step(state, item, fiber2._exit, index2);
-            if (terminal) break;
-            continue;
+  const runConcurrent = (state, items, index2, end, concurrency, first) => {
+    const fibers = /* @__PURE__ */ new Set();
+    return callbackNoSignal((resume) => {
+      const parent = getCurrentFiber();
+      let effect2 = first;
+      let terminal;
+      let pumping = false;
+      let interrupting = false;
+      const failCause3 = (cause) => {
+        terminal = exitFailCause(terminal?._tag === "Failure" ? causeElectDefects(causeCombine(terminal.cause, cause)) : cause);
+      };
+      const record2 = (item, exit3, i) => {
+        try {
+          if (!terminal) {
+            terminal = step(state, item, exit3, i) ?? void 0;
+          } else if (exit3._tag === "Failure") {
+            const reasons = exit3.cause.reasons.filter((reason) => reason._tag !== "Interrupt");
+            if (reasons.length > 0) failCause3(causeFromReasons(reasons));
           }
-          fibers.add(fiber2);
-          const currentIndex = index2;
-          fiber2.addObserver((exit3) => {
-            fibers.delete(fiber2);
-            try {
-              if (terminal) {
-                if (exit3._tag === "Failure") {
-                  const reasons = exit3.cause.reasons.filter((reason) => reason._tag !== "Interrupt");
-                  if (reasons.length > 0) {
-                    const cause = causeFromReasons(reasons);
-                    terminal = exitFailCause(terminal._tag === "Failure" ? causeElectDefects(causeCombine(terminal.cause, cause)) : cause);
-                  }
-                }
-              } else {
-                const result2 = step(state, item, exit3, currentIndex);
-                if (result2) {
-                  terminal = result2;
-                  go();
-                }
-              }
-              if (paused) {
-                const eff2 = go();
-                if (eff2) resume(eff2);
-              } else if (done2 && fibers.size === 0) {
-                resume(terminal ?? void_);
-              }
-            } catch (error) {
-              resume(failDefect(error));
+        } catch (error) {
+          failCause3(causeDie(error));
+        }
+      };
+      const pump = () => {
+        if (pumping) return;
+        pumping = true;
+        try {
+          while (index2 < end && fibers.size < concurrency) {
+            if (terminal) break;
+            const i = index2++;
+            const item = items[i];
+            const eff = effect2 ?? onItem(state, item, i);
+            effect2 = void 0;
+            if (effectIsExit(eff)) {
+              record2(item, eff, i);
+              continue;
             }
-          });
-          if (fibers.size < concurrency) continue;
-          paused = true;
-          index2++;
-          return;
+            if (terminal) break;
+            const fiber2 = forkUnsafe(parent, eff, true, true, "inherit");
+            if (fiber2._exit) {
+              record2(item, fiber2._exit, i);
+              continue;
+            }
+            fibers.add(fiber2);
+            fiber2.addObserver((exit3) => {
+              fibers.delete(fiber2);
+              record2(item, exit3, i);
+              pump();
+            });
+          }
+        } catch (error) {
+          failCause3(causeDie(error));
         }
+        pumping = false;
+        if (fibers.size === 0) {
+          resume(terminal ?? exitVoid);
+        } else if (terminal && !interrupting) {
+          interrupting = true;
+          const annotations = fiberStackAnnotations(parent);
+          fibers.forEach((fiber2) => fiber2.interruptUnsafe(parent.id, annotations));
+        }
+      };
+      pump();
+      return callbackNoSignal((onInterrupted) => {
+        terminal ??= exitVoid;
+        resume = onInterrupted;
+        pump();
+      }, fibers);
+    }, fibers);
+  };
+  return (state, items, opts) => {
+    const end = opts.end ?? items.length;
+    for (let index2 = 0; index2 < end; index2++) {
+      const item = items[index2];
+      const effect2 = onItem(state, item, index2);
+      if (!effectIsExit(effect2)) {
+        return runConcurrent(state, items, index2, end, opts.concurrency || 1, effect2);
       }
-      done2 = true;
-      if (terminal) {
-        if (fibers && fibers.size > 0) {
-          const annotations = fiberStackAnnotations(parentFiber);
-          fibers.forEach((f) => f.interruptUnsafe(parentFiber.id, annotations));
-          return;
-        }
-        if (resume || terminal._tag === "Failure") {
-          return terminal;
-        }
-      } else if (resume) {
-        if (!fibers) {
-          return exitVoid;
-        } else if (fibers.size === 0) {
-          resume(void_);
-        }
-      }
-    };
-    return go();
+      const terminal = step(state, item, effect2, index2);
+      if (terminal) return terminal._tag === "Failure" ? terminal : void 0;
+    }
   };
 };
 var iterateConcurrent = () => (options) => iterateConcurrentImpl(options);
@@ -4096,6 +4080,7 @@ var fail4 = exitFail;
 var void_2 = exitVoid;
 var isSuccess3 = exitIsSuccess;
 var isFailure3 = exitIsFailure;
+var mapError3 = exitMapError;
 
 // node_modules/effect/dist/Deferred.js
 var TypeId5 = "~effect/Deferred";
@@ -4478,9 +4463,26 @@ var makeZonedFromString = (input) => {
     }) : none2();
   }
   const [, isoString, timeZone] = match7;
-  return makeZoned(isoString, {
+  return map(makeZoned(isoString, {
     timeZone
-  });
+  }), (self) => matchNamedZoneOffset(self, isoString));
+};
+var secondsOffsetCutoff = 946944e5;
+var matchNamedZoneOffset = (self, isoString) => {
+  const literal = self.epochMilliseconds;
+  if (self.zone._tag !== "Named" || literal >= secondsOffsetCutoff) return self;
+  const written = parseOffset(isoString);
+  if (written === null) return self;
+  const literalOffset = zonedOffset(self);
+  if (literalOffset === written) return self;
+  const writtenIso = offsetToString(written);
+  for (const delta of [0, -3e4, 3e4]) {
+    const offset = delta === 0 ? literalOffset : zonedOffset(makeZonedProto(literal + delta, self.zone));
+    if (offsetToString(offset) !== writtenIso) continue;
+    const candidate = makeZonedProto(literal + written - offset, self.zone);
+    if (zonedOffset(candidate) === offset) return candidate;
+  }
+  return self;
 };
 var toUtc = (self) => makeUtc(self.epochMilliseconds);
 var validZoneCache = /* @__PURE__ */ new Map();
@@ -4767,7 +4769,7 @@ var exit2 = exit;
 var map6 = map4;
 var catch_2 = catch_;
 var catchCause2 = catchCause;
-var mapError3 = mapError2;
+var mapError4 = mapError2;
 var match5 = match4;
 var runFork2 = runFork;
 var runPromiseExit2 = runPromiseExit;
@@ -4777,7 +4779,6 @@ var mapErrorEager2 = mapErrorEager;
 var mapBothEager2 = mapBothEager;
 var flatMapEager2 = flatMapEager;
 var catchEager2 = catchEager;
-var fnUntracedEager2 = fnUntracedEager;
 
 // node_modules/effect/dist/crypto/WebCrypto.js
 var WebCrypto = /* @__PURE__ */ Reference("effect/crypto/WebCrypto", {
@@ -5344,7 +5345,7 @@ __export(Schema_exports, {
   revealBottom: () => revealBottom,
   revealCodec: () => revealCodec,
   suspend: () => suspend3,
-  tag: () => tag,
+  tag: () => tag2,
   tagDefaultOmit: () => tagDefaultOmit,
   toCodecArrayFromSingle: () => toCodecArrayFromSingle2,
   toCodecGoJson: () => toCodecGoJson2,
@@ -5634,7 +5635,7 @@ var isChunk = (u) => hasProperty2(u, TypeId9);
 var _empty = /* @__PURE__ */ makeChunk({
   _tag: "IEmpty"
 });
-var empty3 = () => _empty;
+var empty2 = () => _empty;
 var of = (a) => makeChunk({
   _tag: "ISingleton",
   a
@@ -5683,7 +5684,7 @@ var toReadonlyArray_ = (self) => {
   }
 };
 var toReadonlyArray = toReadonlyArray_;
-var fromArrayUnsafe = (self) => self.length === 0 ? empty3() : self.length === 1 ? of(self[0]) : makeChunk({
+var fromArrayUnsafe = (self) => self.length === 0 ? empty2() : self.length === 1 ? of(self[0]) : makeChunk({
   _tag: "IArray",
   array: self
 });
@@ -6433,23 +6434,23 @@ var _poly1305_aead = (xorStream) => (key5, nonce, AAD) => {
       output.set(plaintext);
       const oPlain = output.subarray(0, -tagLength2);
       xorStream(key5, nonce, oPlain, oPlain, 1);
-      const tag2 = computeTag(xorStream, key5, nonce, oPlain, AAD);
-      output.set(tag2, plength);
-      clean(tag2);
+      const tag3 = computeTag(xorStream, key5, nonce, oPlain, AAD);
+      output.set(tag3, plength);
+      clean(tag3);
       return output;
     },
     decrypt(ciphertext, output) {
       output = getOutput(ciphertext.length - tagLength2, output, false);
       const data = ciphertext.subarray(0, -tagLength2);
       const passedTag = ciphertext.subarray(-tagLength2);
-      const tag2 = computeTag(xorStream, key5, nonce, data, AAD);
-      if (!equalBytes(passedTag, tag2)) {
-        clean(tag2);
+      const tag3 = computeTag(xorStream, key5, nonce, data, AAD);
+      if (!equalBytes(passedTag, tag3)) {
+        clean(tag3);
         return void 0;
       }
       output.set(ciphertext.subarray(0, -tagLength2));
       xorStream(key5, nonce, output, output, 1);
-      clean(tag2);
+      clean(tag3);
       return output;
     }
   };
@@ -6928,10 +6929,10 @@ var decodeNative = (str, decodedLength, options) => {
     return null;
   }
 };
-var typedArrayPrototype = /* @__PURE__ */ Object.getPrototypeOf(Uint8Array.prototype);
-var typedArrayBuffer = Object.getOwnPropertyDescriptor(typedArrayPrototype, "buffer").get;
-var typedArrayByteOffset = Object.getOwnPropertyDescriptor(typedArrayPrototype, "byteOffset").get;
-var typedArrayByteLength = Object.getOwnPropertyDescriptor(typedArrayPrototype, "byteLength").get;
+var typedArrayGetter = (name) => Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), name).get;
+var typedArrayBuffer = /* @__PURE__ */ typedArrayGetter("buffer");
+var typedArrayByteOffset = /* @__PURE__ */ typedArrayGetter("byteOffset");
+var typedArrayByteLength = /* @__PURE__ */ typedArrayGetter("byteLength");
 var getBuffer = () => {
   const global = globalThis;
   return typeof global.process?.versions?.node === "string" && typeof global.Buffer === "function" ? global.Buffer : void 0;
@@ -6943,6 +6944,64 @@ var encodeBuffer = (bytes2, encoding) => {
   if (byteLength < 32) return void 0;
   return Buffer2.from(typedArrayBuffer.call(bytes2), typedArrayByteOffset.call(bytes2), byteLength).toString(encoding);
 };
+var encodeJs = (bytes2, alphabet3, alphabetCodes3, pad) => (
+  // Below ~128 bytes, appending to a string beats filling a byte array and
+  // decoding it once. Above it, appending is several times slower.
+  bytes2.length < 128 ? encodeShort(bytes2, alphabet3, pad) : encodeLong(bytes2, alphabetCodes3, pad)
+);
+var encodeShort = (bytes2, alphabet3, pad) => {
+  const length2 = bytes2.length;
+  let result2 = "";
+  let i;
+  for (i = 2; i < length2; i += 3) {
+    result2 += alphabet3[bytes2[i - 2] >> 2];
+    result2 += alphabet3[(bytes2[i - 2] & 3) << 4 | bytes2[i - 1] >> 4];
+    result2 += alphabet3[(bytes2[i - 1] & 15) << 2 | bytes2[i] >> 6];
+    result2 += alphabet3[bytes2[i] & 63];
+  }
+  if (i === length2 + 1) {
+    result2 += alphabet3[bytes2[i - 2] >> 2];
+    result2 += alphabet3[(bytes2[i - 2] & 3) << 4];
+    if (pad) result2 += "==";
+  }
+  if (i === length2) {
+    result2 += alphabet3[bytes2[i - 2] >> 2];
+    result2 += alphabet3[(bytes2[i - 2] & 3) << 4 | bytes2[i - 1] >> 4];
+    result2 += alphabet3[(bytes2[i - 1] & 15) << 2];
+    if (pad) result2 += "=";
+  }
+  return result2;
+};
+var encodeLong = (bytes2, alphabetCodes3, pad) => {
+  const length2 = bytes2.length;
+  const rest = length2 % 3;
+  const result2 = new Uint8Array((length2 - rest) / 3 * 4 + (rest === 0 ? 0 : pad ? 4 : rest + 1));
+  let i;
+  let j = 0;
+  for (i = 2; i < length2; i += 3, j += 4) {
+    result2[j] = alphabetCodes3[bytes2[i - 2] >> 2];
+    result2[j + 1] = alphabetCodes3[(bytes2[i - 2] & 3) << 4 | bytes2[i - 1] >> 4];
+    result2[j + 2] = alphabetCodes3[(bytes2[i - 1] & 15) << 2 | bytes2[i] >> 6];
+    result2[j + 3] = alphabetCodes3[bytes2[i] & 63];
+  }
+  if (i === length2 + 1) {
+    result2[j] = alphabetCodes3[bytes2[i - 2] >> 2];
+    result2[j + 1] = alphabetCodes3[(bytes2[i - 2] & 3) << 4];
+    if (pad) {
+      result2[j + 2] = paddingCode;
+      result2[j + 3] = paddingCode;
+    }
+  }
+  if (i === length2) {
+    result2[j] = alphabetCodes3[bytes2[i - 2] >> 2];
+    result2[j + 1] = alphabetCodes3[(bytes2[i - 2] & 3) << 4 | bytes2[i - 1] >> 4];
+    result2[j + 2] = alphabetCodes3[(bytes2[i - 1] & 15) << 2];
+    if (pad) result2[j + 3] = paddingCode;
+  }
+  return decoder2.decode(result2);
+};
+var paddingCode = 61;
+var decoder2 = /* @__PURE__ */ new TextDecoder();
 var stripCrlf = (str) => str.indexOf("\n") === -1 && str.indexOf("\r") === -1 ? str : str.replace(/[\n\r]/g, "");
 
 // node_modules/effect/dist/encoding/Base64Url.js
@@ -7010,70 +7069,21 @@ var encodeBytes = (bytes2, pad) => {
     const encoded2 = encodeBuffer(bytes2, "base64url");
     if (encoded2 !== void 0) return pad ? encoded2 + padding[encoded2.length & 3] : encoded2;
   }
-  return length2 < 128 ? encodeShort(bytes2, pad) : encodeLong(bytes2, pad);
-};
-var encodeShort = (bytes2, pad) => {
-  const length2 = bytes2.length;
-  let result2 = "";
-  let i;
-  for (i = 2; i < length2; i += 3) {
-    result2 += alphabet[bytes2[i - 2] >> 2];
-    result2 += alphabet[(bytes2[i - 2] & 3) << 4 | bytes2[i - 1] >> 4];
-    result2 += alphabet[(bytes2[i - 1] & 15) << 2 | bytes2[i] >> 6];
-    result2 += alphabet[bytes2[i] & 63];
-  }
-  if (i === length2 + 1) {
-    result2 += alphabet[bytes2[i - 2] >> 2];
-    result2 += alphabet[(bytes2[i - 2] & 3) << 4];
-    if (pad) result2 += "==";
-  }
-  if (i === length2) {
-    result2 += alphabet[bytes2[i - 2] >> 2];
-    result2 += alphabet[(bytes2[i - 2] & 3) << 4 | bytes2[i - 1] >> 4];
-    result2 += alphabet[(bytes2[i - 1] & 15) << 2];
-    if (pad) result2 += "=";
-  }
-  return result2;
-};
-var encodeLong = (bytes2, pad) => {
-  const length2 = bytes2.length;
-  const rest = length2 % 3;
-  const result2 = new Uint8Array((length2 - rest) / 3 * 4 + (rest === 0 ? 0 : pad ? 4 : rest + 1));
-  let i;
-  let j = 0;
-  for (i = 2; i < length2; i += 3, j += 4) {
-    result2[j] = alphabetCodes[bytes2[i - 2] >> 2];
-    result2[j + 1] = alphabetCodes[(bytes2[i - 2] & 3) << 4 | bytes2[i - 1] >> 4];
-    result2[j + 2] = alphabetCodes[(bytes2[i - 1] & 15) << 2 | bytes2[i] >> 6];
-    result2[j + 3] = alphabetCodes[bytes2[i] & 63];
-  }
-  if (i === length2 + 1) {
-    result2[j] = alphabetCodes[bytes2[i - 2] >> 2];
-    result2[j + 1] = alphabetCodes[(bytes2[i - 2] & 3) << 4];
-    if (pad) {
-      result2[j + 2] = paddingCode;
-      result2[j + 3] = paddingCode;
-    }
-  }
-  if (i === length2) {
-    result2[j] = alphabetCodes[bytes2[i - 2] >> 2];
-    result2[j + 1] = alphabetCodes[(bytes2[i - 2] & 3) << 4 | bytes2[i - 1] >> 4];
-    result2[j + 2] = alphabetCodes[(bytes2[i - 1] & 15) << 2];
-    if (pad) result2[j + 3] = paddingCode;
-  }
-  return decoder2.decode(result2);
+  return encodeJs(bytes2, alphabet, alphabetCodes, pad);
 };
 var nativeDecodeOptions = {
   alphabet: "base64url"
 };
 var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 var alphabetCodes = /* @__PURE__ */ encoder2.encode(alphabet);
-var paddingCode = /* @__PURE__ */ "=".charCodeAt(0);
 var padding = ["", "", "==", "="];
-var codes = /* @__PURE__ */ new Uint8Array(128);
-for (let i = 0; i < alphabet.length; i++) codes[/* @__PURE__ */ alphabet.charCodeAt(i)] = i;
-var decodeString2 = (str) => map2(decode2(str), (_) => decoder2.decode(_));
-var decoder2 = /* @__PURE__ */ new TextDecoder("utf-8", {
+var codes = /* @__PURE__ */ (() => {
+  const codes3 = /* @__PURE__ */ new Uint8Array(128);
+  for (let i = 0; i < alphabet.length; i++) codes3[/* @__PURE__ */ alphabet.charCodeAt(i)] = i;
+  return codes3;
+})();
+var decodeString2 = (str) => map2(decode2(str), (_) => decoder3.decode(_));
+var decoder3 = /* @__PURE__ */ new TextDecoder("utf-8", {
   ignoreBOM: true
 });
 
@@ -7132,7 +7142,7 @@ var decode3 = (str) => {
     }));
   }
 };
-var decodeString3 = (str) => map2(decode3(str), (_) => decoder3.decode(_));
+var decodeString3 = (str) => map2(decode3(str), (_) => decoder4.decode(_));
 var encodeBytes2 = (bytes2) => {
   const length2 = bytes2.length;
   const toBase64 = Uint8Array.prototype.toBase64;
@@ -7141,67 +7151,21 @@ var encodeBytes2 = (bytes2) => {
     const encoded2 = encodeBuffer(bytes2, "base64");
     if (encoded2 !== void 0) return encoded2;
   }
-  return length2 < 128 ? encodeShort2(bytes2) : encodeLong2(bytes2);
-};
-var encodeShort2 = (bytes2) => {
-  const length2 = bytes2.length;
-  let result2 = "";
-  let i;
-  for (i = 2; i < length2; i += 3) {
-    result2 += alphabet2[bytes2[i - 2] >> 2];
-    result2 += alphabet2[(bytes2[i - 2] & 3) << 4 | bytes2[i - 1] >> 4];
-    result2 += alphabet2[(bytes2[i - 1] & 15) << 2 | bytes2[i] >> 6];
-    result2 += alphabet2[bytes2[i] & 63];
-  }
-  if (i === length2 + 1) {
-    result2 += alphabet2[bytes2[i - 2] >> 2];
-    result2 += alphabet2[(bytes2[i - 2] & 3) << 4];
-    result2 += "==";
-  }
-  if (i === length2) {
-    result2 += alphabet2[bytes2[i - 2] >> 2];
-    result2 += alphabet2[(bytes2[i - 2] & 3) << 4 | bytes2[i - 1] >> 4];
-    result2 += alphabet2[(bytes2[i - 1] & 15) << 2];
-    result2 += "=";
-  }
-  return result2;
-};
-var encodeLong2 = (bytes2) => {
-  const length2 = bytes2.length;
-  const result2 = new Uint8Array(Math.ceil(length2 / 3) * 4);
-  let i;
-  let j = 0;
-  for (i = 2; i < length2; i += 3, j += 4) {
-    result2[j] = alphabetCodes2[bytes2[i - 2] >> 2];
-    result2[j + 1] = alphabetCodes2[(bytes2[i - 2] & 3) << 4 | bytes2[i - 1] >> 4];
-    result2[j + 2] = alphabetCodes2[(bytes2[i - 1] & 15) << 2 | bytes2[i] >> 6];
-    result2[j + 3] = alphabetCodes2[bytes2[i] & 63];
-  }
-  if (i === length2 + 1) {
-    result2[j] = alphabetCodes2[bytes2[i - 2] >> 2];
-    result2[j + 1] = alphabetCodes2[(bytes2[i - 2] & 3) << 4];
-    result2[j + 2] = paddingCode2;
-    result2[j + 3] = paddingCode2;
-  }
-  if (i === length2) {
-    result2[j] = alphabetCodes2[bytes2[i - 2] >> 2];
-    result2[j + 1] = alphabetCodes2[(bytes2[i - 2] & 3) << 4 | bytes2[i - 1] >> 4];
-    result2[j + 2] = alphabetCodes2[(bytes2[i - 1] & 15) << 2];
-    result2[j + 3] = paddingCode2;
-  }
-  return decoder3.decode(result2);
+  return encodeJs(bytes2, alphabet2, alphabetCodes2, true);
 };
 var encoder3 = /* @__PURE__ */ new TextEncoder();
-var decoder3 = /* @__PURE__ */ new TextDecoder("utf-8", {
+var decoder4 = /* @__PURE__ */ new TextDecoder("utf-8", {
   ignoreBOM: true
 });
 var alphabet2 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 var alphabetCodes2 = /* @__PURE__ */ encoder3.encode(alphabet2);
-var paddingCode2 = /* @__PURE__ */ "=".charCodeAt(0);
 var invalidCharacter = /[^A-Za-z0-9+/=]/;
-var codes2 = /* @__PURE__ */ new Uint8Array(123).fill(255);
-for (let i = 0; i < alphabet2.length; i++) codes2[/* @__PURE__ */ alphabet2.charCodeAt(i)] = i;
-codes2[/* @__PURE__ */ "=".charCodeAt(0)] = 0;
+var codes2 = /* @__PURE__ */ (() => {
+  const codes3 = /* @__PURE__ */ new Uint8Array(123).fill(255);
+  for (let i = 0; i < alphabet2.length; i++) codes3[/* @__PURE__ */ alphabet2.charCodeAt(i)] = i;
+  codes3[/* @__PURE__ */ "=".charCodeAt(0)] = 0;
+  return codes3;
+})();
 var getCode = (charCode) => {
   if (charCode >= codes2.length || codes2[charCode] === 255) {
     throw new TypeError(`Invalid character ${String.fromCharCode(charCode)}`);
@@ -7212,7 +7176,7 @@ var getCode = (charCode) => {
 // node_modules/effect/dist/crypto/internal/der.js
 var read = (bytes2, offset, end = bytes2.length) => {
   if (offset + 2 > end) return void 0;
-  const tag2 = bytes2[offset];
+  const tag3 = bytes2[offset];
   const first = bytes2[offset + 1];
   let start = offset + 2;
   let length2 = first;
@@ -7223,15 +7187,15 @@ var read = (bytes2, offset, end = bytes2.length) => {
     for (let i = 0; i < size6; i++) length2 = length2 * 256 + bytes2[start++];
   }
   return start + length2 > end ? void 0 : {
-    tag: tag2,
+    tag: tag3,
     offset,
     start,
     end: start + length2
   };
 };
-var readOnly = (bytes2, tag2) => {
+var readOnly = (bytes2, tag3) => {
   const element = read(bytes2, 0);
-  return element !== void 0 && element.tag === tag2 && element.end === bytes2.length ? element : void 0;
+  return element !== void 0 && element.tag === tag3 && element.end === bytes2.length ? element : void 0;
 };
 var children = (bytes2, parent) => {
   const out = [];
@@ -7246,9 +7210,9 @@ var children = (bytes2, parent) => {
 };
 var slice = (bytes2, element) => bytes2.subarray(element.offset, element.end);
 var length = (n) => n < 128 ? [n] : n < 256 ? [129, n] : n < 65536 ? [130, n >> 8, n & 255] : [131, n >> 16, n >> 8 & 255, n & 255];
-var encode4 = (tag2, ...contents) => {
+var encode4 = (tag3, ...contents) => {
   const size6 = contents.reduce((sum2, part) => sum2 + part.length, 0);
-  const header = [tag2, ...length(size6)];
+  const header = [tag3, ...length(size6)];
   const out = new Uint8Array(header.length + size6);
   out.set(header);
   let offset = header.length;
@@ -7351,9 +7315,9 @@ var layerWebCryptoWith2 = (options) => effect(Mac, gen2(function* () {
       return tagOf !== void 0 ? sync2(() => tagOf(data)) : run("Mac", "sign", key5.algorithm.name, crypto, async (subtle) => new Uint8Array(await subtle.sign("HMAC", await cryptoKeyFor(subtle, key5), data)));
     },
     // Both paths compare tags in constant time and reject other lengths.
-    verify: (key5, tag2, data) => {
+    verify: (key5, tag3, data) => {
       const tagOf = hmacTag(key5);
-      return tagOf !== void 0 ? sync2(() => timingSafeEqual(tagOf(data), tag2)) : run("Mac", "verify", key5.algorithm.name, crypto, async (subtle) => subtle.verify("HMAC", await cryptoKeyFor(subtle, key5), tag2, data));
+      return tagOf !== void 0 ? sync2(() => timingSafeEqual(tagOf(data), tag3)) : run("Mac", "verify", key5.algorithm.name, crypto, async (subtle) => subtle.verify("HMAC", await cryptoKeyFor(subtle, key5), tag3, data));
     }
   });
 }));
@@ -8489,7 +8453,7 @@ var HashMapImpl = class {
 };
 var emptyNode = /* @__PURE__ */ new EmptyNode();
 var isHashMap = (u) => hasProperty2(u, HashMapTypeId);
-var empty4 = () => new HashMapImpl(false, 0, emptyNode, 0);
+var empty3 = () => new HashMapImpl(false, 0, emptyNode, 0);
 var fromIterable2 = (entries3) => {
   let root = emptyNode;
   let size6 = 0;
@@ -8585,7 +8549,7 @@ var makeImpl = (keyMap2) => {
 var isHashSet = (u) => hasProperty2(u, HashSetTypeId);
 var keyMap = (self) => self.keyMap;
 var fromIterable4 = (values2) => {
-  let map10 = empty4();
+  let map10 = empty3();
   for (const value3 of values2) {
     map10 = set(map10, value3, true);
   }
@@ -8665,7 +8629,7 @@ var make12 = (cookies) => {
   self.cookies = cookies;
   return self;
 };
-var fromIterable6 = (cookies) => setAllCookie(empty6, cookies);
+var fromIterable6 = (cookies) => setAllCookie(empty5, cookies);
 var fromSetCookie = (headers) => {
   const arrayHeaders = typeof headers === "string" ? [headers] : headers;
   const cookies = [];
@@ -8798,7 +8762,7 @@ function parseSetCookie(header) {
     options: Object.keys(options).length > 0 ? options : void 0
   });
 }
-var empty6 = /* @__PURE__ */ make12([]);
+var empty5 = /* @__PURE__ */ make12([]);
 var fieldContentRegExp = /^[\u0009\u0020-\u007e\u0080-\u00ff]+$/;
 var cookieNameRegExp = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 var cookieWhitespaceRegExp = /^[\t ]+|[\t ]+$/g;
@@ -9039,10 +9003,10 @@ var Proto5 = /* @__PURE__ */ Object.defineProperties(/* @__PURE__ */ Object.crea
   }
 });
 var Equivalence5 = /* @__PURE__ */ makeEquivalence2(/* @__PURE__ */ strictEqual());
-var empty7 = /* @__PURE__ */ Object.create(Proto5);
+var empty6 = /* @__PURE__ */ Object.create(Proto5);
 var fromInput3 = (input) => {
   if (input === void 0) {
-    return empty7;
+    return empty6;
   } else if (Symbol.iterator in input) {
     const out2 = Object.create(Proto5);
     for (const [k, v] of input) {
@@ -9280,7 +9244,8 @@ var formatLinkParam = (name, value3) => {
   return `${name}*=UTF-8''${encoded2}`;
 };
 var formatLink = (links) => Array.from(links, (link2) => {
-  let out = `<${link2.target}>`;
+  const target = link2.target;
+  let out = `<${typeof target === "string" ? target : target.href}>`;
   if (link2.rel.length > 0) out += `; rel="${link2.rel.map(formatRelationType).join(" ")}"`;
   for (const [name, value3] of Object.entries(link2.params ?? {})) {
     if (name.toLowerCase() !== "rel") out += `; ${formatLinkParam(name, value3)}`;
@@ -9730,12 +9695,15 @@ function makeFilterIssue(entry, input, options) {
   }, input, options) : entry.issue;
   return new Pointer(entry.path, inner);
 }
+function fromBoolean(out, input, options) {
+  return out ? void 0 : new InvalidValue(void 0, input, options);
+}
 function makeSingle(out, input, options) {
   if (out === void 0) {
     return void 0;
   }
   if (typeof out === "boolean") {
-    return out ? void 0 : new InvalidValue(void 0, input, options);
+    return fromBoolean(out, input, options);
   }
   return makeFilterIssue(out, input, options);
 }
@@ -10138,28 +10106,32 @@ function decodeFormData() {
 }
 var collectFormDataEntries = /* @__PURE__ */ collectBracketPathEntries((value3) => typeof value3 === "string" || typeof Blob !== "undefined" && value3 instanceof Blob);
 function encodeFormData() {
-  return transform((input) => {
-    const out = new FormData();
-    if (typeof input === "object" && input !== null) {
-      const entries3 = collectFormDataEntries(input);
-      entries3.forEach(([key5, value3]) => {
-        out.append(key5, value3);
-      });
-    }
-    return out;
-  });
+  return transformEffect((input, options) => try_3({
+    try: () => {
+      const out = new FormData();
+      if (typeof input === "object" && input !== null) {
+        for (const [key5, value3] of collectFormDataEntries(input)) {
+          out.append(key5, value3);
+        }
+      }
+      return out;
+    },
+    catch: (error) => new InvalidValue({
+      message: globalThis.String(error)
+    }, input, options)
+  }));
 }
 function decodeURLSearchParams() {
   return transform((input) => makeTreeRecord(Array.from(input.entries())));
 }
 var collectURLSearchParamsEntries = /* @__PURE__ */ collectBracketPathEntries(isString);
 function encodeURLSearchParams() {
-  return transform((input) => {
-    if (typeof input === "object" && input !== null) {
-      return new URLSearchParams(collectURLSearchParamsEntries(input));
-    }
-    return new URLSearchParams();
-  });
+  return transformEffect((input, options) => try_3({
+    try: () => new URLSearchParams(typeof input === "object" && input !== null ? collectURLSearchParamsEntries(input) : void 0),
+    catch: (error) => new InvalidValue({
+      message: globalThis.String(error)
+    }, input, options)
+  }));
 }
 function bracketPathToTokens(bracketPath) {
   if (bracketPath === "") {
@@ -10235,25 +10207,32 @@ function makeTreeRecord(bracketPathEntries) {
 function collectBracketPathEntries(isLeaf) {
   return (input) => {
     const bracketPathEntries = [];
+    const ancestors = /* @__PURE__ */ new Set([input]);
     function append2(key5, value3) {
       if (isLeaf(value3)) {
         bracketPathEntries.push([key5, value3]);
-      } else if (Array.isArray(value3)) {
+        return;
+      }
+      if (typeof value3 !== "object" || value3 === null) return;
+      if (ancestors.has(value3)) {
+        throw new TypeError(`Circular reference at ${key5}`);
+      }
+      ancestors.add(value3);
+      if (Array.isArray(value3)) {
         const allLeaves = value3.every(isLeaf);
-        if (allLeaves) {
-          value3.forEach((v) => {
+        value3.forEach((v, i) => {
+          if (allLeaves) {
             bracketPathEntries.push([key5, v]);
-          });
-        } else {
-          value3.forEach((v, i) => {
+          } else {
             append2(`${key5}[${i}]`, v);
-          });
-        }
-      } else if (typeof value3 === "object" && value3 !== null) {
+          }
+        });
+      } else {
         for (const [k, v] of Object.entries(value3)) {
           append2(`${key5}[${k}]`, v);
         }
       }
+      ancestors.delete(value3);
     }
     for (const [key5, value3] of Object.entries(input)) {
       append2(key5, value3);
@@ -10471,8 +10450,8 @@ var fromFormData = /* @__PURE__ */ new Transformation(/* @__PURE__ */ decodeForm
 var fromURLSearchParams = /* @__PURE__ */ new Transformation(/* @__PURE__ */ decodeURLSearchParams(), /* @__PURE__ */ encodeURLSearchParams());
 
 // node_modules/effect/dist/SchemaAST.js
-function makeGuard(tag2) {
-  return (ast) => ast._tag === tag2;
+function makeGuard(tag3) {
+  return (ast) => ast._tag === tag3;
 }
 var isDeclaration = /* @__PURE__ */ makeGuard("Declaration");
 var isNever2 = /* @__PURE__ */ makeGuard("Never");
@@ -10505,20 +10484,23 @@ var Context = class {
   }
 };
 var TypeId21 = "~effect/Schema";
-var ASTNodeImpl = class {
+var BaseNode = class {
+  toString() {
+    return `<${this._tag}>`;
+  }
+};
+var ASTNodeImpl = class extends BaseNode {
   [TypeId21] = TypeId21;
   annotations;
   checks;
   encoding;
   context;
-  constructor(annotations = void 0, checks = void 0, encoding = void 0, context2 = void 0) {
+  constructor(annotations, checks, encoding, context2) {
+    super();
     this.annotations = annotations;
     this.checks = checks;
     this.encoding = encoding;
     this.context = context2;
-  }
-  toString() {
-    return `<${this._tag}>`;
   }
 };
 function flipChecks(ast) {
@@ -10825,10 +10807,19 @@ var UniqueSymbol = class extends ASTNodeImpl {
     return globalThis.String(this.symbol);
   }
 };
-var Literal = class extends ASTNodeImpl {
+var Literal = class extends BaseNode {
+  [TypeId21] = TypeId21;
+  annotations;
+  checks;
+  encoding;
+  context;
   _tag = "Literal";
   constructor(literal, annotations, checks, encoding, context2) {
-    super(annotations, checks, encoding, context2);
+    super();
+    this.annotations = annotations;
+    this.checks = checks;
+    this.encoding = encoding;
+    this.context = context2;
     if (typeof literal === "number" && !globalThis.Number.isFinite(literal)) {
       throw new Error(`A numeric literal must be finite, got ${format(literal)}`);
     }
@@ -11035,16 +11026,16 @@ var Arrays = class extends ASTNodeImpl {
       if (ast.rest.length === 0 && len > elementLen) {
         for (let i = elementLen; i < len; i++) {
           const unexpected = new UnexpectedKey(ast, input[i], options);
-          const failure = addIssue(state, ast, new Pointer([i], unexpected));
+          const failure = addIssue(state, i, unexpected);
           if (failure) return failure;
         }
       }
       if (state.issues) {
         return fail5(new Composite(ast, state.issues, input, options));
       }
-      return succeed6(state.output);
+      return state.mode === false ? void_2 : succeed6(state.output);
     };
-    const parse3 = (input, options) => {
+    const parse3 = (input, options, mode) => {
       const len = input.length;
       const concurrency = options.concurrency === void 0 ? 1 : resolveConcurrency(options.concurrency);
       const output = [];
@@ -11052,8 +11043,11 @@ var Arrays = class extends ASTNodeImpl {
       let start = 0;
       let item;
       if (refinement !== void 0) {
-        while (start < len && refinement(item = input[start])) output[start++] = item;
-        if (start === len) return succeed6(output);
+        while (start < len && refinement(item = input[start])) {
+          if (mode !== false) output[start] = item;
+          start++;
+        }
+        if (start === len) return mode === false ? void_2 : succeed6(output);
       }
       const state = {
         ast,
@@ -11062,6 +11056,7 @@ var Arrays = class extends ASTNodeImpl {
         len,
         tailThreshold: Math.max(elementLen, len - tailLen),
         output,
+        mode,
         issues: void 0,
         options
       };
@@ -11075,16 +11070,10 @@ var Arrays = class extends ASTNodeImpl {
         concurrency,
         end
       });
-      if (!eff) return finish(state);
-      if (effectIsExit(eff)) return flatMapEager2(eff, () => finish(state));
-      let first = true;
-      return suspend2(() => {
-        if (!first) return parse3(input, options);
-        first = false;
-        return flatMap4(eff, () => finish(state));
-      });
+      if (!eff || effectIsExit(eff)) return eff?._tag === "Failure" ? eff : finish(state);
+      return resumeTraversal(state, eff, finish, parse3);
     };
-    return (input, options) => {
+    return (input, options, mode) => {
       if (input === missing) return missingExit;
       try {
         if (!Array.isArray(input)) {
@@ -11101,7 +11090,7 @@ var Arrays = class extends ASTNodeImpl {
           }));
           if (elementLen === 0 && rest.length === 1) itemRefinement = refinements.get(rest[0].parser);
         }
-        return parse3(input, options);
+        return parse3(input, options, mode);
       } catch (error) {
         return die3(error);
       }
@@ -11124,45 +11113,61 @@ var Arrays = class extends ASTNodeImpl {
 };
 function stepArray(s, item, exit3, i) {
   if (exit3._tag === "Failure") {
-    return wrapPropertyKeyIssue(s, s.ast, i, exit3);
+    return wrapPropertyKeyIssue(s, i, exit3);
   }
   const value3 = isSameExit(exit3) ? item : exit3[args];
   if (value3 !== missing) {
-    s.output[i] = value3;
+    if (s.mode !== false) s.output[i] = value3;
   } else {
     const p = s.getParser(s.tailThreshold, i);
     if (isOptional(p.ast)) return;
-    return addIssue(s, s.ast, new Pointer([i], new MissingKey(p.ast.context?.annotations)));
+    return addIssue(s, i, new MissingKey(p.ast.context?.annotations));
   }
 }
 var parseArrayOptions = {
   onItem(s, item, i) {
     const value3 = i < s.len ? item : missing;
-    return s.getParser(s.tailThreshold, i).parser(value3, s.options);
+    return s.getParser(s.tailThreshold, i).parser(value3, s.options, s.mode);
   },
   step: stepArray
 };
 var parseArray = /* @__PURE__ */ iterateEager()(parseArrayOptions);
 var parseArrayConcurrent = /* @__PURE__ */ iterateConcurrent()(parseArrayOptions);
-var wrapPropertyKeyIssue = (s, ast, key5, exit3) => {
+function completeTraversal(state, pending, finish, restart) {
+  if (!pending) return finish(state);
+  if (effectIsExit(pending)) return pending._tag === "Failure" ? pending : finish(state);
+  return resumeTraversal(state, pending, finish, restart);
+}
+function resumeTraversal(state, pending, finish, restart) {
+  let first = true;
+  return suspend2(() => {
+    if (!first) return restart(state.input, state.options);
+    first = false;
+    return flatMap4(pending, () => finish(state));
+  });
+}
+var wrapPropertyKeyIssue = (s, key5, exit3) => {
   if (exit3.cause.reasons.length === 0) {
     return exit3;
   }
   const issue = getSchemaIssue(exit3.cause);
   if (issue === void 0) {
-    return failCause2(map5(exit3.cause, (issue2) => new Composite(ast, [new Pointer([key5], issue2)], s.input, s.options)));
+    return failCause2(map5(exit3.cause, (issue2) => new Composite(s.ast, [new Pointer([key5], issue2)], s.input, s.options)));
   }
-  return addIssue(s, ast, new Pointer([key5], issue));
+  return s.mode === false ? exit3 : addIssue(s, key5, issue);
 };
-var addIssue = (s, ast, issue) => {
+var addIssue = (s, key5, cause) => {
+  if (s.mode === false) return fail4(cause);
+  const issue = new Pointer([key5], cause);
   if (s.options.errors !== "all") {
-    return fail4(new Composite(ast, [issue], s.input, s.options));
+    return fail4(new Composite(s.ast, [issue], s.input, s.options));
   }
   if (s.issues) s.issues.push(issue);
   else s.issues = [issue];
 };
 var FINITE_PATTERN = "[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?";
 function getIndexSignatureKeys(input, parameter, options = defaultParseOptions) {
+  if (parameter === string2) return Object.keys(input);
   let stringKeys;
   let symbolKeys;
   function go(parameter2) {
@@ -11190,35 +11195,22 @@ var PropertySignature = class {
     this.type = type;
   }
 };
-function isIndexSignatureParameterSide(ast) {
-  switch (ast._tag) {
+function isIndexSignatureParameterSide(ast, encoded2) {
+  const side = encoded2 ? getLastEncoding(ast) : ast;
+  switch (side._tag) {
     case "String":
     case "Number":
     case "Symbol":
     case "TemplateLiteral":
       return true;
     case "Union":
-      return ast.types.every(isIndexSignatureParameterSide);
-    default:
-      return false;
-  }
-}
-function isIndexSignatureParameterEncodedSide(ast) {
-  const encoded2 = getLastEncoding(ast);
-  switch (encoded2._tag) {
-    case "String":
-    case "Number":
-    case "Symbol":
-    case "TemplateLiteral":
-      return true;
-    case "Union":
-      return encoded2.types.every(isIndexSignatureParameterEncodedSide);
+      return side.types.every((member) => isIndexSignatureParameterSide(member, encoded2));
     default:
       return false;
   }
 }
 function isIndexSignatureParameter(ast) {
-  return isIndexSignatureParameterSide(ast) && isIndexSignatureParameterEncodedSide(ast);
+  return isIndexSignatureParameterSide(ast, false) && isIndexSignatureParameterSide(ast, true);
 }
 var IndexSignature = class {
   parameter;
@@ -11234,13 +11226,22 @@ var IndexSignature = class {
     }
   }
 };
-var Objects = class extends ASTNodeImpl {
+var Objects = class extends BaseNode {
+  [TypeId21] = TypeId21;
+  annotations;
+  checks;
+  encoding;
+  context;
   _tag = "Objects";
   propertySignatures;
   indexSignatures;
   encodingChecks;
   constructor(propertySignatures, indexSignatures, annotations, checks, encoding, context2, encodingChecks) {
-    super(annotations, checks, encoding, context2);
+    super();
+    this.annotations = annotations;
+    this.checks = checks;
+    this.encoding = encoding;
+    this.context = context2;
     this.propertySignatures = propertySignatures;
     this.indexSignatures = indexSignatures;
     this.encodingChecks = encodingChecks;
@@ -11253,137 +11254,160 @@ var Objects = class extends ASTNodeImpl {
     if (!hasProperties && !indexCount) {
       return fromRefinement(ast, isNotNullish);
     }
+    const stringRecord = !hasProperties && indexCount === 1 && ast.indexSignatures[0].parameter === string2;
+    let recordRefinement;
     let properties;
     let indexes;
     const compileMembers = () => {
       if (!properties) {
-        properties = ast.propertySignatures.map((ps) => ({
-          parser: compileField2(ps.type),
-          name: ps.name,
-          type: ps.type,
-          ownOnly: requiresOwnProperty(ps.name)
-        }));
+        const props = ast.propertySignatures.map((ps) => {
+          const parser = compileField2(ps.type);
+          return {
+            parser,
+            refinement: refinements.get(parser),
+            name: ps.name,
+            type: ps.type,
+            ownOnly: requiresOwnProperty(ps.name)
+          };
+        });
         indexes = indexCount ? ast.indexSignatures.map((is3) => ({
           is: is3,
           parserKey: compile2(parameterFromPropertyKey(is3.parameter)),
           parserValue: compileField2(is3.type)
         })) : void 0;
+        if (stringRecord) recordRefinement = refinements.get(indexes[0].parserValue);
+        properties = props;
       }
       return properties;
     };
-    const makeFallback = () => {
-      const expectedKeys = new Set(ast.propertySignatures.map((ps) => typeof ps.name === "number" ? globalThis.String(ps.name) : ps.name));
-      const finishIndex = (s, key5, k2, inputValue, exitValue) => {
+    const makeState = (input, options, mode, out = {}) => ({
+      ast,
+      input,
+      out,
+      mode,
+      issues: void 0,
+      options,
+      value: void 0
+    });
+    const makeObjectParser = () => {
+      const expectedKeys = new Set(ast.propertySignatures.map((ps) => normalizeKey(ps.name)));
+      const finishIndex = (s, key5, outputKey, inputValue, exitValue) => {
         if (exitValue._tag === "Failure") {
-          return wrapPropertyKeyIssue(s, ast, key5, exitValue) ?? void_2;
+          return wrapPropertyKeyIssue(s, key5, exitValue);
         }
         const value3 = isSameExit(exitValue) ? inputValue : exitValue[args];
-        if (k2 !== missing && value3 !== missing) {
-          if (hasProperties && (expectedKeys.has(key5) || expectedKeys.has(typeof k2 === "number" ? globalThis.String(k2) : k2))) return void_2;
-          assignProperty(s.out, k2, value3);
+        if (s.mode !== false && outputKey !== missing && value3 !== missing) {
+          if (hasProperties && (expectedKeys.has(key5) || expectedKeys.has(normalizeKey(outputKey)))) return;
+          assignProperty(s.out, outputKey, value3);
         }
-        return void_2;
       };
-      const parseIndex = (s, key5, index2, exitKey) => {
-        if (!exitKey) {
-          const eff = index2.parserKey(key5, s.options);
-          if (!effectIsExit(eff)) {
-            return flatMap4(exit2(eff), (exit3) => parseIndex(s, key5, index2, exit3));
+      const resumeValue = (s, key5, outputKey, inputValue, result2) => flatMap4(exit2(result2), (exit3) => finishIndex(s, key5, outputKey, inputValue, exit3) ?? void_2);
+      const parseIndex = (s, key5, index2, parsedKey) => {
+        let outputKey = key5;
+        if (index2.is.parameter !== string2) {
+          parsedKey ??= index2.parserKey(key5, s.options);
+          if (!effectIsExit(parsedKey)) {
+            return flatMap4(exit2(parsedKey), parseIndex.bind(null, s, key5, index2));
           }
-          exitKey = eff;
+          if (parsedKey._tag === "Failure") return wrapPropertyKeyIssue(s, key5, parsedKey) ?? void_2;
+          if (!isSameExit(parsedKey)) {
+            outputKey = parsedKey[args];
+          }
         }
-        if (exitKey._tag === "Failure") {
-          return wrapPropertyKeyIssue(s, ast, key5, exitKey) ?? void_2;
-        }
-        const k2 = isSameExit(exitKey) ? key5 : exitKey[args];
         const inputValue = s.input[key5];
-        const result2 = index2.parserValue(inputValue, s.options);
-        return effectIsExit(result2) ? finishIndex(s, key5, k2, inputValue, result2) : flatMap4(exit2(result2), (exit3) => finishIndex(s, key5, k2, inputValue, exit3));
+        const result2 = index2.parserValue(inputValue, s.options, s.mode);
+        return effectIsExit(result2) ? finishIndex(s, key5, outputKey, inputValue, result2) ?? void_2 : resumeValue(s, key5, outputKey, inputValue, result2);
       };
-      const parseStringIndex = (s, key5, index2) => {
-        const inputValue = s.input[key5];
-        const result2 = index2.parserValue(inputValue, s.options);
-        return effectIsExit(result2) ? finishIndex(s, key5, key5, inputValue, result2) : flatMap4(exit2(result2), (exit3) => finishIndex(s, key5, key5, inputValue, exit3));
-      };
-      const parseIndexes = indexCount ? iterateConcurrent()({
-        onItem: (s, [key5, index2]) => index2.is.parameter === string2 ? parseStringIndex(s, key5, index2) : parseIndex(s, key5, index2),
-        step: (_s, _item, exit3) => exit3._tag === "Failure" ? exit3 : void 0
-      }) : void 0;
-      return fnUntracedEager2(function* (input, options) {
-        if (input === missing) {
-          return missing;
-        }
-        if (!(typeof input === "object" && input !== null && !Array.isArray(input))) {
-          return yield* fail5(new InvalidType(ast, input, options));
-        }
-        compileMembers();
-        const record2 = input;
-        const out = {};
-        const state = {
-          ast,
-          input: record2,
-          out,
-          issues: void 0,
-          options
-        };
-        const onExcessPropertyError = options.onExcessProperty === "error";
-        const concurrency = options.concurrency === void 0 ? 1 : resolveConcurrency(options.concurrency);
-        const indexKeys = indexCount && onExcessPropertyError ? ast.indexSignatures.map((index2) => getIndexSignatureKeys(record2, index2.parameter, options)) : void 0;
-        if (onExcessPropertyError) {
-          const coveredKeys = indexKeys ? new Set(expectedKeys) : expectedKeys;
-          if (indexKeys) {
-            for (const keys3 of indexKeys) {
-              for (const key5 of keys3) coveredKeys.add(key5);
-            }
-          }
-          const inputKeys = ownEnumerableKeys(record2);
-          for (let i = 0; i < inputKeys.length; i++) {
-            const key5 = inputKeys[i];
-            if (!coveredKeys.has(key5)) {
-              const unexpected = new UnexpectedKey(ast, record2[key5], options);
-              const failure = addIssue(state, ast, new Pointer([key5], unexpected));
-              if (failure) return yield* failure;
-            }
-          }
-        }
-        if (hasProperties) {
-          const eff = concurrency === 1 ? parseProperties(state, properties) : parsePropertiesConcurrent(state, properties, {
-            concurrency
-          });
-          if (eff) yield* eff;
-        }
-        if (indexCount && concurrency === 1) {
-          for (let i = 0; i < indexCount; i++) {
-            const index2 = indexes[i];
-            const parse3 = index2.is.parameter === string2 ? parseStringIndex : parseIndex;
-            const keys3 = indexKeys?.[i] ?? (index2.is.parameter === string2 ? Object.keys(record2) : getIndexSignatureKeys(record2, index2.is.parameter, options));
-            for (let j = 0; j < keys3.length; j++) {
-              const eff = parse3(state, keys3[j], index2);
-              if (!effectIsExit(eff)) yield* eff;
-              else if (eff._tag === "Failure") return yield* eff;
-            }
-          }
-        } else if (parseIndexes) {
-          const keyPairs = empty2();
-          for (let i = 0; i < indexCount; i++) {
-            const index2 = indexes[i];
-            const keys3 = indexKeys?.[i] ?? (index2.is.parameter === string2 ? Object.keys(record2) : getIndexSignatureKeys(record2, index2.is.parameter, options));
-            for (let j = 0; j < keys3.length; j++) {
-              keyPairs.push([keys3[j], index2]);
-            }
-          }
-          const eff = parseIndexes(state, keyPairs, {
-            concurrency
-          });
-          if (eff) yield* eff;
-        }
-        if (state.issues) {
-          return yield* fail5(new Composite(ast, state.issues, input, options));
-        }
-        return out;
+      const parseValues = iterateEager()({
+        onItem(s, key5) {
+          s.value = s.input[key5];
+          return indexes[0].parserValue(s.value, s.options, s.mode);
+        },
+        step: (s, key5, exit3) => finishIndex(s, key5, key5, s.value, exit3)
       });
+      const keysFor = (s, index2, i) => s.indexKeys?.[i] ?? getIndexSignatureKeys(s.input, index2.is.parameter, s.options);
+      const concurrent = iterateConcurrent()({
+        onItem: (s, [key5, index2]) => parseIndex(s, key5, index2),
+        step: (_s, _item, exit3) => exit3._tag === "Failure" ? exit3 : void 0
+      });
+      const parseIndexes = (s, concurrency, i = 0, keys3, j = 0) => {
+        if (!indexes) return;
+        if (concurrency === 1) {
+          if (stringRecord) return parseValues(s, keysFor(s, indexes[0], 0));
+          for (; i < indexCount; i++) {
+            const index2 = indexes[i];
+            keys3 ??= keysFor(s, index2, i);
+            for (; j < keys3.length; j++) {
+              const result2 = parseIndex(s, keys3[j], index2);
+              if (result2 !== void_2) {
+                return flatMapEager2(result2, () => parseIndexes(s, 1, i, keys3, j + 1) ?? void_2);
+              }
+            }
+            keys3 = void 0;
+            j = 0;
+          }
+          return;
+        }
+        const pairs = [];
+        for (let i2 = 0; i2 < indexCount; i2++) {
+          const index2 = indexes[i2];
+          for (const key5 of keysFor(s, index2, i2)) pairs.push([key5, index2]);
+        }
+        return concurrent(s, pairs, {
+          concurrency
+        });
+      };
+      const finish = (s) => s.issues ? fail5(new Composite(ast, s.issues, s.input, s.options)) : s.mode === false ? void_2 : succeed6(s.out);
+      const parse3 = (input, options, mode) => {
+        if (input === missing) return missingExit;
+        try {
+          if (!isObject(input)) return fail5(new InvalidType(ast, input, options));
+          const props = compileMembers();
+          const state = makeState(input, options, mode);
+          if (options.onExcessProperty === "error") {
+            const coveredKeys = indexCount ? new Set(expectedKeys) : expectedKeys;
+            if (indexCount) {
+              state.indexKeys = ast.indexSignatures.map((index2) => {
+                const keys3 = getIndexSignatureKeys(input, index2.parameter, options);
+                for (const key5 of keys3) coveredKeys.add(key5);
+                return keys3;
+              });
+            }
+            for (const key5 of ownEnumerableKeys(input)) {
+              if (!coveredKeys.has(key5)) {
+                const unexpected = new UnexpectedKey(ast, input[key5], options);
+                const failure = addIssue(state, key5, unexpected);
+                if (failure) return failure;
+              }
+            }
+          } else if (recordRefinement) {
+            const keys3 = Object.keys(input);
+            for (let i = 0; i < keys3.length; i++) {
+              const key5 = keys3[i];
+              const value3 = input[key5];
+              if (value3 === missing) continue;
+              if (recordRefinement(value3)) {
+                if (mode !== false) assignProperty(state.out, key5, value3);
+              } else {
+                const failure = invalidProperty(state, key5, value3, indexes[0].is.type);
+                if (failure) return failure;
+              }
+            }
+            return finish(state);
+          }
+          const concurrency = resolveConcurrency(options.concurrency);
+          const fields = hasProperties ? concurrency === 1 ? parseProperties(state, props) : parsePropertiesConcurrent(state, props, {
+            concurrency
+          }) : void 0;
+          const pending = fields && indexCount ? flatMapEager2(fields, () => parseIndexes(state, concurrency) ?? void_2) : fields ?? parseIndexes(state, concurrency);
+          return completeTraversal(state, pending, finish, parse3);
+        } catch (error) {
+          return die3(error);
+        }
+      };
+      return parse3;
     };
-    if (indexCount) return makeFallback();
+    if (indexCount) return makeObjectParser();
     let fallback;
     const resume = (snapshot2, index2, pending) => {
       const property = properties[index2];
@@ -11397,49 +11421,52 @@ var Objects = class extends ASTNodeImpl {
         const terminal = stepProperty(state, property, exit3);
         if (terminal) return terminal;
         const done2 = () => succeed6(state.out);
-        const eff = parseProperties(state, properties.slice(index2 + 1));
+        const eff = parseProperties(state, properties, index2 + 1);
         return eff ? flatMapEager2(eff, done2) : done2();
       });
     };
-    return (input, options) => {
+    return (input, options, mode) => {
       if (input === missing) return missingExit;
-      if (options.errors === "all" || options.onExcessProperty !== void 0 || options.concurrency !== void 0 && resolveConcurrency(options.concurrency) !== 1) {
-        return (fallback ??= makeFallback())(input, options);
+      if (options.errors === "all" || options.onExcessProperty !== void 0 || isConcurrent(options)) {
+        return (fallback ??= makeObjectParser())(input, options);
       }
-      if (!(typeof input === "object" && input !== null && !Array.isArray(input))) {
-        return fail5(new InvalidType(ast, input, options));
-      }
+      if (!isObject(input)) return fail5(new InvalidType(ast, input, options));
       const props = compileMembers();
       const record2 = input;
-      const out = {};
-      const state = {
-        ast,
-        input: record2,
-        out,
-        issues: void 0,
-        options
-      };
+      const out = mode === false ? void 0 : {};
       try {
         for (let index2 = 0; index2 < props.length; index2++) {
           const property = props[index2];
           const name = property.name;
           const hasKey = property.ownOnly ? Object.hasOwn(record2, name) : name in record2;
-          const value3 = hasKey ? record2[name] : missing;
-          const exit3 = property.parser(value3, options);
-          if (!effectIsExit(exit3)) {
-            return resume(state, index2, exit3);
-          }
-          if (isSameExit(exit3)) {
-            if (hasKey) assignProperty(out, name, value3);
+          if (!hasKey && mode !== void 0 && isOptional(property.type) && !property.type.encoding && !isSuspend(property.type) && (!out || !(name in out))) {
             continue;
           }
-          const terminal = stepProperty(state, property, exit3);
-          if (terminal) return terminal;
+          let value3 = hasKey ? record2[name] : missing;
+          if (property.refinement && value3 !== missing) {
+            if (!property.refinement(value3)) {
+              return invalidProperty(makeState(record2, options, mode, out), name, value3, property.type);
+            }
+          } else {
+            const exit3 = property.parser(value3, options, mode);
+            if (!effectIsExit(exit3)) return resume(makeState(record2, options, mode, out), index2, exit3);
+            if (!isSameExit(exit3)) {
+              if (exit3._tag === "Success") {
+                value3 = exit3[args];
+              }
+              if (exit3._tag === "Failure" || value3 === missing) {
+                const terminal = stepProperty(makeState(record2, options, mode, out), property, exit3);
+                if (terminal) return terminal;
+                continue;
+              }
+            } else if (!hasKey) continue;
+          }
+          if (out) assignProperty(out, name, value3);
         }
+        return out ? succeed6(out) : void_2;
       } catch (error) {
         return die3(error);
       }
-      return succeed6(out);
     };
   }
   /** @internal */
@@ -11469,9 +11496,18 @@ var Objects = class extends ASTNodeImpl {
     return "object";
   }
 };
+function normalizeKey(key5) {
+  return typeof key5 === "number" ? globalThis.String(key5) : key5;
+}
+function isConcurrent(options) {
+  return options.concurrency !== void 0 && resolveConcurrency(options.concurrency) !== 1;
+}
+function invalidProperty(s, key5, value3, type) {
+  return addIssue(s, key5, new InvalidType(type, value3, s.options));
+}
 function stepProperty(s, p, exit3) {
   if (exit3._tag === "Failure") {
-    return wrapPropertyKeyIssue(s, s.ast, p.name, exit3);
+    return wrapPropertyKeyIssue(s, p.name, exit3);
   }
   if (isSameExit(exit3)) return;
   const value3 = exit3[args];
@@ -11481,7 +11517,7 @@ function stepProperty(s, p, exit3) {
   }
   delete s.out[p.name];
   if (!isOptional(p.type)) {
-    return addIssue(s, s.ast, new Pointer([p.name], new MissingKey(p.type.context?.annotations)));
+    return addIssue(s, p.name, new MissingKey(p.type.context?.annotations));
   }
 }
 var parsePropertiesOptions = {
@@ -11502,19 +11538,32 @@ function combineChecks(a, b) {
   if (!b) return a;
   return [...a, ...b];
 }
+var emptyChildren = [];
 function struct(fields, checks, annotations) {
   return new Objects(ownEnumerableKeys(fields).map((key5) => {
     return new PropertySignature(key5, fields[key5].ast);
-  }), [], annotations, checks);
+  }), emptyChildren, annotations, checks);
 }
 function getAST(self) {
   return self.ast;
 }
-function tuple(elements, checks = void 0) {
-  return new Arrays(false, elements.map((e) => e.ast), [], void 0, checks);
+function tuple(elements, checks) {
+  return new Arrays(false, elements.map(getAST), emptyChildren, void 0, checks);
 }
 function union3(members, options, checks) {
   return new Union(members.map(getAST), options, void 0, checks);
+}
+function checkDuplicatePropertyNames(properties) {
+  const seen2 = /* @__PURE__ */ new Set();
+  for (const property of properties) {
+    const name = property.name;
+    const key5 = typeof name === "symbol" ? name : globalThis.String(name);
+    if (seen2.has(key5)) {
+      throw new Error(`Duplicate identifier: ${formatPropertyKey(name)}. ts(2300)`);
+    }
+    seen2.add(key5);
+  }
+  return properties;
 }
 function structWithRest(ast, records) {
   if (ast.encoding || records.some((r) => r.encoding)) {
@@ -11524,16 +11573,11 @@ function structWithRest(ast, records) {
   let indexSignatures = ast.indexSignatures;
   let checks = ast.checks;
   for (const record2 of records) {
-    for (const propertySignature of record2.propertySignatures) {
-      if (propertySignatures.some((ps) => ps.name === propertySignature.name)) {
-        throw new Error(`Duplicate identifier: ${JSON.stringify(propertySignature.name)}. ts(2300)`);
-      }
-    }
     propertySignatures = propertySignatures.concat(record2.propertySignatures);
     indexSignatures = indexSignatures.concat(record2.indexSignatures);
     checks = combineChecks(checks, record2.checks);
   }
-  return new Objects(propertySignatures, indexSignatures, void 0, checks);
+  return new Objects(checkDuplicatePropertyNames(propertySignatures), indexSignatures, void 0, checks);
 }
 function tupleWithRest(ast, rest) {
   if (ast.encoding) {
@@ -11592,6 +11636,20 @@ function getCandidateTypes(ast) {
       return ["null", "undefined", "string", "number", "boolean", "symbol", "bigint", "object", "array", "function"];
   }
 }
+function appendSentinel(out, key5, type) {
+  if (isOptional(type)) return;
+  if (isLiteral(type)) {
+    out.push({
+      key: key5,
+      literal: type.literal
+    });
+  } else if (isUniqueSymbol(type)) {
+    out.push({
+      key: key5,
+      literal: type.symbol
+    });
+  }
+}
 function collectSentinels(ast) {
   switch (ast._tag) {
     default:
@@ -11600,43 +11658,16 @@ function collectSentinels(ast) {
       const s = ast.annotations?.[SENTINELS_ANNOTATION_KEY];
       return Array.isArray(s) ? s : [];
     }
-    case "Objects":
-      return ast.propertySignatures.flatMap((ps) => {
-        const type = ps.type;
-        if (!isOptional(type)) {
-          if (isLiteral(type)) {
-            return [{
-              key: ps.name,
-              literal: type.literal
-            }];
-          }
-          if (isUniqueSymbol(type)) {
-            return [{
-              key: ps.name,
-              literal: type.symbol
-            }];
-          }
-        }
-        return [];
-      });
-    case "Arrays":
-      return ast.elements.flatMap((e, i) => {
-        if (!isOptional(e)) {
-          if (isLiteral(e)) {
-            return [{
-              key: i,
-              literal: e.literal
-            }];
-          }
-          if (isUniqueSymbol(e)) {
-            return [{
-              key: i,
-              literal: e.symbol
-            }];
-          }
-        }
-        return [];
-      });
+    case "Objects": {
+      const out = [];
+      ast.propertySignatures.forEach((ps) => appendSentinel(out, ps.name, ps.type));
+      return out;
+    }
+    case "Arrays": {
+      const out = [];
+      ast.elements.forEach((element, i) => appendSentinel(out, i, element));
+      return out;
+    }
     case "Union": {
       if (ast.types.length === 0) return [];
       const members = ast.types.map((type) => collectSentinels(toCandidate(type)));
@@ -11648,10 +11679,25 @@ function collectSentinels(ast) {
 }
 var candidateIndexCache = /* @__PURE__ */ new WeakMap();
 var emptyCandidates = /* @__PURE__ */ Object.freeze([]);
+function mergeCandidates(matches, fallback) {
+  const out = [];
+  let j = 0;
+  for (const i of matches) {
+    while (j < fallback.length && fallback[j] < i) out.push(fallback[j++]);
+    out.push(i);
+  }
+  while (j < fallback.length) out.push(fallback[j++]);
+  return out;
+}
 var getRuntimeType = (input) => input === null ? "null" : Array.isArray(input) ? "array" : typeof input;
 var objectPrototypeKeys = /* @__PURE__ */ new Set(Reflect.ownKeys(Object.prototype)).add("__proto__");
-var requiresOwnProperty = (key5) => objectPrototypeKeys.has(typeof key5 === "number" ? globalThis.String(key5) : key5);
+var requiresOwnProperty = (key5) => objectPrototypeKeys.has(normalizeKey(key5));
 var hasPropertySignature = (input, key5) => Object.hasOwn(input, key5) || key5 in input && !requiresOwnProperty(key5);
+function matchSentinel(input, key5, byValue, isConstructor) {
+  if (!hasPropertySignature(input, key5)) return;
+  const value3 = input[key5];
+  if (!isConstructor || value3 !== void 0) return byValue.get(value3) ?? null;
+}
 function getCandidateIndex(types2) {
   let index2 = candidateIndexCache.get(types2);
   if (index2) return index2;
@@ -11709,12 +11755,9 @@ function getCandidateIndex(types2) {
     }
     const all2 = Object.freeze(types2.map((_, i) => i));
     index2 = (input, isConstructor) => {
-      if (isObjectKeyword(input)) {
-        const value3 = hasPropertySignature(input, key5) ? input[key5] : void 0;
-        if (value3 !== void 0) return candidates.get(value3) ?? emptyCandidates;
-        if (isConstructor) return all2;
-      }
-      return emptyCandidates;
+      if (!isObjectKeyword(input)) return emptyCandidates;
+      const match7 = matchSentinel(input, key5, candidates, isConstructor);
+      return match7 === void 0 && isConstructor ? all2 : match7 ?? emptyCandidates;
     };
   } else if (bySentinel) {
     let commonSentinel;
@@ -11726,62 +11769,72 @@ function getCandidateIndex(types2) {
     index2 = (input, isConstructor) => {
       const runtimeType = getRuntimeType(input);
       if (!isObjectKeyword(input)) return getFallback(runtimeType);
-      const selected = new Set(otherwise?.[runtimeType]);
+      let direct;
       let directKey;
       if (commonSentinel) {
         const [key5, [byValue]] = commonSentinel;
-        const hasKey = hasPropertySignature(input, key5);
-        const value3 = hasKey ? input[key5] : void 0;
-        if (hasKey && (!isConstructor || value3 !== void 0)) {
-          const match7 = byValue.get(value3);
-          if (!match7) return getFallback(runtimeType);
-          for (const i of match7) selected.add(i);
+        const match7 = matchSentinel(input, key5, byValue, isConstructor);
+        if (match7 === null) return getFallback(runtimeType);
+        if (match7) {
+          if (bySentinel.size === 1) return mergeCandidates(match7, otherwise?.[runtimeType] ?? emptyCandidates);
+          direct = match7;
           directKey = key5;
         }
       }
-      if (directKey === void 0) {
+      const selected = new Set(direct ?? otherwise?.[runtimeType]);
+      if (!direct) {
         for (const [key5, [byValue, all2]] of bySentinel) {
-          const hasKey = hasPropertySignature(input, key5);
-          const value3 = hasKey ? input[key5] : void 0;
-          if (hasKey && (!isConstructor || value3 !== void 0)) {
-            const match7 = byValue.get(value3);
-            if (match7) {
-              for (const i of match7) selected.add(i);
-            }
-          } else if (isConstructor) {
+          const match7 = matchSentinel(input, key5, byValue, isConstructor);
+          if (match7) {
+            for (const i of match7) selected.add(i);
+          } else if (match7 === void 0 && isConstructor) {
             for (const i of all2) selected.add(i);
           }
         }
       }
       for (const [key5, [byValue, all2]] of bySentinel) {
         if (key5 === directKey) continue;
-        const hasKey = hasPropertySignature(input, key5);
-        const value3 = hasKey ? input[key5] : void 0;
-        if (hasKey && (!isConstructor || value3 !== void 0)) {
-          const match7 = byValue.get(value3);
+        const match7 = matchSentinel(input, key5, byValue, isConstructor);
+        if (match7 !== void 0) {
           for (const i of selected) {
             if (all2.has(i) && !match7?.has(i)) selected.delete(i);
           }
         }
       }
+      if (direct) return mergeCandidates(selected, otherwise?.[runtimeType] ?? emptyCandidates);
       return Array.from(selected).sort((a, b) => a - b);
     };
   } else {
+    if (literalCandidates && otherwise) {
+      for (const type of Object.keys(otherwise)) {
+        otherwise[type] = otherwise[type].filter((i) => literalOf[i] === void 0);
+      }
+    }
     index2 = (input) => {
       const fallback = getFallback(getRuntimeType(input));
-      return literalCandidates ? fallback.filter((i) => literalOf[i] === void 0 || literalOf[i] === input) : fallback;
+      const matches = literalCandidates?.get(input);
+      return matches ? mergeCandidates(matches, fallback) : fallback;
     };
   }
   candidateIndexCache.set(types2, index2);
   return index2;
 }
-var Union = class extends ASTNodeImpl {
+var Union = class extends BaseNode {
+  [TypeId21] = TypeId21;
+  annotations;
+  checks;
+  encoding;
+  context;
   _tag = "Union";
   types;
   options;
   encodingChecks;
   constructor(types2, options, annotations, checks, encoding, context2, encodingChecks) {
-    super(annotations, checks, encoding, context2);
+    super();
+    this.annotations = annotations;
+    this.checks = checks;
+    this.encoding = encoding;
+    this.context = context2;
     this.types = types2;
     this.options = options;
     this.encodingChecks = encodingChecks;
@@ -11876,23 +11929,12 @@ function parseUnionCandidates(ast, parser, candidates, input, options) {
     options
   };
   const eff = parseUnion(state, candidates);
-  if (!eff) {
-    if (state.out) return state.out;
-    return fail5(new AnyOf(ast, state.issues ?? [], input, options));
-  }
-  if (effectIsExit(eff)) return resumeUnion(eff, state);
-  let first = true;
-  return suspend2(() => {
-    if (!first) return parseUnionCandidates(ast, parser, candidates, input, options);
-    first = false;
-    return resumeUnion(eff, state);
-  });
+  if (!eff) return state.out ?? finishUnion(state);
+  return completeTraversal(state, eff, finishUnion, parseUnionCandidates.bind(null, ast, parser, candidates));
 }
-function resumeUnion(eff, state) {
-  return flatMapEager2(eff, (_) => {
-    if (state.out) return isSameExit(state.out) ? succeed5(state.input) : state.out;
-    return fail5(new AnyOf(state.ast, state.issues ?? [], state.input, state.options));
-  });
+function finishUnion(state) {
+  if (state.out) return isSameExit(state.out) ? succeed5(state.input) : state.out;
+  return fail5(new AnyOf(state.ast, state.issues ?? [], state.input, state.options));
 }
 var parseUnion = /* @__PURE__ */ iterateEager()({
   onItem(s, i) {
@@ -11940,7 +11982,7 @@ var Suspend = class extends ASTNodeImpl {
   /** @internal */
   getParser(compile2) {
     let parser;
-    return (input, options) => (parser ??= compile2(this.thunk()))(input, options);
+    return (input, options, mode) => (parser ??= compile2(this.thunk()))(input, options, mode);
   }
   /** @internal */
   recur(recur2) {
@@ -12006,14 +12048,14 @@ function makeFilter(filter6, annotations, aborted = false) {
 }
 function makeFilterByGuard(is3, annotations) {
   return new Filter2(
-    (input, _ast, options) => is3(input) ? void 0 : new InvalidValue(void 0, input, options),
+    (input, _ast, options) => fromBoolean(is3(input), input, options),
     annotations,
     true
     // after a guard, we always want to abort
   );
 }
 function isFinite2(annotations) {
-  return makeFilter((n) => globalThis.Number.isFinite(n), {
+  return new Filter2((n, _, options) => fromBoolean(globalThis.Number.isFinite(n), n, options), {
     expected: "a finite number",
     representation: {
       id: "effect/schema/isFinite",
@@ -12036,9 +12078,9 @@ function isPattern(regExp, annotations) {
     source: copy3.source,
     flags: copy3.flags
   };
-  return makeFilter((s) => {
+  return new Filter2((s, _, options) => {
     copy3.lastIndex = 0;
-    return copy3.test(s);
+    return fromBoolean(copy3.test(s), s, options);
   }, {
     expected: `a string matching the RegExp ${payload.source}`,
     representation: {
@@ -12182,14 +12224,19 @@ function mapOrSame(as2, f) {
   }
   return out ?? as2;
 }
-function updateContext2(ast, optional3 = isOptional(ast), mutable3 = isMutable(ast), constructorDefault = ast.context?.constructorDefault, annotations = ast.context?.annotations) {
-  return replaceContext(ast, new Context(optional3, mutable3, constructorDefault, annotations));
+function updateContext2(ast, flag, encoding = ast.encoding, constructorDefault = ast.context?.constructorDefault, annotations = ast.context?.annotations) {
+  const previous = ast.context;
+  const context2 = new Context(flag === "isOptional" || !!previous?.isOptional, flag === "isMutable" || !!previous?.isMutable, constructorDefault, annotations);
+  return copyBody(ast, {
+    context: context2,
+    encoding
+  });
 }
 function setContextFlag(key5) {
-  const optional3 = key5 === "isOptional" ? true : void 0;
-  const mutable3 = key5 === "isMutable" ? true : void 0;
-  const set2 = memoizeIdempotent((ast) => last(ast.context?.[key5] ? ast : updateContext2(ast, optional3, mutable3)));
-  const last = applyToLastLink(set2);
+  const set2 = memoize((ast) => {
+    const encoding = ast.encoding && updateLastLink(ast.encoding, set2);
+    return ast.context?.[key5] ? replaceEncoding(ast, encoding) : updateContext2(ast, key5, encoding);
+  });
   return set2;
 }
 function annotateKey(ast, annotations) {
@@ -12200,6 +12247,12 @@ function annotateKey(ast, annotations) {
 }
 var optionalKey = /* @__PURE__ */ setContextFlag("isOptional");
 var optional = /* @__PURE__ */ memoize((ast) => optionalKey(new Union([ast, undefined_2])));
+function tag(inner) {
+  const context2 = new Context(false, false, succeed5(inner.literal));
+  const out = new Literal(inner.literal, void 0, void 0, void 0, context2);
+  bodyOwners.set(out, inner);
+  return out;
+}
 var mutableKey = /* @__PURE__ */ setContextFlag("isMutable");
 function withConstructorDefault(ast, defaultValue) {
   return updateContext2(ast, void 0, void 0, defaultValue);
@@ -12207,7 +12260,10 @@ function withConstructorDefault(ast, defaultValue) {
 function decodeTo(from, to, transformation) {
   return appendTransformation(from, transformation, to);
 }
-function parseParameter(ast) {
+function record(key5, value3) {
+  if (key5._tag !== "Union" && isIndexSignatureParameterSide(key5, false)) {
+    return new Objects([], [new IndexSignature(key5, value3)]);
+  }
   const literals = [];
   const parameters = [];
   function addLiteral(literal) {
@@ -12215,44 +12271,34 @@ function parseParameter(ast) {
       literals.push(literal);
     }
   }
-  function go(ast2) {
-    switch (ast2._tag) {
+  function go(ast) {
+    switch (ast._tag) {
       case "Literal":
-        if (isPropertyKey(ast2.literal)) {
-          addLiteral(ast2.literal);
+        if (isPropertyKey(ast.literal)) {
+          addLiteral(ast.literal);
         }
         return;
       case "UniqueSymbol":
-        addLiteral(ast2.symbol);
+        addLiteral(ast.symbol);
         return;
       case "Enum":
-        for (const [, value3] of ast2.enums) {
-          addLiteral(value3);
+        for (const [, value4] of ast.enums) {
+          addLiteral(value4);
         }
         return;
       case "Never":
         return;
       case "Union":
-        for (let i = 0; i < ast2.types.length; i++) {
-          go(ast2.types[i]);
+        for (let i = 0; i < ast.types.length; i++) {
+          go(ast.types[i]);
         }
         return;
       default:
-        parameters.push(ast2);
+        parameters.push(ast);
     }
   }
-  go(ast);
-  return {
-    literals,
-    parameters
-  };
-}
-function record(key5, value3) {
-  const {
-    literals,
-    parameters: indexSignatures
-  } = parseParameter(key5);
-  return new Objects(literals.map((literal) => new PropertySignature(literal, value3)), indexSignatures.map((parameter) => new IndexSignature(parameter, value3)));
+  go(key5);
+  return new Objects(checkDuplicatePropertyNames(literals.map((literal) => new PropertySignature(literal, value3))), parameters.map((parameter) => new IndexSignature(parameter, value3)));
 }
 function isOptional(ast) {
   return ast.context?.isOptional ?? false;
@@ -12407,7 +12453,7 @@ function reverseBody(body, edge) {
   return out;
 }
 function fromConst(ast, value3) {
-  const succeed7 = value3 === 0 ? sameExit : succeed6(value3);
+  const succeed7 = succeed6(value3);
   return (input, options) => {
     if (input === missing) return missingExit;
     if (input === value3) return succeed7;
@@ -12709,46 +12755,53 @@ var StringTree = /* @__PURE__ */ new Declaration([], () => (input, ast, options)
 var unknownToStringTree = /* @__PURE__ */ new Link(StringTree, /* @__PURE__ */ passthrough2());
 
 // node_modules/effect/dist/internal/schema/interpreter.js
-var flatMapTransformation = (result2, current, f) => isSameExit(result2) ? f(current) : flatMapEager2(result2, f);
-function compileTransformation(transformation) {
-  const apply2 = compileTransformationUnsafe(transformation);
+var passthrough3 = (result2, current) => isSameExit(result2) ? succeed6(current) : result2;
+function fromGetter(apply2) {
   return (result2, current, options) => {
     try {
-      return apply2(result2, current, options);
+      if (isSameExit(result2)) return apply2(current, options);
+      if (effectIsExit(result2)) return result2._tag === "Failure" ? result2 : apply2(result2.value, options);
+      return flatMap4(result2, (value3) => apply2(value3, options));
     } catch (error) {
       return die3(error);
     }
   };
 }
-function compileTransformationUnsafe(transformation) {
+function compileTransformation({
+  transformation
+}) {
   if (transformation._tag === "Middleware") {
     return (result2, current, options) => {
-      const transformed = isSameExit(result2) ? transformation.decode(succeed6(toOption(current)), options) : transformation.decode(mapEager2(result2, toOption), options);
-      return fromOptionalEffect(transformed);
+      try {
+        const wrapped = isSameExit(result2) ? succeed6(toOption(current)) : mapEager2(result2, toOption);
+        return fromOptionalEffect(transformation.decode(wrapped, options));
+      } catch (error) {
+        return die3(error);
+      }
     };
   }
   const getter = transformation.decode;
   switch (getter._tag) {
     case "Passthrough":
-      return (result2, current) => isSameExit(result2) ? succeed6(current) : result2;
-    case "Transform": {
-      const transform3 = (value3) => value3 === missing ? missingExit : succeed6(getter.transform(value3));
-      return (result2, current) => flatMapTransformation(result2, current, transform3);
-    }
-    case "TransformOptional": {
-      const transform3 = (value3) => fromOptionExit(getter.transform(toOption(value3)));
-      return (result2, current) => flatMapTransformation(result2, current, transform3);
-    }
+      return passthrough3;
+    case "Transform":
+      return fromGetter((value3) => value3 === missing ? missingExit : succeed6(getter.transform(value3)));
+    case "TransformOptional":
+      return fromGetter((value3) => fromOptionExit(getter.transform(toOption(value3))));
     case "TransformEffect":
-      return (result2, current, options) => flatMapTransformation(result2, current, (value3) => value3 === missing ? missingExit : getter.transform(value3, options));
+      return fromGetter((value3, options) => value3 === missing ? missingExit : getter.transform(value3, options));
     case "TransformOptionalEffect":
-      return (result2, current, options) => flatMapTransformation(result2, current, (value3) => fromOptionalEffect(getter.transform(toOption(value3), options)));
+      return fromGetter((value3, options) => fromOptionalEffect(getter.transform(toOption(value3), options)));
   }
 }
 var fromOptionalEffect = (effect2) => flatMapEager2(effect2, fromOptionExit);
-var wrapEncoding = (ast, input, options, effect2) => catchCause2(effect2, (cause) => failCauseSync2(() => map5(cause, (issue) => new Encoding(ast, issue, input, options))));
+var wrapEncoding = (ast, input, options, effect2, mode) => (
+  // Only synchronous codecs supply an eager mapper. Unions and replayable effects
+  // must resume after the current stack unwinds.
+  (mode || mapError4)(effect2, (issue) => new Encoding(ast, issue, input, options))
+);
 function makeConstructorParser(descriptor, compile2) {
-  const transform3 = compileTransformation(descriptor.link.transformation);
+  const transform3 = compileTransformation(descriptor.link);
   let sourceParser;
   return (input, options) => {
     if (input === missing) return missingExit;
@@ -12757,24 +12810,21 @@ function makeConstructorParser(descriptor, compile2) {
     return transform3(result2, input, options);
   };
 }
-function withDefault2(ast, parser) {
-  const defaultValue = ast.context.constructorDefault;
-  return (input, options) => {
-    if (input !== missing && input !== void 0) return parser(input, options);
-    const result2 = defaultValue;
-    if (effectIsExit(result2) && result2._tag === "Success") {
-      const local = parser(result2[args], options);
-      return isSameExit(local) ? result2 : local;
-    }
-    return flatMapEager2(wrapEncoding(ast, input, options, result2), (value3) => {
-      const local = parser(value3, options);
-      return isSameExit(local) ? succeed6(value3) : local;
-    });
-  };
+function parsePending(result2, parser, options) {
+  return flatMapEager2(result2, (value3) => passthrough3(parser(value3, options), value3, options));
+}
+function parseTransformed(ast, input, options, result2, parser, mode) {
+  if (effectIsExit(result2) && result2._tag === "Success") {
+    const local = parser(result2[args], options);
+    return isSameExit(local) ? result2 : local;
+  }
+  return parsePending(wrapEncoding(ast, input, options, result2, mode), parser, options);
 }
 function compileField(ast, compile2) {
   const parser = compile2(ast);
-  return ast.context?.constructorDefault === void 0 ? parser : withDefault2(ast, parser);
+  const defaultValue = ast.context?.constructorDefault;
+  if (defaultValue === void 0) return parser;
+  return (input, options) => input === missing || input === void 0 ? parseTransformed(ast, input, options, defaultValue, parser) : parser(input, options);
 }
 function compile(ast, compile2, compileField2, base, specialize) {
   if (ast._tag === "Declaration") {
@@ -12784,98 +12834,67 @@ function compile(ast, compile2, compileField2, base, specialize) {
   const parser = descriptor ? makeConstructorParser(descriptor, compile2) : base ?? ast.getParser(compile2, compileField2);
   const checks = ast.checks;
   const links = ast.encoding;
-  const transformations = links?.map((link2) => compileTransformation(link2.transformation));
   const encodingChecks = ast.encodingChecks;
   if (!links && !checks && !encodingChecks) {
     return parser;
   }
   let encodingParsers;
-  const parseChecks = (input, options) => {
-    let result2 = parser(input, options);
+  const singleCheck = !encodingChecks && checks?.length === 1 && checks[0]._tag === "Filter" ? checks[0] : void 0;
+  const validate2 = singleCheck ? (_, value3, options) => {
+    if (value3 === missing) return;
+    const issue = singleCheck.run(value3, ast, options);
+    if (!issue) return;
+    const filter6 = new Filter(singleCheck, issue, value3, options);
+    return fail5(new Composite(ast, [filter6], value3, options));
+  } : (input, value3, options) => {
+    if (value3 === missing) return;
+    if (encodingChecks && input !== missing) {
+      const issues = collectIssues(encodingChecks, input, void 0, ast, options);
+      if (issues) return fail5(new Composite(ast, issues, input, options));
+    }
+    if (checks) {
+      const issues = collectIssues(checks, value3, void 0, ast, options);
+      if (issues) return fail5(new Composite(ast, issues, value3, options));
+    }
+  };
+  const parseChecks = checks || encodingChecks ? (input, options) => {
+    const result2 = parser(input, options);
     try {
-      if (encodingChecks && !options.disableChecks) {
-        if (effectIsExit(result2)) {
-          if (result2._tag === "Success") {
-            const output = isSameExit(result2) ? input : result2[args];
-            if (input !== missing && output !== missing) {
-              const issues = collectIssues(encodingChecks, input, void 0, ast, options);
-              if (issues) {
-                result2 = fail5(new Composite(ast, issues, input, options));
-              }
-            }
-          }
-        } else {
-          result2 = flatMap4(result2, (value3) => {
-            if (input !== missing && value3 !== missing) {
-              const issues = collectIssues(encodingChecks, input, void 0, ast, options);
-              if (issues) {
-                return fail5(new Composite(ast, issues, input, options));
-              }
-            }
-            return succeed5(value3);
-          });
-        }
+      if (options.disableChecks) return result2;
+      if (result2 === sameExit) return validate2(input, input, options) ?? result2;
+      if (!effectIsExit(result2)) {
+        return flatMap4(result2, (value3) => validate2(input, value3, options) ?? succeed5(value3));
       }
-      if (checks && !options.disableChecks) {
-        if (effectIsExit(result2)) {
-          if (result2._tag === "Success") {
-            const value3 = isSameExit(result2) ? input : result2[args];
-            if (value3 === missing) return result2;
-            const issues = collectIssues(checks, value3, void 0, ast, options);
-            if (issues) {
-              result2 = fail5(new Composite(ast, issues, value3, options));
-            }
-          }
-        } else {
-          result2 = flatMap4(result2, (value3) => {
-            if (value3 !== missing) {
-              const issues = collectIssues(checks, value3, void 0, ast, options);
-              if (issues) {
-                return fail5(new Composite(ast, issues, value3, options));
-              }
-            }
-            return succeed5(value3);
-          });
-        }
-      }
-      return result2;
+      return result2._tag === "Failure" ? result2 : validate2(input, isSameExit(result2) ? input : result2.value, options) ?? result2;
     } catch (error) {
       return die3(error);
     }
-  };
+  } : parser;
   const parseLocal = specialize === void 0 ? parseChecks : specialize(parseChecks);
   if (!links) {
     return parseLocal;
   }
-  return (input, options) => {
+  const transformations = links.map(compileTransformation);
+  return (input, options, mode) => {
     const parsers = encodingParsers ??= links.map((link2) => compile2(link2.to));
     let current = input;
     let result2 = parsers[parsers.length - 1](input, options);
-    for (let i = links.length - 1; i >= 0; i--) {
-      result2 = transformations[i](result2, current, options);
-      if (i !== 0) {
-        const next = parsers[i - 1];
-        if (result2._tag === "Success") {
-          current = result2[args];
-          result2 = next(current, options);
-        } else {
-          result2 = flatMapEager2(result2, (value3) => {
-            const nextResult = next(value3, options);
-            return isSameExit(nextResult) ? succeed6(value3) : nextResult;
-          });
-        }
+    for (let i = links.length - 1; i > 0; i--) {
+      const next = parsers[i - 1];
+      const transformation = transformations[i];
+      if (result2 === sameExit && transformation === passthrough3) {
+        result2 = next(current, options);
+        continue;
+      }
+      result2 = transformation(result2, current, options);
+      if (result2._tag === "Success") {
+        current = result2[args];
+        result2 = next(current, options);
+      } else {
+        result2 = parsePending(result2, next, options);
       }
     }
-    if (result2._tag === "Success") {
-      const value3 = result2[args];
-      const local = parseLocal(value3, options);
-      return isSameExit(local) ? result2 : local;
-    }
-    result2 = wrapEncoding(ast, input, options, result2);
-    return flatMapEager2(result2, (value3) => {
-      const local = parseLocal(value3, options);
-      return isSameExit(local) ? succeed6(value3) : local;
-    });
+    return parseTransformed(ast, input, options, transformations[0](result2, current, options), parseLocal, mode);
   };
 }
 
@@ -12884,6 +12903,7 @@ var invalid3 = /* @__PURE__ */ Symbol();
 var cache = /* @__PURE__ */ new WeakMap();
 var compiler;
 var compilerAdaptersEnabled = false;
+var hasCustomDecoders = false;
 var decodeChild = (ast) => compilerAdaptersEnabled ? lazyParser(resolve2, ast, "parser") : resolve2(ast).parser;
 var makeChild = (ast) => compilerAdaptersEnabled ? lazyParser(resolve2, ast, "makeEffect") : resolve2(ast).makeEffect;
 var makeField = (ast) => compileField(ast, makeChild);
@@ -12966,7 +12986,7 @@ function lazyParser(resolve3, ast, operation) {
     return entry[operation];
   }
   let parser;
-  return (input, options) => (parser ??= entry[operation])(input, options);
+  return (input, options, mode, output, index2) => (parser ??= entry[operation])(input, options, mode, output, index2);
 }
 function resolve2(ast) {
   const cached2 = cache.get(ast);
@@ -12993,17 +13013,8 @@ function is(schema) {
   return _is(schema.ast);
 }
 function makeIs(ast) {
-  if (!compilerAdaptersEnabled) {
-    const parser2 = asExit(run2(ast));
-    return (input) => {
-      const exit3 = parser2(input, defaultParseOptions);
-      if (isSuccess3(exit3)) return true;
-      getSchemaIssueOrThrow(exit3.cause, "Type guard adapter can only return false for schema issues");
-      return false;
-    };
-  }
-  const entry = resolve2(ast);
-  const guard = entry.is;
+  const entry = compilerAdaptersEnabled ? resolve2(ast) : void 0;
+  const guard = entry?.is;
   if (guard !== void 0) {
     return (input) => {
       try {
@@ -13014,9 +13025,9 @@ function makeIs(ast) {
       }
     };
   }
-  const parser = entry.parser;
+  const parse3 = run2(ast, false, entry?.parser);
   return (input) => {
-    const exit3 = runSyncExit2(parserResult(parser(input, defaultParseOptions), input));
+    const exit3 = runSyncExit2(parse3(input));
     if (isSuccess3(exit3)) return true;
     getSchemaIssueOrThrow(exit3.cause, "Type guard adapter can only return false for schema issues");
     return false;
@@ -13028,9 +13039,7 @@ function _is(ast) {
     guard = makeIs(typeAST);
     return guard(input);
   };
-  return (input) => {
-    return guard(input);
-  };
+  return (input) => guard(input);
 }
 function _issue(ast) {
   const parser = run2(ast);
@@ -13059,17 +13068,17 @@ function decodeUnknownEffect(schema, options) {
 }
 var decodeEffect = decodeUnknownEffect;
 function decodeUnknownExit(schema, options) {
-  return asExit(decodeUnknownEffect(schema, options));
+  return makeExit2(schema.ast, options);
 }
 function decodeUnknownOption(schema, options) {
-  return asOption(decodeUnknownEffect(schema, options));
+  return asOption(syncParser(schema.ast, options));
 }
 var decodeOption = decodeUnknownOption;
 function decodeUnknownResult(schema, options) {
-  return asResult(decodeUnknownEffect(schema, options));
+  return asResult(decodeUnknownExit(schema, options));
 }
 function decodeUnknownSync(schema, options) {
-  return compilerAdaptersEnabled ? makeSync(schema.ast, options) : asSync(decodeUnknownEffect(schema, options));
+  return compilerAdaptersEnabled ? makeSync(schema.ast, options) : asSync(syncParser(schema.ast, options));
 }
 var decodeSync = decodeUnknownSync;
 function encodeUnknownEffect(schema, options) {
@@ -13078,17 +13087,17 @@ function encodeUnknownEffect(schema, options) {
 }
 var encodeEffect = encodeUnknownEffect;
 function encodeUnknownExit(schema, options) {
-  return asExit(encodeUnknownEffect(schema, options));
+  return makeExit2(flip2(schema.ast), options);
 }
 function encodeUnknownOption(schema, options) {
-  return asOption(encodeUnknownEffect(schema, options));
+  return asOption(syncParser(flip2(schema.ast), options));
 }
 var encodeOption = encodeUnknownOption;
 function encodeUnknownResult(schema, options) {
-  return asResult(encodeUnknownEffect(schema, options));
+  return asResult(encodeUnknownExit(schema, options));
 }
 function encodeUnknownSync(schema, options) {
-  return compilerAdaptersEnabled ? makeSync(flip2(schema.ast), options) : asSync(encodeUnknownEffect(schema, options));
+  return compilerAdaptersEnabled ? makeSync(flip2(schema.ast), options) : asSync(syncParser(flip2(schema.ast), options));
 }
 var encodeSync = encodeUnknownSync;
 function withParseOptions(parse3, options) {
@@ -13103,8 +13112,12 @@ var getValue = (value3) => {
   }
   return succeed5(value3);
 };
-function run2(ast) {
-  return runWithCompiler(normalCompiler, ast);
+function run2(ast, mode, parser) {
+  return (input, options) => {
+    parser ??= resolve2(ast).parser;
+    const result2 = mode !== void 0 && options === void 0 && !hasCustomDecoders ? parser(input, defaultParseOptions, mode) : parser(input, options ?? defaultParseOptions);
+    return parserResult(result2, input);
+  };
 }
 function parserResult(result2, input) {
   if (isSameExit(result2)) {
@@ -13115,25 +13128,15 @@ function parserResult(result2, input) {
   }
   return result2[args] === missing ? getValue(missing) : result2;
 }
-function runWithCompiler(compiler2, ast) {
-  let parser;
-  return (input, options) => {
-    return parserResult((parser ??= compiler2(ast))(input, options ?? defaultParseOptions), input);
-  };
+function syncParser(ast, options) {
+  return withParseOptions(run2(ast, mapErrorEager2), options);
 }
-function asExit(parser) {
-  return (input, options) => runSyncExit2(parser(input, options));
+function makeExit2(ast, options) {
+  const parser = syncParser(ast, options);
+  return (input, overrides) => runSyncExit2(parser(input, overrides));
 }
 function asOption(parser) {
-  const parserExit = asExit(parser);
-  return (input, options) => {
-    const exit3 = parserExit(input, options);
-    if (isSuccess3(exit3)) {
-      return some2(exit3.value);
-    }
-    getSchemaIssueOrThrow(exit3.cause, "Option adapter can only return none for schema issues");
-    return none2();
-  };
+  return (input, options) => exitToOption(runSyncExit2(parser(input, options)));
 }
 function exitToOption(exit3) {
   if (isSuccess3(exit3)) return some2(exit3.value);
@@ -13141,9 +13144,8 @@ function exitToOption(exit3) {
   return none2();
 }
 function asResult(parser) {
-  const parserExit = asExit(parser);
   return (input, options) => {
-    const exit3 = parserExit(input, options);
+    const exit3 = parser(input, options);
     if (isSuccess3(exit3)) {
       return succeed2(exit3.value);
     }
@@ -13157,7 +13159,7 @@ function makeSync(ast, options) {
 function makeSyncEntry(entry, options) {
   const decode5 = entry.decode;
   let detailed;
-  const run3 = decode5 === void 0 ? (input, parseOptions = defaultParseOptions) => (detailed ??= makeDetailedSync(entry))(input, parseOptions) : (input, parseOptions = defaultParseOptions) => {
+  const run3 = decode5 === void 0 ? (input, parseOptions) => (detailed ??= makeDetailedSync(entry))(input, parseOptions) : (input, parseOptions = defaultParseOptions) => {
     if (input === missing) {
       return (detailed ??= makeDetailedSync(entry))(input, parseOptions);
     }
@@ -13174,7 +13176,7 @@ function makeSyncEntry(entry, options) {
   return withParseOptions(run3, options);
 }
 function makeDetailedSync(entry) {
-  return asSync(runWithCompiler(() => entry.decodeEffect, entry.ast));
+  return asSync(run2(entry.ast, mapErrorEager2, entry.decodeEffect));
 }
 function asSync(parser) {
   return (input, options) => runSync2(parser(input, options), "Sync adapter can only throw schema issues");
@@ -13236,11 +13238,10 @@ function makeClassSync(ast, input, options, construct) {
     throwConstructorDefect(error);
   }
 }
-var normalCompiler = (ast) => resolve2(ast).parser;
 
 // node_modules/effect/dist/internal/schema/make.js
 var TypeId22 = "~effect/Schema/Schema";
-var RebuildOptions = /* @__PURE__ */ Symbol();
+var RebuildInput = /* @__PURE__ */ Symbol();
 var SchemaProto = {
   [TypeId22]: TypeId22,
   get make() {
@@ -13278,26 +13279,101 @@ var SchemaProto = {
   },
   check(...checks) {
     return this.rebuild(appendChecks(this.ast, checks));
-  },
-  rebuild(ast) {
-    return make17(ast, this[RebuildOptions]);
   }
 };
-function make17(ast, options) {
-  function Schema() {
+function makeBuilder(initialize) {
+  const proto = {
+    __proto__: SchemaProto,
+    rebuild(ast) {
+      return make24(ast, this[RebuildInput]);
+    }
+  };
+  function make24(ast, input) {
+    function Schema() {
+    }
+    const self = Object.setPrototypeOf(Schema, proto);
+    if (input != null) self[RebuildInput] = initialize(self, input);
+    self.ast = ast;
+    return self;
   }
-  const self = Object.setPrototypeOf(Schema, SchemaProto);
-  if (options && (Object.hasOwn(options, "name") || Object.hasOwn(options, "length") || Object.hasOwn(options, "__proto__"))) {
+  return make24;
+}
+var makeLiteral = /* @__PURE__ */ makeBuilder((self, options) => {
+  self.literal = options.literal;
+  self.transform = options.transform;
+  return self;
+});
+function mapFields(f, options) {
+  const fields = f(this.fields);
+  return makeStruct(struct(fields, options?.unsafePreserveChecks ? this.ast.checks : void 0), fields);
+}
+var makeStruct = /* @__PURE__ */ makeBuilder((self, fields) => {
+  self.fields = fields;
+  self.mapFields = mapFields;
+  return fields;
+});
+var makeWrapper = /* @__PURE__ */ makeBuilder((self, schema) => {
+  self.schema = schema;
+  return schema;
+});
+var schemaDescriptor = {
+  configurable: true,
+  enumerable: true,
+  get() {
+    const state = this[RebuildInput];
+    return state.value ??= state.make(state.ast, state.input);
+  }
+};
+var makeLazyWrapper = /* @__PURE__ */ makeBuilder((self, state) => {
+  Object.defineProperty(self, "schema", schemaDescriptor);
+  return state;
+});
+var makeArray = /* @__PURE__ */ makeBuilder((self, value3) => {
+  self.value = value3;
+  return value3;
+});
+function mapElements(f, options) {
+  const elements = f(this.elements);
+  return makeTuple(tuple(elements, options?.unsafePreserveChecks ? this.ast.checks : void 0), elements);
+}
+var makeTuple = /* @__PURE__ */ makeBuilder((self, elements) => {
+  self.elements = elements;
+  self.mapElements = mapElements;
+  return elements;
+});
+function mapMembers(f, options) {
+  const members = f(this.members);
+  return makeUnion(union3(members, this.ast.options, options?.unsafePreserveChecks ? this.ast.checks : void 0), members);
+}
+var makeUnion = /* @__PURE__ */ makeBuilder((self, members) => {
+  self.members = members;
+  self.mapMembers = mapMembers;
+  return members;
+});
+var makeDecodeTo = /* @__PURE__ */ makeBuilder((self, options) => {
+  self.from = options.from;
+  self.to = options.to;
+  return self;
+});
+var makeLazyTo = /* @__PURE__ */ makeBuilder((self, state) => {
+  self.from = state.from;
+  Object.defineProperty(self, "to", schemaDescriptor);
+  return state;
+});
+var makeSchema = /* @__PURE__ */ makeBuilder((self, fields) => {
+  Object.assign(self, fields);
+  return fields;
+});
+var make17 = /* @__PURE__ */ makeBuilder((self, options) => {
+  if (Object.hasOwn(options, "name") || Object.hasOwn(options, "length") || Object.hasOwn(options, "__proto__")) {
     Object.defineProperties(self, Object.getOwnPropertyDescriptors({
       ...options
     }));
   } else {
     Object.assign(self, options);
   }
-  self[RebuildOptions] = options;
-  self.ast = ast;
-  return self;
-}
+  return options;
+});
 
 // node_modules/effect/dist/internal/jsonSchema.js
 function getSubschemaKind(keyword) {
@@ -13710,9 +13786,7 @@ function convertLegacyId(source, out, targetKey, dialect) {
 
 // node_modules/effect/dist/internal/schema/toCodec.js
 function toCodecJson(schema) {
-  return make17(toCodecJsonAST(schema.ast), {
-    schema
-  });
+  return makeWrapper(toCodecJsonAST(schema.ast), schema);
 }
 var toCodecJsonAST = /* @__PURE__ */ makeCodecDerivation(toCodecJsonASTStep);
 function makeCodecDerivation(step, options) {
@@ -13764,7 +13838,7 @@ function toCodecJsonASTStep(ast, recur2) {
       if (!isFunction(getLink)) {
         return replaceEncoding(ast, [unknownToJson]);
       }
-      const typeParameters = ast.typeParameters.map((tp) => make17(toEncoded(tp)));
+      const typeParameters = ast.typeParameters.map((tp) => makeSchema(toEncoded(tp)));
       const link2 = getLink(typeParameters);
       return link2 === void 0 ? ast : replaceEncoding(ast, [mapLink(link2, recur2)]);
     }
@@ -13799,7 +13873,7 @@ function toCodecJsonASTStep(ast, recur2) {
   return ast;
 }
 function toCodecIso(schema) {
-  return make17(toCodecIsoAST(toType(schema.ast)));
+  return makeSchema(toCodecIsoAST(toType(schema.ast)));
 }
 var toCodecIsoAST = /* @__PURE__ */ memoize((ast) => {
   const out = toCodecIsoASTStep(ast, toCodecIsoAST);
@@ -13810,7 +13884,7 @@ function toCodecIsoASTStep(ast, recur2) {
     case "Declaration": {
       const getLink = ast.annotations?.toCodecIso ?? ast.annotations?.toCodec;
       if (isFunction(getLink)) {
-        const link2 = getLink(ast.typeParameters.map((tp) => make17(tp)));
+        const link2 = getLink(ast.typeParameters.map((tp) => makeSchema(tp)));
         return replaceEncoding(ast, [mapLink(link2, recur2)]);
       }
       return ast;
@@ -13824,12 +13898,10 @@ function toCodecIsoASTStep(ast, recur2) {
   return ast;
 }
 function toCodecStringTree(schema) {
-  return make17(toCodecStringTreeAST(schema.ast), {
-    schema
-  });
+  return makeWrapper(toCodecStringTreeAST(schema.ast), schema);
 }
 function toCodecArrayFromSingle(schema) {
-  return make17(toCodecArrayFromSingleAST(schema.ast));
+  return makeSchema(toCodecArrayFromSingleAST(schema.ast));
 }
 var toStringTreeReorder = /* @__PURE__ */ makeReorder((ast) => {
   switch (ast._tag) {
@@ -13847,7 +13919,7 @@ var toStringTreeReorder = /* @__PURE__ */ makeReorder((ast) => {
 function toCodecStringTreeASTStep(ast, recur2, onMissingAnnotation) {
   switch (ast._tag) {
     case "Declaration": {
-      const typeParameters = ast.typeParameters.map((tp) => make17(recur2(toEncoded(tp))));
+      const typeParameters = ast.typeParameters.map((tp) => makeSchema(recur2(toEncoded(tp))));
       const getStringTreeLink = ast.annotations?.toCodecStringTree;
       if (isFunction(getStringTreeLink)) {
         const link3 = getStringTreeLink(typeParameters);
@@ -13916,9 +13988,7 @@ var toCodecArrayFromSingleAST = /* @__PURE__ */ applyToSelfOrLastLinkEncodingIde
   stopAt: isCodecArrayFromSingleLink
 });
 function toCodecGoJson(schema) {
-  return make17(toCodecGoJsonAST(schema.ast), {
-    schema
-  });
+  return makeWrapper(toCodecGoJsonAST(schema.ast), schema);
 }
 var toCodecGoJsonAST = /* @__PURE__ */ memoizeIdempotent((ast) => nilAsEmptyAtEncoded(goNilAST(toCodecJsonAST(ast))));
 var goNilAST = /* @__PURE__ */ applyToSelfOrLastLinkEncodingIdempotent((ast) => {
@@ -13959,7 +14029,7 @@ function acceptsNull(ast) {
     case "Unknown":
     case "Any":
     case "Declaration":
-      return is(make17(replaceContext(encoded2, void 0)))(null);
+      return _is(replaceContext(encoded2, void 0))(null);
   }
   return false;
 }
@@ -15990,11 +16060,11 @@ var OptionalImpl = class {
   refine(refinement, annotations) {
     return make18(compose2(this.node, [new CheckNode([makeFilterByGuard(refinement, annotations)])]));
   }
-  tag(tag2) {
+  tag(tag3) {
     const err = fail2(new InvalidValue({
-      expected: `${JSON.stringify(tag2)} tag`
+      expected: `${JSON.stringify(tag3)} tag`
     }));
-    return make18(compose2(this.node, primitiveNode("Prism", (s) => s._tag === tag2 ? succeed2(s) : err, identity)));
+    return make18(compose2(this.node, primitiveNode("Prism", (s) => s._tag === tag3 ? succeed2(s) : err, identity)));
   }
   at(key5, ..._rest) {
     const err = fail2(new Pointer([key5], new MissingKey(void 0)));
@@ -17374,11 +17444,14 @@ var format8 = (self) => self.sets.map((set2) => set2.map(formatComparator).join(
 var TypeId30 = TypeId22;
 function declareConstructor() {
   return (typeParameters, run3, annotations) => {
-    return make23(new Declaration(typeParameters.map(getAST), (typeParameters2) => run3(typeParameters2.map((ast) => make23(ast))), annotations));
+    return makeDeclaration(typeParameters, run3, annotations);
   };
 }
+function makeDeclaration(typeParameters, run3, annotations, fields) {
+  return makeSchema(new Declaration(typeParameters.map(getAST), (typeParameters2) => run3(typeParameters2.map((ast) => makeSchema(ast))), annotations), fields);
+}
 function declare(is3, annotations) {
-  return declareConstructor()([], () => (input, ast, options) => is3(input) ? succeed5(input) : fail5(new InvalidType(ast, input, options)), annotations);
+  return makeDeclaration([], () => (input, ast, options) => is3(input) ? succeed5(input) : fail5(new InvalidType(ast, input, options)), annotations);
 }
 function revealBottom(bottom) {
   return bottom;
@@ -17398,14 +17471,14 @@ function revealCodec(codec) {
   return codec;
 }
 var SchemaError = class extends (/* @__PURE__ */ TaggedError2("SchemaError")) {
+  issue;
   [SchemaErrorTypeId] = SchemaErrorTypeId;
   constructor(issue) {
     const stackTraceLimit = getStackTraceLimit();
     setStackTraceLimit(0);
     try {
-      super({
-        issue
-      });
+      super();
+      this.issue = issue;
     } finally {
       setStackTraceLimit(stackTraceLimit);
     }
@@ -17429,14 +17502,8 @@ var SchemaError = class extends (/* @__PURE__ */ TaggedError2("SchemaError")) {
 function isSchemaError2(u) {
   return isSchemaError(u);
 }
-function fromIssueEffect(self) {
-  if (effectIsExit(self)) {
-    return fromIssueExit(self);
-  }
-  return catchCause2(self, (cause) => failCauseSync2(() => map5(cause, (issue) => new SchemaError(issue))));
-}
-function fromIssueExit(exit3) {
-  return isSuccess3(exit3) ? exit3 : failCause2(map5(exit3.cause, (issue) => new SchemaError(issue)));
+function makeSchemaError(issue) {
+  return new SchemaError(issue);
 }
 function getSchemaErrorOrThrow(cause, message) {
   let schemaError;
@@ -17463,8 +17530,7 @@ function runSchemaErrorPromise(self) {
     throw getSchemaErrorOrThrow(exit3.cause, "Promise adapter can only reject schema errors");
   });
 }
-function runSchemaErrorSync(self) {
-  const exit3 = runSyncExit2(self);
+function runSchemaErrorSync(exit3) {
   if (isSuccess3(exit3)) {
     return exit3.value;
   }
@@ -17481,14 +17547,14 @@ var asserts2 = asserts;
 function decodeUnknownEffect2(schema, options) {
   const parser = decodeUnknownEffect(schema, options);
   return (input, options2) => {
-    return fromIssueEffect(parser(input, options2));
+    return mapErrorEager2(parser(input, options2), makeSchemaError);
   };
 }
 var decodeEffect2 = decodeUnknownEffect2;
 function decodeUnknownExit2(schema, options) {
   const parser = decodeUnknownExit(schema, options);
   return (input, options2) => {
-    return fromIssueExit(parser(input, options2));
+    return mapError3(parser(input, options2), makeSchemaError);
   };
 }
 var decodeExit = decodeUnknownExit2;
@@ -17497,7 +17563,7 @@ var decodeOption2 = decodeOption;
 function decodeUnknownResult2(schema, options) {
   const parser = decodeUnknownResult(schema, options);
   return (input, options2) => {
-    return mapError(parser(input, options2), (issue) => new SchemaError(issue));
+    return mapError(parser(input, options2), makeSchemaError);
   };
 }
 var decodeResult = decodeUnknownResult2;
@@ -17509,7 +17575,7 @@ function decodeUnknownPromise(schema, options) {
 }
 var decodePromise = decodeUnknownPromise;
 function decodeUnknownSync2(schema, options) {
-  const parser = decodeUnknownEffect2(schema, options);
+  const parser = decodeUnknownExit2(schema, options);
   return (input, options2) => {
     return runSchemaErrorSync(parser(input, options2));
   };
@@ -17518,14 +17584,14 @@ var decodeSync2 = decodeUnknownSync2;
 function encodeUnknownEffect2(schema, options) {
   const parser = encodeUnknownEffect(schema, options);
   return (input, options2) => {
-    return fromIssueEffect(parser(input, options2));
+    return mapErrorEager2(parser(input, options2), makeSchemaError);
   };
 }
 var encodeEffect2 = encodeUnknownEffect2;
 function encodeUnknownExit2(schema, options) {
   const parser = encodeUnknownExit(schema, options);
   return (input, options2) => {
-    return fromIssueExit(parser(input, options2));
+    return mapError3(parser(input, options2), makeSchemaError);
   };
 }
 var encodeExit = encodeUnknownExit2;
@@ -17534,7 +17600,7 @@ var encodeOption2 = encodeOption;
 function encodeUnknownResult2(schema, options) {
   const parser = encodeUnknownResult(schema, options);
   return (input, options2) => {
-    return mapError(parser(input, options2), (issue) => new SchemaError(issue));
+    return mapError(parser(input, options2), makeSchemaError);
   };
 }
 var encodeResult = encodeUnknownResult2;
@@ -17546,7 +17612,7 @@ function encodeUnknownPromise(schema, options) {
 }
 var encodePromise = encodeUnknownPromise;
 function encodeUnknownSync2(schema, options) {
-  const parser = encodeUnknownEffect2(schema, options);
+  const parser = encodeUnknownExit2(schema, options);
   return (input, options2) => {
     return runSchemaErrorSync(parser(input, options2));
   };
@@ -17556,27 +17622,25 @@ var make23 = make17;
 function isSchema(u) {
   return hasProperty2(u, TypeId30) && u[TypeId30] === TypeId30;
 }
-var optionalKey2 = /* @__PURE__ */ lambda((schema) => make23(optionalKey(schema.ast), {
-  schema
-}));
+var optionalKey2 = /* @__PURE__ */ lambda((schema) => makeWrapper(optionalKey(schema.ast), schema));
 var requiredKey = /* @__PURE__ */ lambda((self) => self.schema);
 var optional2 = /* @__PURE__ */ lambda((self) => {
-  const schema = UndefinedOr(self);
-  return make23(optional(self.ast), {
-    schema
+  const ast = optional(self.ast);
+  return makeLazyWrapper(ast, {
+    ast,
+    input: self,
+    make: makeOptionalUnion,
+    value: void 0
   });
 });
+function makeOptionalUnion(ast, self) {
+  return makeUnion(replaceContext(ast, void 0), [self, Undefined2]);
+}
 var required = /* @__PURE__ */ lambda((self) => self.schema.members[0]);
-var mutableKey2 = /* @__PURE__ */ lambda((schema) => make23(mutableKey(schema.ast), {
-  schema
-}));
+var mutableKey2 = /* @__PURE__ */ lambda((schema) => makeWrapper(mutableKey(schema.ast), schema));
 var readonlyKey = /* @__PURE__ */ lambda((self) => self.schema);
-var toType2 = /* @__PURE__ */ lambda((schema) => make23(toType(schema.ast), {
-  schema
-}));
-var toEncoded2 = /* @__PURE__ */ lambda((schema) => make23(toEncoded(schema.ast), {
-  schema
-}));
+var toType2 = /* @__PURE__ */ lambda((schema) => makeWrapper(toType(schema.ast), schema));
+var toEncoded2 = /* @__PURE__ */ lambda((schema) => makeWrapper(toEncoded(schema.ast), schema));
 var FlipTypeId = "~effect/Schema/flip";
 function isFlip$(schema) {
   return hasProperty2(schema, FlipTypeId) && schema[FlipTypeId] === FlipTypeId;
@@ -17585,13 +17649,16 @@ function flip3(schema) {
   if (isFlip$(schema)) {
     return schema.schema.rebuild(flip2(schema.ast));
   }
-  return make23(flip2(schema.ast), {
+  return makeSchema(flip2(schema.ast), {
     [FlipTypeId]: FlipTypeId,
     schema
   });
 }
 function Literal2(literal) {
-  const out = make23(new Literal(literal), {
+  return makeLiteral2(new Literal(literal), literal);
+}
+function makeLiteral2(ast, literal) {
+  const out = makeLiteral(ast, {
     literal,
     transform(to) {
       return out.pipe(decodeTo2(Literal2(to), {
@@ -17606,67 +17673,54 @@ function templateLiteralParts(parts) {
   return parts.map((part) => isSchema(part) ? part.ast : new Literal(part));
 }
 function TemplateLiteral2(parts) {
-  return make23(new TemplateLiteral(templateLiteralParts(parts)), {
+  return makeSchema(new TemplateLiteral(templateLiteralParts(parts)), {
     parts
   });
 }
 function TemplateLiteralParser(parts) {
-  return make23(templateLiteralParser(templateLiteralParts(parts)), {
+  return makeSchema(templateLiteralParser(templateLiteralParts(parts)), {
     parts
   });
 }
 function Enum2(enums) {
-  return make23(new Enum(Object.keys(enums).filter((key5) => typeof enums[enums[key5]] !== "number").map((key5) => [key5, enums[key5]])), {
+  return makeSchema(new Enum(Object.keys(enums).filter((key5) => typeof enums[enums[key5]] !== "number").map((key5) => [key5, enums[key5]])), {
     enums
   });
 }
-var Never2 = /* @__PURE__ */ make23(never2);
-var Any2 = /* @__PURE__ */ make23(any);
-var Unknown2 = /* @__PURE__ */ make23(unknown);
-var Null2 = /* @__PURE__ */ make23(null_);
-var Undefined2 = /* @__PURE__ */ make23(undefined_2);
-var String6 = /* @__PURE__ */ make23(string2);
+var Never2 = /* @__PURE__ */ makeSchema(never2);
+var Any2 = /* @__PURE__ */ makeSchema(any);
+var Unknown2 = /* @__PURE__ */ makeSchema(unknown);
+var Null2 = /* @__PURE__ */ makeSchema(null_);
+var Undefined2 = /* @__PURE__ */ makeSchema(undefined_2);
+var String6 = /* @__PURE__ */ makeSchema(string2);
 var StringForLiteralAutocomplete = String6;
-var Number6 = /* @__PURE__ */ make23(number2);
-var Boolean3 = /* @__PURE__ */ make23(boolean);
-var Symbol3 = /* @__PURE__ */ make23(symbol3);
-var BigInt6 = /* @__PURE__ */ make23(bigInt);
-var Void2 = /* @__PURE__ */ make23(void_4);
-var ObjectKeyword2 = /* @__PURE__ */ make23(objectKeyword);
+var Number6 = /* @__PURE__ */ makeSchema(number2);
+var Boolean3 = /* @__PURE__ */ makeSchema(boolean);
+var Symbol3 = /* @__PURE__ */ makeSchema(symbol3);
+var BigInt6 = /* @__PURE__ */ makeSchema(bigInt);
+var Void2 = /* @__PURE__ */ makeSchema(void_4);
+var ObjectKeyword2 = /* @__PURE__ */ makeSchema(objectKeyword);
 function UniqueSymbol2(symbol4) {
-  return make23(new UniqueSymbol(symbol4));
-}
-function makeStruct(ast, fields) {
-  return make23(ast, {
-    fields,
-    mapFields(f, options) {
-      const fields2 = f(this.fields);
-      return makeStruct(struct(fields2, options?.unsafePreserveChecks ? this.ast.checks : void 0), fields2);
-    }
-  });
+  return makeSchema(new UniqueSymbol(symbol4));
 }
 function Struct(fields) {
-  return makeStruct(struct(fields, void 0), fields);
+  return makeStruct(struct(fields), fields);
 }
 function fieldsAssign(fields) {
   return lambda((struct2) => struct2.mapFields(assign(fields)));
 }
-var canonicalPropertyKey = (key5) => typeof key5 === "symbol" ? key5 : globalThis.String(key5);
 function encodeKeys(mapping) {
   return function(self) {
     const fields = {};
     const appliedMapping = /* @__PURE__ */ Object.create(null);
     const reverseMapping = /* @__PURE__ */ Object.create(null);
-    const seenEncodedKeys = /* @__PURE__ */ new Set();
     for (const k of ownEnumerableKeys(self.fields)) {
       const encoded2 = toEncoded2(self.fields[k]);
       const hasMapping = Object.hasOwn(mapping, k);
       const encodedKey = hasMapping ? mapping[k] : k;
-      const canonical2 = canonicalPropertyKey(encodedKey);
-      if (seenEncodedKeys.has(canonical2)) {
+      if (Object.hasOwn(fields, encodedKey)) {
         throw new globalThis.Error(`Duplicate encoded keys: ${formatPropertyKey(encodedKey)}`);
       }
-      seenEncodedKeys.add(canonical2);
       assignProperty(fields, encodedKey, encoded2);
       if (hasMapping) {
         appliedMapping[k] = encodedKey;
@@ -17714,38 +17768,28 @@ function extendTo(fields, derive) {
   };
 }
 function Record(key5, value3) {
-  return make23(record(key5.ast, value3.ast), {
+  return makeSchema(record(key5.ast, value3.ast), {
     key: key5,
     value: value3
   });
 }
 function StructWithRest(schema, records) {
-  return make23(structWithRest(schema.ast, records.map(getAST)), {
+  return makeSchema(structWithRest(schema.ast, records.map(getAST)), {
     schema,
     records
-  });
-}
-function makeTuple(ast, elements) {
-  return make23(ast, {
-    elements,
-    mapElements(f, options) {
-      const elements2 = f(this.elements);
-      return makeTuple(tuple(elements2, options?.unsafePreserveChecks ? this.ast.checks : void 0), elements2);
-    }
   });
 }
 function Tuple2(elements) {
   return makeTuple(tuple(elements), elements);
 }
 function TupleWithRest(schema, rest) {
-  return make23(tupleWithRest(schema.ast, rest.map(getAST)), {
+  return makeSchema(tupleWithRest(schema.ast, rest.map(getAST)), {
     schema,
     rest
   });
 }
-var ArraySchema = /* @__PURE__ */ lambda((schema) => make23(new Arrays(false, [], [schema.ast]), {
-  value: schema
-}));
+var noElements = [];
+var ArraySchema = /* @__PURE__ */ lambda((schema) => makeArray(new Arrays(false, noElements, [schema.ast]), schema));
 function withArrayLengthConstraints(self, minimum, maximum) {
   if (minimum !== void 0 && maximum !== void 0) {
     return self.check(isBetweenLength(minimum, maximum));
@@ -17754,17 +17798,18 @@ function withArrayLengthConstraints(self, minimum, maximum) {
   if (maximum !== void 0) return self.check(isMaxLength(maximum));
   return self;
 }
-var NonEmptyArray = /* @__PURE__ */ lambda((schema) => make23(new Arrays(false, [schema.ast], [schema.ast]), {
+var NonEmptyArray = /* @__PURE__ */ lambda((schema) => makeSchema(new Arrays(false, [schema.ast], [schema.ast]), {
   value: schema
 }));
 function ArrayEnsure(schema) {
   const many = ArraySchema(schema);
   const to = ArraySchema(toType2(schema));
-  const one = decodeTo2(Tuple2([Unknown2]), transform2({
+  const one = decodeTo(schema.ast, tuple([Unknown2]), transform2({
     decode: (value3) => [value3],
     encode: ([value3]) => value3
-  }))(schema);
-  return make23(Union2([one, many]).pipe(decodeTo2(to)).ast, {
+  }));
+  const ast = decodeTo(new Union([one, many.ast]), to.ast, passthrough2());
+  return makeSchema(ast, {
     from: Union2([schema, many]),
     to
   });
@@ -17772,53 +17817,39 @@ function ArrayEnsure(schema) {
 function UniqueArray(item) {
   return ArraySchema(item).check(isUnique());
 }
-var mutable2 = /* @__PURE__ */ lambda((schema) => make23(mutable(schema.ast), {
-  schema
-}));
-function makeUnion(ast, members) {
-  return make23(ast, {
-    members,
-    mapMembers(f, options) {
-      const members2 = f(this.members);
-      return makeUnion(union3(members2, this.ast.options, options?.unsafePreserveChecks ? this.ast.checks : void 0), members2);
-    }
-  });
-}
+var mutable2 = /* @__PURE__ */ lambda((schema) => makeWrapper(mutable(schema.ast), schema));
 function Union2(members, options) {
-  return makeUnion(union3(members, options, void 0), members);
+  return makeUnion(union3(members, options), members);
 }
 function Literals(literals) {
   const members = literals.map(Literal2);
-  return make23(union3(members, void 0, void 0), {
+  return makeSchema(union3(members), {
     literals,
     members,
-    mapMembers(f) {
-      return Union2(f(this.members));
-    },
-    pick(literals2) {
-      return Literals(literals2);
-    },
+    mapMembers: mapLiterals,
+    pick: Literals,
     transform(to) {
       return Union2(members.map((member, index2) => member.transform(to[index2])));
     }
   });
 }
+function mapLiterals(f) {
+  return Union2(f(this.members));
+}
 var NullOr = /* @__PURE__ */ lambda((self) => Union2([self, Null2]));
 var UndefinedOr = /* @__PURE__ */ lambda((self) => Union2([self, Undefined2]));
 var NullishOr = /* @__PURE__ */ lambda((self) => Union2([self, Null2, Undefined2]));
 function suspend3(f) {
-  return make23(new Suspend(() => f().ast));
+  return makeSchema(new Suspend(() => f().ast));
 }
 function check(...checks) {
   return (self) => self.check(...checks);
 }
 function refine(refinement, annotations) {
-  return (schema) => make23(appendChecks(schema.ast, [makeFilterByGuard(refinement, annotations)]), {
-    schema
-  });
+  return (schema) => makeWrapper(appendChecks(schema.ast, [makeFilterByGuard(refinement, annotations)]), schema);
 }
 function brand(identifier2) {
-  return (schema) => make23(schema.ast, {
+  return (schema) => makeSchema(schema.ast, {
     schema,
     identifier: identifier2
   });
@@ -17830,14 +17861,10 @@ function fromBrand(identifier2, ctor) {
   );
 }
 function middlewareDecoding2(decode5) {
-  return (schema) => make23(middlewareDecoding(schema.ast, new Middleware(decode5, identity)), {
-    schema
-  });
+  return (schema) => makeWrapper(middlewareDecoding(schema.ast, new Middleware(decode5, identity)), schema);
 }
 function middlewareEncoding2(encode7) {
-  return (schema) => make23(middlewareEncoding(schema.ast, new Middleware(identity, encode7)), {
-    schema
-  });
+  return (schema) => makeWrapper(middlewareEncoding(schema.ast, new Middleware(identity, encode7)), schema);
 }
 function catchDecoding(f) {
   return catchDecodingWithContext(f);
@@ -17853,7 +17880,7 @@ function catchEncodingWithContext(f) {
 }
 function decodeTo2(to, transformation) {
   return (from) => {
-    return make23(decodeTo(from.ast, to.ast, transformation ? makeTransformation(transformation) : passthrough2()), {
+    return makeDecodeTo(decodeTo(from.ast, to.ast, transformation ? makeTransformation(transformation) : passthrough2()), {
       from,
       to
     });
@@ -17887,9 +17914,7 @@ function encode6(transformation) {
   };
 }
 function withConstructorDefault2(defaultValue) {
-  return (schema) => make23(withConstructorDefault(schema.ast, defaultValue), {
-    schema
-  });
+  return (schema) => makeWrapper(withConstructorDefault(schema.ast, defaultValue), schema);
 }
 function toIssueEffect(self) {
   if (effectIsExit(self) && self._tag === "Success") {
@@ -17901,116 +17926,119 @@ function withDecodingDefaultKey(defaultValue, options) {
   const fallback = mapEager2(toIssueEffect(defaultValue), some2);
   const decode5 = transformOptionalEffect((input) => isSome2(input) ? succeed5(input) : fallback);
   const encode7 = options?.encodingStrategy === "omit" ? omit() : passthrough();
-  return (self) => optionalKey2(toEncoded2(self)).pipe(decodeTo2(self, {
+  return (self) => decodeTo2(self, {
     decode: decode5,
     encode: encode7
-  }));
+  })(optionalKey2(toEncoded2(self)));
 }
 function withDecodingDefaultTypeKey(defaultValue, options) {
   return (self) => {
-    return toType2(self).pipe(withDecodingDefaultKey(defaultValue, options), encodeTo(optionalKey2(self)));
+    const to = withDecodingDefaultKey(defaultValue, options)(toType2(self));
+    return decodeTo2(to)(optionalKey2(self));
   };
 }
 function withDecodingDefault(defaultValue, options) {
   const encode7 = options?.encodingStrategy === "omit" ? omit() : passthrough();
   return (self) => {
-    return optional2(toEncoded2(self)).pipe(decodeTo2(self, {
+    return decodeTo2(self, {
       decode: withDefault(toIssueEffect(defaultValue)),
       encode: encode7
-    }));
+    })(optional2(toEncoded2(self)));
   };
 }
 function withDecodingDefaultType(defaultValue, options) {
   return (self) => {
-    return toType2(self).pipe(withDecodingDefault(defaultValue, options), encodeTo(optional2(self)));
+    const to = withDecodingDefault(defaultValue, options)(toType2(self));
+    return decodeTo2(to)(optional2(self));
   };
 }
-function tag(literal) {
-  return Literal2(literal).pipe(withConstructorDefault2(succeed5(literal)));
+function tag2(literal) {
+  const inner = new Literal(literal);
+  return makeLazyWrapper(tag(inner), {
+    ast: inner,
+    input: literal,
+    make: makeLiteral2,
+    value: void 0
+  });
 }
 function tagDefaultOmit(literal) {
-  return tag(literal).pipe(withDecodingDefaultKey(succeed5(literal), {
+  return tag2(literal).pipe(withDecodingDefaultKey(succeed5(literal), {
     encodingStrategy: "omit"
   }));
 }
 function TaggedStruct(value3, fields) {
   return Struct({
-    _tag: tag(value3),
+    _tag: tag2(value3),
     ...fields
   });
 }
-function toTaggedUnion(tag2) {
+function toTaggedUnion(tag3) {
   return (self) => {
-    const cases = {};
-    const discriminants = [];
-    const discriminantKeys = /* @__PURE__ */ new Set();
-    const guards = {};
-    const isAnyOf = (keys3) => (value3) => keys3.includes(value3[tag2]);
-    walk(self);
-    return Object.assign(self, {
-      tag: tag2,
-      cases,
-      discriminants,
-      isAnyOf,
-      guards,
-      match: match7,
-      matchOrElse
-    });
-    function walk(schema) {
-      const ast = schema.ast;
-      if (isUnion(ast) && "members" in schema && globalThis.Array.isArray(schema.members) && schema.members.every(isSchema)) {
-        return schema.members.forEach(walk);
-      }
-      const sentinels = collectSentinels(ast);
-      if (sentinels.length > 0) {
-        const literal = sentinels.find((s) => s.key === tag2)?.literal;
-        if (isPropertyKey(literal)) {
-          const key5 = typeof literal === "number" ? globalThis.String(literal) : literal;
-          if (discriminantKeys.has(key5)) {
-            throw new globalThis.Error(`Duplicate discriminant: ${globalThis.String(literal)}`);
-          }
-          discriminantKeys.add(key5);
-          discriminants.push(literal);
-          assignProperty(cases, literal, schema);
-          assignProperty(guards, literal, is(toType2(schema)));
-          return;
-        }
-      }
+    return Object.assign(self, taggedUnionInfo(tag3, self.members, {}, []));
+  };
+}
+function taggedUnionInfo(tag3, members, cases, discriminants) {
+  const guards = {};
+  const isAnyOf = (keys3) => (value3) => keys3.includes(value3[tag3]);
+  members.forEach(walk);
+  return discriminants ? {
+    tag: tag3,
+    cases,
+    discriminants,
+    isAnyOf,
+    guards,
+    match: match7,
+    matchOrElse
+  } : {
+    tag: tag3,
+    cases,
+    isAnyOf,
+    guards,
+    match: match7,
+    matchOrElse
+  };
+  function walk(schema) {
+    const ast = schema.ast;
+    if (isUnion(ast) && "members" in schema && globalThis.Array.isArray(schema.members) && schema.members.every(isSchema)) {
+      return schema.members.forEach(walk);
+    }
+    const literal = collectSentinels(ast).find((s) => s.key === tag3)?.literal;
+    if (!isPropertyKey(literal)) {
       throw new globalThis.Error("No literal or unique symbol found");
     }
-    function match7() {
-      if (arguments.length === 1) {
-        const cases3 = arguments[0];
-        return function(value4) {
-          const key6 = value4[tag2];
-          const handler2 = Object.hasOwn(cases3, key6) ? cases3[key6] : void 0;
-          return handler2(value4);
-        };
-      }
-      const value3 = arguments[0];
-      const cases2 = arguments[1];
-      const key5 = value3[tag2];
-      const handler = Object.hasOwn(cases2, key5) ? cases2[key5] : void 0;
-      return handler(value3);
+    if (Object.hasOwn(guards, literal)) {
+      throw new globalThis.Error(`Duplicate discriminant: ${globalThis.String(literal)}`);
     }
-    function matchOrElse() {
-      if (arguments.length === 2) {
-        const cases3 = arguments[0];
-        const orElse2 = arguments[1];
-        return function(value4) {
-          const key6 = value4[tag2];
-          const handler2 = Object.hasOwn(cases3, key6) ? cases3[key6] ?? orElse2 : orElse2;
-          return handler2(value4);
-        };
-      }
-      const value3 = arguments[0];
-      const cases2 = arguments[1];
-      const orElse = arguments[2];
-      const key5 = value3[tag2];
-      const handler = Object.hasOwn(cases2, key5) ? cases2[key5] ?? orElse : orElse;
-      return handler(value3);
+    if (discriminants) {
+      discriminants.push(literal);
+      assignProperty(cases, literal, schema);
     }
-  };
+    let guard;
+    assignProperty(guards, literal, (input) => {
+      guard ??= makeIs(toType(ast));
+      return guard(input);
+    });
+  }
+  function match7() {
+    if (arguments.length === 1) {
+      const cases2 = arguments[0];
+      return (value3) => matchTag(value3, tag3, cases2);
+    }
+    return matchTag(arguments[0], tag3, arguments[1]);
+  }
+  function matchOrElse() {
+    if (arguments.length === 2) {
+      const cases2 = arguments[0];
+      const orElse = arguments[1];
+      return (value3) => matchTag(value3, tag3, cases2, orElse);
+    }
+    return matchTag(arguments[0], tag3, arguments[1], arguments[2]);
+  }
+}
+function matchTag(value3, tag3, cases, orElse) {
+  const key5 = value3[tag3];
+  const handler = Object.hasOwn(cases, key5) ? cases[key5] ?? orElse : orElse;
+  return handler(value3);
 }
 function TaggedUnion(casesByTag) {
   const cases = {};
@@ -18020,22 +18048,8 @@ function TaggedUnion(casesByTag) {
     assignProperty(cases, key5, member);
     members.push(member);
   }
-  const union4 = Union2(members);
-  const {
-    tag: tag2,
-    guards,
-    isAnyOf,
-    match: match7,
-    matchOrElse
-  } = toTaggedUnion("_tag")(union4);
-  return make23(union4.ast, {
-    tag: tag2,
-    cases,
-    isAnyOf,
-    guards,
-    match: match7,
-    matchOrElse
-  });
+  const ast = union3(members);
+  return makeSchema(ast, taggedUnionInfo("_tag", members, cases));
 }
 function Opaque() {
   return (schema) => schema;
@@ -18049,13 +18063,16 @@ function link() {
   };
 }
 var makeFilter2 = makeFilter;
+function makeFilterByPredicate(predicate, annotations) {
+  return new Filter2((input, _, options) => fromBoolean(predicate(input), input, options), annotations);
+}
 function makeFilterGroup(checks, annotations = void 0) {
   return new FilterGroup(checks, annotations);
 }
 var TRIMMED_PATTERN = "^\\S[\\s\\S]*\\S$|^\\S$|^$";
 function isTrimmed(annotations) {
   const regExp = new globalThis.RegExp(TRIMMED_PATTERN);
-  return makeFilter2((s) => s.trim() === s, {
+  return makeFilterByPredicate((s) => s.trim() === s, {
     expected: "a string with no leading or trailing whitespace",
     representation: {
       id: "effect/schema/isTrimmed",
@@ -18151,7 +18168,7 @@ function isAscii(annotations) {
 function isBase64(annotations) {
   const pattern = "^([0-9a-zA-Z+/]{4})*(([0-9a-zA-Z+/]{2}==)|([0-9a-zA-Z+/]{3}=))?$";
   const regExp = /^[0-9a-zA-Z+/]*={0,2}$/;
-  return makeFilter2((s) => s.length % 4 === 0 && regExp.test(s), {
+  return makeFilterByPredicate((s) => s.length % 4 === 0 && regExp.test(s), {
     expected: "a base64 encoded string",
     representation: {
       id: "effect/schema/isBase64",
@@ -18172,7 +18189,7 @@ function isBase64(annotations) {
 function isBase64Url(annotations) {
   const pattern = "^([0-9a-zA-Z-_]{4})*(([0-9a-zA-Z-_]{2}(==)?)|([0-9a-zA-Z-_]{3}(=)?))?$";
   const regExp = /^[0-9a-zA-Z-_]*={0,2}$/;
-  return makeFilter2((s) => regExp.test(s) && (s.endsWith("=") ? s.length % 4 === 0 : s.length % 4 !== 1), {
+  return makeFilterByPredicate((s) => regExp.test(s) && (s.endsWith("=") ? s.length % 4 === 0 : s.length % 4 !== 1), {
     expected: "a base64url encoded string",
     representation: {
       id: "effect/schema/isBase64Url",
@@ -18201,7 +18218,7 @@ function isStartingWith(startsWith, annotations) {
   const formatted = JSON.stringify(startsWith);
   const regExp = new globalThis.RegExp(`^${escape(startsWith)}`);
   const jsonSchemaLiteral = startsWith.replace(/[\uD800-\uDBFF]$/, "");
-  return makeFilter2((s) => s.startsWith(startsWith), {
+  return makeFilterByPredicate((s) => s.startsWith(startsWith), {
     expected: `a string starting with ${formatted}`,
     representation: {
       id: "effect/schema/isStartingWith",
@@ -18223,7 +18240,7 @@ function isEndingWith(endsWith, annotations) {
   const formatted = JSON.stringify(endsWith);
   const regExp = new globalThis.RegExp(`${escape(endsWith)}$`);
   const jsonSchemaLiteral = endsWith.replace(/^[\uDC00-\uDFFF]/, "");
-  return makeFilter2((s) => s.endsWith(endsWith), {
+  return makeFilterByPredicate((s) => s.endsWith(endsWith), {
     expected: `a string ending with ${formatted}`,
     representation: {
       id: "effect/schema/isEndingWith",
@@ -18245,7 +18262,7 @@ function isIncluding(includes, annotations) {
   const formatted = JSON.stringify(includes);
   const regExp = new globalThis.RegExp(escape(includes));
   const jsonSchemaLiteral = includes.replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, "");
-  return makeFilter2((s) => s.includes(includes), {
+  return makeFilterByPredicate((s) => s.includes(includes), {
     expected: `a string including ${formatted}`,
     representation: {
       id: "effect/schema/isIncluding",
@@ -18266,7 +18283,7 @@ function isIncluding(includes, annotations) {
 var UPPERCASED_PATTERN = "^[^a-z]*$";
 function isUppercased(annotations) {
   const regExp = new globalThis.RegExp(UPPERCASED_PATTERN);
-  return makeFilter2((s) => s.toUpperCase() === s, {
+  return makeFilterByPredicate((s) => s.toUpperCase() === s, {
     expected: "a string with all characters in uppercase",
     representation: {
       id: "effect/schema/isUppercased",
@@ -18287,7 +18304,7 @@ function isUppercased(annotations) {
 var LOWERCASED_PATTERN = "^[^A-Z]*$";
 function isLowercased(annotations) {
   const regExp = new globalThis.RegExp(LOWERCASED_PATTERN);
-  return makeFilter2((s) => s.toLowerCase() === s, {
+  return makeFilterByPredicate((s) => s.toLowerCase() === s, {
     expected: "a string with all characters in lowercase",
     representation: {
       id: "effect/schema/isLowercased",
@@ -18307,7 +18324,7 @@ function isLowercased(annotations) {
 }
 var CAPITALIZED_PATTERN = "^(?:[^a-z][\\s\\S]*)?$";
 function isCapitalized(annotations) {
-  return makeFilter2((s) => {
+  return makeFilterByPredicate((s) => {
     const [first = ""] = s;
     return first.toUpperCase() === first;
   }, {
@@ -18330,7 +18347,7 @@ function isCapitalized(annotations) {
 }
 var UNCAPITALIZED_PATTERN = "^(?:[^A-Z][\\s\\S]*)?$";
 function isUncapitalized(annotations) {
-  return makeFilter2((s) => {
+  return makeFilterByPredicate((s) => {
     const [first = ""] = s;
     return first.toLowerCase() === first;
   }, {
@@ -18351,13 +18368,13 @@ function isUncapitalized(annotations) {
     ...annotations
   });
 }
-var Finite = /* @__PURE__ */ make23(finite);
+var Finite = /* @__PURE__ */ makeSchema(finite);
 var isFinite3 = isFinite2;
 function makeIsGreaterThan(options) {
   const gt = isGreaterThan(options.order);
   const formatter = options.formatter ?? format;
   return (exclusiveMinimum, annotations) => {
-    return makeFilter2((input) => gt(input, exclusiveMinimum), {
+    return makeFilterByPredicate((input) => gt(input, exclusiveMinimum), {
       expected: `a value greater than ${formatter(exclusiveMinimum)}`,
       arbitraryConstraint: {
         order: options.order,
@@ -18373,7 +18390,7 @@ function makeIsGreaterThanOrEqualTo(options) {
   const gte = isGreaterThanOrEqualTo(options.order);
   const formatter = options.formatter ?? format;
   return (minimum, annotations) => {
-    return makeFilter2((input) => gte(input, minimum), {
+    return makeFilterByPredicate((input) => gte(input, minimum), {
       expected: `a value greater than or equal to ${formatter(minimum)}`,
       arbitraryConstraint: {
         order: options.order,
@@ -18388,7 +18405,7 @@ function makeIsLessThan(options) {
   const lt = isLessThan(options.order);
   const formatter = options.formatter ?? format;
   return (exclusiveMaximum, annotations) => {
-    return makeFilter2((input) => lt(input, exclusiveMaximum), {
+    return makeFilterByPredicate((input) => lt(input, exclusiveMaximum), {
       expected: `a value less than ${formatter(exclusiveMaximum)}`,
       arbitraryConstraint: {
         order: options.order,
@@ -18404,7 +18421,7 @@ function makeIsLessThanOrEqualTo(options) {
   const lte = isLessThanOrEqualTo(options.order);
   const formatter = options.formatter ?? format;
   return (maximum, annotations) => {
-    return makeFilter2((input) => lte(input, maximum), {
+    return makeFilterByPredicate((input) => lte(input, maximum), {
       expected: `a value less than or equal to ${formatter(maximum)}`,
       arbitraryConstraint: {
         order: options.order,
@@ -18424,7 +18441,7 @@ function makeIsBetween(deriveOptions) {
   return (options, annotations) => {
     const gte = options.exclusiveMinimum ? greaterThan : greaterThanOrEqualTo;
     const lte = options.exclusiveMaximum ? lessThan : lessThanOrEqualTo;
-    return makeFilter2((input) => gte(input, options.minimum) && lte(input, options.maximum), {
+    return makeFilterByPredicate((input) => gte(input, options.minimum) && lte(input, options.maximum), {
       expected: `a value between ${formatter(options.minimum)}${options.exclusiveMinimum ? " (excluded)" : ""} and ${formatter(options.maximum)}${options.exclusiveMaximum ? " (excluded)" : ""}`,
       arbitraryConstraint: {
         order: deriveOptions.order,
@@ -18445,7 +18462,7 @@ function makeIsBetween(deriveOptions) {
 function makeIsMultipleOf(options) {
   return (divisor, annotations) => {
     const formatter = options.formatter ?? format;
-    return makeFilter2((input) => options.remainder(input, divisor) === options.zero, {
+    return makeFilterByPredicate((input) => options.remainder(input, divisor) === options.zero, {
       expected: `a value that is a multiple of ${formatter(divisor)}`,
       ...options.annotate?.(divisor),
       ...annotations
@@ -18458,64 +18475,79 @@ function encodeNumberPayload(number3) {
   }
   return number3;
 }
-var isGreaterThan4 = /* @__PURE__ */ makeIsGreaterThan({
-  order: Number2,
-  annotate: (exclusiveMinimum) => ({
-    representation: {
-      id: "effect/schema/isGreaterThan",
-      payload: {
-        exclusiveMinimum: encodeNumberPayload(exclusiveMinimum)
-      }
-    },
-    toJsonSchema: () => ({
-      exclusiveMinimum
-    })
-  })
+var isGreaterThan4 = (exclusiveMinimum, annotations) => new Filter2((input, _, options) => fromBoolean(Number2(input, exclusiveMinimum) === 1, input, options), {
+  expected: `a value greater than ${exclusiveMinimum}`,
+  arbitraryConstraint: {
+    order: Number2,
+    minimum: exclusiveMinimum,
+    exclusiveMinimum: true
+  },
+  representation: {
+    id: "effect/schema/isGreaterThan",
+    payload: {
+      exclusiveMinimum: encodeNumberPayload(exclusiveMinimum)
+    }
+  },
+  toJsonSchema: () => ({
+    exclusiveMinimum
+  }),
+  ...annotations
 });
-var isGreaterThanOrEqualTo4 = /* @__PURE__ */ makeIsGreaterThanOrEqualTo({
-  order: Number2,
-  annotate: (minimum) => ({
-    representation: {
-      id: "effect/schema/isGreaterThanOrEqualTo",
-      payload: {
-        minimum: encodeNumberPayload(minimum)
-      }
-    },
-    toJsonSchema: () => ({
-      minimum
-    })
-  })
+var isGreaterThanOrEqualTo4 = (minimum, annotations) => new Filter2((input, _, options) => fromBoolean(Number2(input, minimum) !== -1, input, options), {
+  expected: `a value greater than or equal to ${minimum}`,
+  arbitraryConstraint: {
+    order: Number2,
+    minimum
+  },
+  representation: {
+    id: "effect/schema/isGreaterThanOrEqualTo",
+    payload: {
+      minimum: encodeNumberPayload(minimum)
+    }
+  },
+  toJsonSchema: () => ({
+    minimum
+  }),
+  ...annotations
 });
-var isLessThan4 = /* @__PURE__ */ makeIsLessThan({
-  order: Number2,
-  annotate: (exclusiveMaximum) => ({
-    representation: {
-      id: "effect/schema/isLessThan",
-      payload: {
-        exclusiveMaximum: encodeNumberPayload(exclusiveMaximum)
-      }
-    },
-    toJsonSchema: () => ({
-      exclusiveMaximum
-    })
-  })
+var isLessThan4 = (exclusiveMaximum, annotations) => new Filter2((input, _, options) => fromBoolean(Number2(input, exclusiveMaximum) === -1, input, options), {
+  expected: `a value less than ${exclusiveMaximum}`,
+  arbitraryConstraint: {
+    order: Number2,
+    maximum: exclusiveMaximum,
+    exclusiveMaximum: true
+  },
+  representation: {
+    id: "effect/schema/isLessThan",
+    payload: {
+      exclusiveMaximum: encodeNumberPayload(exclusiveMaximum)
+    }
+  },
+  toJsonSchema: () => ({
+    exclusiveMaximum
+  }),
+  ...annotations
 });
-var isLessThanOrEqualTo4 = /* @__PURE__ */ makeIsLessThanOrEqualTo({
-  order: Number2,
-  annotate: (maximum) => ({
-    representation: {
-      id: "effect/schema/isLessThanOrEqualTo",
-      payload: {
-        maximum: encodeNumberPayload(maximum)
-      }
-    },
-    toJsonSchema: () => ({
-      maximum
-    })
-  })
+var isLessThanOrEqualTo4 = (maximum, annotations) => new Filter2((input, _, options) => fromBoolean(Number2(input, maximum) !== 1, input, options), {
+  expected: `a value less than or equal to ${maximum}`,
+  arbitraryConstraint: {
+    order: Number2,
+    maximum
+  },
+  representation: {
+    id: "effect/schema/isLessThanOrEqualTo",
+    payload: {
+      maximum: encodeNumberPayload(maximum)
+    }
+  },
+  toJsonSchema: () => ({
+    maximum
+  }),
+  ...annotations
 });
 var isBetween2 = /* @__PURE__ */ makeIsBetween({
   order: Number2,
+  formatter: globalThis.String,
   annotate: (options) => {
     const exclusiveMinimum = options.exclusiveMinimum ? true : void 0;
     const exclusiveMaximum = options.exclusiveMaximum ? true : void 0;
@@ -18546,7 +18578,7 @@ function isMultipleOf(divisor, annotations) {
     throw new globalThis.RangeError(`Expected a finite non-zero number, got ${globalThis.String(divisor)}`);
   }
   divisor = globalThis.Math.abs(divisor);
-  return makeFilter2((input) => remainder(input, divisor) === 0, {
+  return makeFilterByPredicate((input) => remainder(input, divisor) === 0, {
     expected: `a value that is a multiple of ${divisor}`,
     representation: {
       id: "effect/schema/isMultipleOf",
@@ -18561,7 +18593,7 @@ function isMultipleOf(divisor, annotations) {
   });
 }
 function isInt(annotations) {
-  return makeFilter2((n) => globalThis.Number.isSafeInteger(n), {
+  return makeFilterByPredicate(globalThis.Number.isSafeInteger, {
     expected: "an integer",
     representation: {
       id: "effect/schema/isInt",
@@ -18777,7 +18809,7 @@ function isMinLength(minLength, annotations) {
   return makeIsMinLength(minLength, Math.ceil(minLength / 2), annotations);
 }
 function makeIsMinLength(minLength, minCodePoints, annotations) {
-  return makeFilter2((input) => input.length >= minLength, {
+  return new Filter2((input, _, options) => fromBoolean(input.length >= minLength, input, options), {
     expected: `a value with a length of at least ${minLength}`,
     representation: {
       id: "effect/schema/isMinLength",
@@ -18809,7 +18841,7 @@ function isNonEmpty2(annotations) {
 }
 function isMaxLength(maxLength, annotations) {
   maxLength = normalizeCardinality(maxLength);
-  return makeFilter2((input) => input.length <= maxLength, {
+  return new Filter2((input, _, options) => fromBoolean(input.length <= maxLength, input, options), {
     expected: `a value with a length of at most ${maxLength}`,
     representation: {
       id: "effect/schema/isMaxLength",
@@ -18839,7 +18871,7 @@ function isMaxLength(maxLength, annotations) {
 function isBetweenLength(minimum, maximum, annotations) {
   minimum = normalizeCardinality(minimum);
   maximum = normalizeCardinality(maximum);
-  return makeFilter2((input) => input.length >= minimum && input.length <= maximum, {
+  return makeFilterByPredicate((input) => input.length >= minimum && input.length <= maximum, {
     expected: minimum === maximum ? `a value with a length of ${minimum}` : `a value with a length between ${minimum} and ${maximum}`,
     representation: {
       id: "effect/schema/isBetweenLength",
@@ -18875,7 +18907,7 @@ function isBetweenLength(minimum, maximum, annotations) {
 }
 function isMinCodePoints(minCodePoints, annotations) {
   minCodePoints = normalizeCardinality(minCodePoints);
-  return makeFilter2((input) => countCodePointsUpTo(input, minCodePoints) >= minCodePoints, {
+  return makeFilterByPredicate((input) => countCodePointsUpTo(input, minCodePoints) >= minCodePoints, {
     expected: `a string with at least ${minCodePoints} code points`,
     representation: {
       id: "effect/schema/isMinCodePoints",
@@ -18894,7 +18926,7 @@ function isMinCodePoints(minCodePoints, annotations) {
 }
 function isMaxCodePoints(maxCodePoints, annotations) {
   maxCodePoints = normalizeCardinality(maxCodePoints);
-  return makeFilter2((input) => countCodePointsUpTo(input, maxCodePoints + 1) <= maxCodePoints, {
+  return makeFilterByPredicate((input) => countCodePointsUpTo(input, maxCodePoints + 1) <= maxCodePoints, {
     expected: `a string with at most ${maxCodePoints} code points`,
     representation: {
       id: "effect/schema/isMaxCodePoints",
@@ -18914,7 +18946,7 @@ function isMaxCodePoints(maxCodePoints, annotations) {
 function isBetweenCodePoints(minimum, maximum, annotations) {
   minimum = normalizeCardinality(minimum);
   maximum = normalizeCardinality(maximum);
-  return makeFilter2((input) => {
+  return makeFilterByPredicate((input) => {
     const count = countCodePointsUpTo(input, maximum + 1);
     return count >= minimum && count <= maximum;
   }, {
@@ -18956,7 +18988,7 @@ function normalizeCardinality(value3) {
 }
 function isMinSize(minSize, annotations) {
   minSize = normalizeCardinality(minSize);
-  return makeFilter2((input) => input.size >= minSize, {
+  return makeFilterByPredicate((input) => input.size >= minSize, {
     expected: `a value with a size of at least ${minSize}`,
     representation: {
       id: "effect/schema/isMinSize",
@@ -18974,7 +19006,7 @@ function isMinSize(minSize, annotations) {
 }
 function isMaxSize(maxSize, annotations) {
   maxSize = normalizeCardinality(maxSize);
-  return makeFilter2((input) => input.size <= maxSize, {
+  return makeFilterByPredicate((input) => input.size <= maxSize, {
     expected: `a value with a size of at most ${maxSize}`,
     representation: {
       id: "effect/schema/isMaxSize",
@@ -18993,7 +19025,7 @@ function isMaxSize(maxSize, annotations) {
 function isBetweenSize(minimum, maximum, annotations) {
   minimum = normalizeCardinality(minimum);
   maximum = normalizeCardinality(maximum);
-  return makeFilter2((input) => input.size >= minimum && input.size <= maximum, {
+  return makeFilterByPredicate((input) => input.size >= minimum && input.size <= maximum, {
     expected: minimum === maximum ? `a value with a size of ${minimum}` : `a value with a size between ${minimum} and ${maximum}`,
     representation: {
       id: "effect/schema/isBetweenSize",
@@ -19013,7 +19045,7 @@ function isBetweenSize(minimum, maximum, annotations) {
 }
 function isMinProperties(minProperties, annotations) {
   minProperties = normalizeCardinality(minProperties);
-  return makeFilter2((input) => ownEnumerableKeys(input).length >= minProperties, {
+  return makeFilterByPredicate((input) => ownEnumerableKeys(input).length >= minProperties, {
     expected: `a value with at least ${minProperties === 1 ? "1 entry" : `${minProperties} entries`}`,
     representation: {
       id: "effect/schema/isMinProperties",
@@ -19037,7 +19069,7 @@ function isMinProperties(minProperties, annotations) {
 }
 function isMaxProperties(maxProperties, annotations) {
   maxProperties = normalizeCardinality(maxProperties);
-  return makeFilter2((input) => ownEnumerableKeys(input).length <= maxProperties, {
+  return makeFilterByPredicate((input) => ownEnumerableKeys(input).length <= maxProperties, {
     expected: `a value with at most ${maxProperties === 1 ? "1 entry" : `${maxProperties} entries`}`,
     representation: {
       id: "effect/schema/isMaxProperties",
@@ -19062,7 +19094,7 @@ function isMaxProperties(maxProperties, annotations) {
 function isBetweenProperties(minimum, maximum, annotations) {
   minimum = normalizeCardinality(minimum);
   maximum = normalizeCardinality(maximum);
-  return makeFilter2((input) => {
+  return makeFilterByPredicate((input) => {
     const size6 = ownEnumerableKeys(input).length;
     return size6 >= minimum && size6 <= maximum;
   }, {
@@ -19092,9 +19124,9 @@ function isBetweenProperties(minimum, maximum, annotations) {
   });
 }
 function isPropertyNames(keySchema, annotations) {
-  const propertyNames = toEncoded2(keySchema);
-  const parser = _issue(propertyNames.ast);
-  return makeFilter2((input, ast, options) => {
+  const propertyNames = toEncoded(keySchema.ast);
+  const parser = _issue(propertyNames);
+  return new Filter2((input, ast, options) => {
     const keys3 = ownEnumerableKeys(input);
     const issues = [];
     for (const key5 of keys3) {
@@ -19104,16 +19136,13 @@ function isPropertyNames(keySchema, annotations) {
         if (options.errors === "first") break;
       }
     }
-    if (isArrayNonEmpty2(issues)) {
-      return new Composite(ast, issues, input, options);
-    }
-    return true;
+    return isArrayNonEmpty2(issues) ? new Composite(ast, issues, input, options) : void 0;
   }, {
     expected: "an object with property names matching the schema",
     representation: {
       id: "effect/schema/isPropertyNames",
       payload: null,
-      schemas: [propertyNames.ast]
+      schemas: [propertyNames]
     },
     toJsonSchema: ({
       schemas,
@@ -19128,7 +19157,7 @@ function isPropertyNames(keySchema, annotations) {
   });
 }
 function isUnique(annotations) {
-  return makeFilter2((input) => dedupe(input).length === input.length, {
+  return makeFilterByPredicate((input) => dedupe(input).length === input.length, {
     expected: "an array with unique items",
     representation: {
       id: "effect/schema/isUnique",
@@ -19144,7 +19173,7 @@ function isUnique(annotations) {
   });
 }
 function isUniqueKey(annotations) {
-  return makeFilter2((input) => dedupe(input.map(([key5]) => key5)).length === input.length, {
+  return makeFilterByPredicate((input) => dedupe(input.map(([key5]) => key5)).length === input.length, {
     expected: "an array with unique keys",
     representation: {
       id: "effect/schema/isUniqueKey",
@@ -19209,7 +19238,7 @@ function Defect(options) {
   return schema;
 }
 function ReadonlyMap(key5, value3) {
-  const schema = declareConstructor()([key5, value3], ([key6, value4]) => {
+  return makeDeclaration([key5, value3], ([key6, value4]) => {
     const array2 = ArraySchema(Tuple2([key6, value4]));
     return (input, ast, options) => {
       if (input instanceof globalThis.Map) {
@@ -19230,14 +19259,13 @@ function ReadonlyMap(key5, value3) {
       decode: (entries3) => new globalThis.Map(entries3),
       encode: (map10) => [...map10.entries()]
     }))
-  });
-  return make23(schema.ast, {
+  }, {
     key: key5,
     value: value3
   });
 }
 function ReadonlySet(value3) {
-  const schema = declareConstructor()([value3], ([value4]) => {
+  return makeDeclaration([value3], ([value4]) => {
     const array2 = ArraySchema(value4);
     return (input, ast, options) => {
       if (input instanceof globalThis.Set) {
@@ -19258,12 +19286,11 @@ function ReadonlySet(value3) {
       decode: (values2) => new globalThis.Set(values2),
       encode: (set2) => [...set2.values()]
     }))
-  });
-  return make23(schema.ast, {
+  }, {
     value: value3
   });
 }
-var RegExp3 = /* @__PURE__ */ instanceOf(globalThis.RegExp, {
+var RegExp3 = /* @__PURE__ */ declare((u) => u instanceof globalThis.RegExp, {
   representation: {
     id: "effect/schema/RegExp",
     payload: null
@@ -19288,7 +19315,7 @@ var RegExp3 = /* @__PURE__ */ instanceOf(globalThis.RegExp, {
 var URLString = /* @__PURE__ */ String6.annotate({
   expected: "a string that will be decoded as a URL"
 });
-var URL2 = /* @__PURE__ */ instanceOf(globalThis.URL, {
+var URL2 = /* @__PURE__ */ declare((u) => u instanceof globalThis.URL, {
   representation: {
     id: "effect/schema/URL",
     payload: null
@@ -19317,7 +19344,7 @@ function fromJsonString2(schema, options) {
   return JsonString.pipe(decodeTo2(schema, fromJsonString(options)));
 }
 var UnknownFromJsonString = /* @__PURE__ */ fromJsonString2(Unknown2);
-var File = /* @__PURE__ */ instanceOf(globalThis.File, {
+var File = /* @__PURE__ */ declare((u) => u instanceof globalThis.File, {
   representation: {
     id: "effect/schema/File",
     payload: null
@@ -19364,10 +19391,10 @@ var FormData2 = /* @__PURE__ */ declare((u) => u instanceof globalThis.FormData,
   },
   expected: "FormData",
   toCodecJson: () => link()(ArraySchema(Tuple2([String6, Union2([Struct({
-    _tag: tag("String"),
+    _tag: tag2("String"),
     value: String6
   }), Struct({
-    _tag: tag("File"),
+    _tag: tag2("File"),
     value: File
   })])])), transformEffect2({
     decode: (e) => {
@@ -19397,7 +19424,7 @@ var FormData2 = /* @__PURE__ */ declare((u) => u instanceof globalThis.FormData,
 function fromFormData2(schema) {
   return FormData2.pipe(decodeTo2(schema, fromFormData));
 }
-var URLSearchParams2 = /* @__PURE__ */ instanceOf(globalThis.URLSearchParams, {
+var URLSearchParams2 = /* @__PURE__ */ declare((u) => u instanceof globalThis.URLSearchParams, {
   representation: {
     id: "effect/schema/URLSearchParams",
     payload: null
@@ -19419,7 +19446,7 @@ var NumberFromString = /* @__PURE__ */ String6.annotate({
 var FiniteFromString = /* @__PURE__ */ String6.annotate({
   expected: "a string that will be decoded as a finite number"
 }).pipe(/* @__PURE__ */ decodeTo2(Finite, numberFromString));
-var BigIntFromString = /* @__PURE__ */ make23(bigIntString).pipe(/* @__PURE__ */ decodeTo2(BigInt6, bigintFromString));
+var BigIntFromString = /* @__PURE__ */ makeSchema(bigIntString).pipe(/* @__PURE__ */ decodeTo2(BigInt6, bigintFromString));
 var Trimmed = /* @__PURE__ */ String6.check(/* @__PURE__ */ isTrimmed());
 var Trim = /* @__PURE__ */ String6.annotate({
   expected: "a string that will be decoded as a trimmed string"
@@ -19454,7 +19481,7 @@ var Base64String = /* @__PURE__ */ String6.annotate({
   format: "byte",
   contentEncoding: "base64"
 });
-var Uint8Array2 = /* @__PURE__ */ instanceOf(globalThis.Uint8Array, {
+var Uint8Array2 = /* @__PURE__ */ declare((u) => u instanceof globalThis.Uint8Array, {
   representation: {
     id: "effect/schema/Uint8Array",
     payload: null
@@ -19565,7 +19592,7 @@ var ByteSizeFromString = /* @__PURE__ */ ByteSizeString.pipe(/* @__PURE__ */ dec
 var ByteSizeFromBigInt = /* @__PURE__ */ BigInt6.pipe(/* @__PURE__ */ decodeTo2(ByteSize, byteSizeFromBigInt));
 var ByteSizeFromNumber = /* @__PURE__ */ Number6.pipe(/* @__PURE__ */ decodeTo2(ByteSize, byteSizeFromNumber));
 function CauseReason(error, defect) {
-  const schema = declareConstructor()([error, defect], ([error2, defect2]) => (input, ast, options) => {
+  return makeDeclaration([error, defect], ([error2, defect2]) => (input, ast, options) => {
     if (!isReason(input)) {
       return fail5(new InvalidType(ast, input, options));
     }
@@ -19629,14 +19656,13 @@ function CauseReason(error, defect) {
         }
       }
     }))
-  });
-  return make23(schema.ast, {
+  }, {
     error,
     defect
   });
 }
 function Cause(error, defect) {
-  const schema = declareConstructor()([error, defect], ([error2, defect2]) => {
+  return makeDeclaration([error, defect], ([error2, defect2]) => {
     const failures = ArraySchema(CauseReason(error2, defect2));
     return (input, ast, options) => {
       if (!isCause2(input)) {
@@ -19659,8 +19685,7 @@ function Cause(error, defect) {
         reasons: failures
       }) => failures
     }))
-  });
-  return make23(schema.ast, {
+  }, {
     error,
     defect
   });
@@ -19672,7 +19697,7 @@ function chunkLink(values2) {
   }));
 }
 function Chunk(value3) {
-  const schema = declareConstructor()([value3], ([value4]) => {
+  return makeDeclaration([value3], ([value4]) => {
     const values2 = ArraySchema(value4);
     return (input, ast, options) => {
       if (isChunk(input)) {
@@ -19695,8 +19720,7 @@ function Chunk(value3) {
       typeParameters: [value4]
     }) => chunkLink(withArrayLengthConstraints(ArraySchema(value4), constraint?.minLength, constraint?.maxLength)),
     toEquivalence: ([value4]) => makeEquivalence4(value4)
-  });
-  return make23(schema.ast, {
+  }, {
     value: value3
   });
 }
@@ -19986,13 +20010,13 @@ var UnixPathAddressFromString = /* @__PURE__ */ String6.pipe(decodeTo2(UnixPathA
 var SocketAddress = /* @__PURE__ */ declare(isSocketAddress, {
   identifier: "SocketAddress"
 });
-var DomainName = /* @__PURE__ */ String6.check(makeFilter2(isDomainName, {
+var DomainName = /* @__PURE__ */ String6.check(makeFilterByPredicate(isDomainName, {
   expected: "a normalized domain name"
 })).pipe(brand("~effect/net/Host/DomainName")).annotate({
   identifier: "DomainName"
 });
 var DomainNameFromString = /* @__PURE__ */ netAddressFromString(DomainName, domainNameFromString, (name) => name, "DomainNameFromString");
-var ScopedIpv6Literal = /* @__PURE__ */ String6.check(makeFilter2(isScopedIpv6Literal, {
+var ScopedIpv6Literal = /* @__PURE__ */ String6.check(makeFilterByPredicate(isScopedIpv6Literal, {
   expected: "a canonical scoped IPv6 literal"
 })).pipe(brand("~effect/net/NetAddress/ScopedIpv6Literal")).annotate({
   identifier: "ScopedIpv6Literal"
@@ -20263,8 +20287,8 @@ var cryptoForbiddenEncode = (name, key5, options) => fail5(new Forbidden({
   message: `Schema.${name} only decodes, pass { allowEncode: true } to encode the key`
 }, key5, options));
 var cryptoKeyFromBytes = (name, to, fromBytes2, toBytes12) => Uint8Array2.pipe(decodeTo2(to, transformEffect2({
-  decode: (bytes2, options) => mapError3(fromBytes2(bytes2), (error) => cryptoIssue(error, bytes2, options)),
-  encode: (key5, options) => toBytes12 === void 0 ? cryptoForbiddenEncode(name, key5, options) : mapError3(toBytes12(key5), (error) => cryptoIssue(error, key5, options))
+  decode: (bytes2, options) => mapError4(fromBytes2(bytes2), (error) => cryptoIssue(error, bytes2, options)),
+  encode: (key5, options) => toBytes12 === void 0 ? cryptoForbiddenEncode(name, key5, options) : mapError4(toBytes12(key5), (error) => cryptoIssue(error, key5, options))
 })));
 var CryptoJsonWebKeyMember = /* @__PURE__ */ optionalKey2(String6);
 var CryptoJsonWebKey = /* @__PURE__ */ Struct({
@@ -20297,9 +20321,9 @@ var cryptoKeyFromFormat = (name, to, format9, decode5, canEncode) => {
   return cryptoFormatData(format9).pipe(decodeTo2(to, transformEffect2({
     decode: (data, options) => (
       // Secret JWK decoding is synchronous, but all format schemas are async-only.
-      flatMap4(promise2(() => Promise.resolve()), () => mapError3(decode5(data), (error) => cryptoIssue(error, data, options)))
+      flatMap4(promise2(() => Promise.resolve()), () => mapError4(decode5(data), (error) => cryptoIssue(error, data, options)))
     ),
-    encode: (key5, options) => writable ? mapError3(encode5(format9, key5), (error) => cryptoIssue(error, key5, options)) : cryptoForbiddenEncode(name, key5, options)
+    encode: (key5, options) => writable ? mapError4(encode5(format9, key5), (error) => cryptoIssue(error, key5, options)) : cryptoForbiddenEncode(name, key5, options)
   })));
 };
 var MacKey = (algorithm) => declareCryptoKey("MacKey", "Mac", "Key", isKey3, algorithm);
@@ -20331,7 +20355,7 @@ var KeyWrapPublicKeyFromFormat = (format9, algorithm) => cryptoKeyFromFormat("Ke
 var KeyWrapPrivateKey = (algorithm) => declareCryptoKey("KeyWrapPrivateKey", "KeyWrap", "PrivateKey", isPrivateKey2, algorithm);
 var KeyWrapPrivateKeyFromFormat = (format9, algorithm, options) => cryptoKeyFromFormat("KeyWrapPrivateKeyFromFormat", KeyWrapPrivateKey(algorithm), format9, (data) => decodePrivate(format9, algorithm, data), options?.allowEncode === true);
 function Exit(value3, error, defect) {
-  const schema = declareConstructor()([value3, error, defect], ([value4, error2, defect2]) => {
+  return makeDeclaration([value3, error, defect], ([value4, error2, defect2]) => {
     const cause = Cause(error2, defect2);
     return (input, ast, options) => {
       if (!isExit2(input)) {
@@ -20372,8 +20396,7 @@ function Exit(value3, error, defect) {
         cause: exit3.cause
       }
     }))
-  });
-  return make23(schema.ast, {
+  }, {
     value: value3,
     error,
     defect
@@ -20481,7 +20504,7 @@ function graphToArbitrary(type, node, edge) {
   }));
 }
 function Graph(type, node, edge) {
-  const schema = declareConstructor()([node, edge], ([node2, edge2]) => {
+  return makeDeclaration([node, edge], ([node2, edge2]) => {
     const encoded2 = graphEncodedSchema(type, node2, edge2);
     return (input, ast, options) => {
       if (!isGraph(input) || input.mutable || input.type !== type) {
@@ -20503,8 +20526,7 @@ function Graph(type, node, edge) {
       typeParameters: [node2, edge2]
     }) => graphToArbitrary(type, node2, edge2),
     toEquivalence: ([node2, edge2]) => graphToEquivalence(node2, edge2)
-  });
-  return make23(schema.ast, {
+  }, {
     type,
     node,
     edge
@@ -20517,7 +20539,7 @@ function hashMapLink(entries3) {
   }));
 }
 function HashMap(key5, value3) {
-  const schema = declareConstructor()([key5, value3], ([key6, value4]) => {
+  return makeDeclaration([key5, value3], ([key6, value4]) => {
     const entries3 = ArraySchema(Tuple2([key6, value4]));
     return (input, ast, options) => {
       if (isHashMap2(input)) {
@@ -20540,8 +20562,7 @@ function HashMap(key5, value3) {
       typeParameters: [key6, value4]
     }) => hashMapLink(withArrayLengthConstraints(ArraySchema(Tuple2([key6, value4])).check(isUniqueKey()), constraint?.minSize, constraint?.maxSize)),
     toEquivalence: ([key6, value4]) => makeCompareMap(key6, value4)
-  });
-  return make23(schema.ast, {
+  }, {
     key: key5,
     value: value3
   });
@@ -20553,7 +20574,7 @@ function hashSetLink(values2) {
   }));
 }
 function HashSet(value3) {
-  const schema = declareConstructor()([value3], ([value4]) => {
+  return makeDeclaration([value3], ([value4]) => {
     const values2 = ArraySchema(value4);
     return (input, ast, options) => {
       if (isHashSet2(input)) {
@@ -20576,32 +20597,39 @@ function HashSet(value3) {
       typeParameters: [value4]
     }) => hashSetLink(withArrayLengthConstraints(ArraySchema(value4).check(isUnique()), constraint?.minSize, constraint?.maxSize)),
     toEquivalence: ([value4]) => makeCompareSet(value4)
-  });
-  return make23(schema.ast, {
+  }, {
     value: value3
   });
 }
 function Option(value3) {
-  const schema = declareConstructor()([value3], ([value4]) => (input, ast, options) => {
-    if (isOption2(input)) {
-      if (isNone2(input)) {
-        return succeedNone2;
+  return makeSchema(makeOptionAST(value3.ast), {
+    value: value3
+  });
+}
+function makeOptionAST(child, encoding) {
+  return new Declaration([child], ([field]) => {
+    const value3 = makeSchema(field);
+    return (input, ast, options) => {
+      if (isOption2(input)) {
+        if (isNone2(input)) {
+          return succeedNone2;
+        }
+        return mapBothEager2(decodeUnknownEffect(value3)(input.value, options), {
+          onSuccess: some2,
+          onFailure: (issue) => makeCompositeAtKey(ast, "value", issue, input, options)
+        });
       }
-      return mapBothEager2(decodeUnknownEffect(value4)(input.value, options), {
-        onSuccess: some2,
-        onFailure: (issue) => makeCompositeAtKey(ast, "value", issue, input, options)
-      });
-    }
-    return fail5(new InvalidType(ast, input, options));
+      return fail5(new InvalidType(ast, input, options));
+    };
   }, {
     representation: {
       id: "effect/schema/Option",
       payload: null
     },
     expected: "Option",
-    toCodec: ([value4]) => link()(Union2([Struct({
+    toCodec: ([value3]) => link()(Union2([Struct({
       _tag: Literal2("Some"),
-      value: value4
+      value: value3
     }), Struct({
       _tag: Literal2("None")
     })]), transform2({
@@ -20613,19 +20641,35 @@ function Option(value3) {
         _tag: "None"
       }
     }))
-  });
-  return make23(schema.ast, {
-    value: value3
+  }, void 0, encoding);
+}
+function optionFrom(schema, from, transformation) {
+  const ast = makeOptionAST(toType(schema.ast), [new Link(from.ast, transformation)]);
+  return makeLazyTo(ast, {
+    from,
+    ast,
+    input: schema,
+    make: makeValueTarget,
+    value: void 0
   });
 }
+function makeValueTarget(ast, schema) {
+  return makeSchema(getContextOwner(ast), {
+    value: makeWrapper(ast.typeParameters[0], schema)
+  });
+}
+var optionFromNullOr2;
+var optionFromUndefinedOr2;
+var optionFromOptionalKey2;
+var optionFromOptional2;
 function OptionFromNullOr(schema) {
-  return NullOr(schema).pipe(decodeTo2(Option(toType2(schema)), optionFromNullOr()));
+  return optionFrom(schema, NullOr(schema), optionFromNullOr2 ??= optionFromNullOr());
 }
 function OptionFromUndefinedOr(schema) {
-  return UndefinedOr(schema).pipe(decodeTo2(Option(toType2(schema)), optionFromUndefinedOr()));
+  return optionFrom(schema, UndefinedOr(schema), optionFromUndefinedOr2 ??= optionFromUndefinedOr());
 }
 function OptionFromNullishOr(schema, options) {
-  return NullishOr(schema).pipe(decodeTo2(Option(toType2(schema)), optionFromNullishOr(options)));
+  return optionFrom(schema, NullishOr(schema), optionFromNullishOr(options));
 }
 var Cookie = /* @__PURE__ */ declare(isCookie, {
   representation: {
@@ -20668,12 +20712,12 @@ var Headers = /* @__PURE__ */ declare(isHeaders, {
   }))
 });
 var RetryAfter = /* @__PURE__ */ Union2([/* @__PURE__ */ Struct({
-  _tag: /* @__PURE__ */ tag("Duration"),
-  duration: /* @__PURE__ */ Duration.check(/* @__PURE__ */ makeFilter2((d) => isFinite(d) && !isNegative(d), {
+  _tag: /* @__PURE__ */ tag2("Duration"),
+  duration: /* @__PURE__ */ Duration.check(/* @__PURE__ */ makeFilterByPredicate((d) => isFinite(d) && !isNegative(d), {
     expected: "a finite, non-negative duration"
   }))
 }), /* @__PURE__ */ Struct({
-  _tag: /* @__PURE__ */ tag("DateTime"),
+  _tag: /* @__PURE__ */ tag2("DateTime"),
   dateTime: DateTimeUtc
 })]);
 var retryAfterFromString = /* @__PURE__ */ transformEffect2({
@@ -20722,20 +20766,25 @@ var RecordFromUrlParams = /* @__PURE__ */ UrlParams.pipe(/* @__PURE__ */ decodeT
   encode: fromInput4
 })));
 function OptionFromOptionalKey(schema) {
-  return optionalKey2(schema).pipe(decodeTo2(Option(toType2(schema)), optionFromOptionalKey()));
+  return optionFrom(schema, optionalKey2(schema), optionFromOptionalKey2 ??= optionFromOptionalKey());
 }
 function OptionFromOptional(schema) {
-  return optional2(schema).pipe(decodeTo2(Option(toType2(schema)), optionFromOptional()));
+  return optionFrom(schema, optional2(schema), optionFromOptional2 ??= optionFromOptional());
 }
 function OptionFromOptionalNullOr(schema, options) {
   const onNoneEncoding = options === void 0 ? "omit" : options.onNoneEncoding;
   const noneValue = onNoneEncoding === null ? null : void 0;
-  return optional2(NullOr(schema)).pipe(decodeTo2(Option(toType2(schema)), transformOptional2({
+  return optionFrom(schema, optional2(NullOr(schema)), transformOptional2({
     decode: (oe) => oe.pipe(filter(isNotNullish), some2),
     encode: onNoneEncoding === "omit" ? flatten : (ot) => some2(getOrElse(flatten(ot), () => noneValue))
-  })));
+  }));
 }
 function Redacted(value3, options) {
+  return makeSchema(makeRedactedAST(value3.ast, options), {
+    value: value3
+  });
+}
+function makeRedactedAST(child, options, encoding) {
   const label = typeof options?.label === "string" ? options.label : void 0;
   const disallowJsonEncode = options?.disallowJsonEncode === true;
   const normalizedOptions = label !== void 0 ? disallowJsonEncode ? {
@@ -20746,51 +20795,59 @@ function Redacted(value3, options) {
   } : disallowJsonEncode ? {
     disallowJsonEncode: true
   } : void 0;
-  const decodeLabel = label !== void 0 ? decodeUnknownEffect(Literal2(label)) : void 0;
-  const schema = declareConstructor()([value3], ([value4]) => (input, ast, poptions) => {
-    if (isRedacted(input)) {
-      const label2 = decodeLabel !== void 0 ? mapErrorEager2(decodeLabel(input.label, poptions), (issue) => new Pointer(["label"], issue)) : void_3;
-      return flatMapEager2(label2, () => mapBothEager2(decodeUnknownEffect(value4)(value2(input), poptions), {
-        onSuccess: (value5) => make13(value5, {
-          label: input.label
-        }),
-        onFailure: () => {
-          return new Composite(ast, [new Pointer(["value"], new InvalidValue(void 0, input, poptions))], input, poptions);
-        }
-      }));
-    }
-    return fail5(new InvalidType(ast, input, poptions));
+  return new Declaration([child], ([field]) => {
+    const decodeValue = run2(field);
+    const decodeLabel = label !== void 0 ? run2(new Literal(label)) : void 0;
+    return (input, ast, poptions) => {
+      if (isRedacted(input)) {
+        const checkLabel = decodeLabel !== void 0 ? mapErrorEager2(decodeLabel(input.label, poptions), (issue) => new Pointer(["label"], issue)) : void_3;
+        return flatMapEager2(checkLabel, () => mapBothEager2(decodeValue(value2(input), poptions), {
+          onSuccess: (value3) => make13(value3, {
+            label: input.label
+          }),
+          onFailure: () => {
+            return new Composite(ast, [new Pointer(["value"], new InvalidValue(void 0, input, poptions))], input, poptions);
+          }
+        }));
+      }
+      return fail5(new InvalidType(ast, input, poptions));
+    };
   }, {
     representation: {
       id: "effect/schema/Redacted",
       payload: normalizedOptions ?? null
     },
     expected: "Redacted",
-    toCodecJson: ([value4]) => link()(value4, {
+    toCodecJson: ([value3]) => link()(value3, {
       decode: transform((e) => make13(e, {
         label
       })),
       encode: disallowJsonEncode ? forbidden((oe) => "Cannot serialize Redacted" + (isSome2(oe) && typeof oe.value.label === "string" ? ` with label: "${oe.value.label}"` : "")) : transform(value2)
     }),
-    toEquivalence: ([value4]) => makeEquivalence5(value4)
-  });
-  return make23(schema.ast, {
-    value: value3
-  });
+    toEquivalence: ([value3]) => makeEquivalence5(value3)
+  }, void 0, encoding);
 }
 function RedactedFromValue(value3, options) {
-  return decodeTo2(Redacted(toType2(value3), {
-    label: options?.label,
-    disallowJsonEncode: options?.disallowEncode
-  }), {
+  const transformation = makeTransformation({
     decode: transform((t) => make13(t, {
       label: options?.label
     })),
     encode: options?.disallowEncode ? forbidden((oe) => "Cannot encode Redacted" + (isSome2(oe) && typeof oe.value.label === "string" ? ` with label: "${oe.value.label}"` : "")) : transform(value2)
-  })(value3);
+  });
+  const ast = makeRedactedAST(toType(value3.ast), {
+    label: options?.label,
+    disallowJsonEncode: options?.disallowEncode
+  }, [new Link(value3.ast, transformation)]);
+  return makeLazyTo(ast, {
+    from: value3,
+    ast,
+    input: value3,
+    make: makeValueTarget,
+    value: void 0
+  });
 }
 function Result(success, failure) {
-  const schema = declareConstructor()([success, failure], ([success2, failure2]) => (input, ast, options) => {
+  return makeDeclaration([success, failure], ([success2, failure2]) => (input, ast, options) => {
     if (!isResult2(input)) {
       return fail5(new InvalidType(ast, input, options));
     }
@@ -20828,8 +20885,7 @@ function Result(success, failure) {
         failure: r.failure
       }
     }))
-  });
-  return make23(schema.ast, {
+  }, {
     success,
     failure
   });
@@ -20888,8 +20944,19 @@ var SemVerRangeFromString = /* @__PURE__ */ SemVerRangeString.pipe(/* @__PURE__ 
 var immerable = /* @__PURE__ */ globalThis.Symbol.for("immer-draftable");
 var payloadToken = {};
 function makeClass(Inherited, identifier2, struct2, annotations, proto) {
-  const getClassSchema = getClassSchemaFactory(struct2, identifier2, annotations);
-  const ClassTypeId = getClassTypeId(identifier2);
+  const ClassTypeId = `~effect/Schema/Class/${identifier2}`;
+  let node;
+  let schema;
+  function getClassAST(self) {
+    return node ??= makeClassAST(self, struct2, identifier2, ClassTypeId, annotations);
+  }
+  function getClassSchema(self) {
+    const ast = getClassAST(self);
+    return schema ??= makeDecodeTo(ast, {
+      from: struct2,
+      to: makeSchema(getContextOwner(ast))
+    });
+  }
   const out = class extends Inherited {
     constructor(...[input, options]) {
       const internalOptions = options;
@@ -20912,7 +20979,7 @@ function makeClass(Inherited, identifier2, struct2, annotations, proto) {
     static identifier = identifier2;
     static fields = struct2.fields;
     static get ast() {
-      return getClassSchema(this).ast;
+      return getClassAST(this);
     }
     static pipe() {
       return pipeArguments(this, arguments);
@@ -20921,7 +20988,7 @@ function makeClass(Inherited, identifier2, struct2, annotations, proto) {
       return getClassSchema(this).rebuild(ast);
     }
     static make(input, options) {
-      return makeClassSync(toType(getClassSchema(this).ast), input ?? {}, options, (fields) => makeClassTrusted(this, fields));
+      return makeClassSync(toType(getClassAST(this)), input ?? {}, options, (fields) => makeClassTrusted(this, fields));
     }
     static makeOption(input, options) {
       return makeOption(getClassSchema(this))(input ?? {}, options);
@@ -20939,25 +21006,23 @@ function makeClass(Inherited, identifier2, struct2, annotations, proto) {
       return this.rebuild(appendChecks(this.ast, checks));
     }
     static extend(identifier3) {
-      return (schema, annotations2) => {
-        const extension = isStruct(schema) ? schema : Struct(schema);
+      return (schema2, annotations2) => {
+        const isStructExtension = isStruct(schema2);
         const fields = {
           ...struct2.fields,
-          ...extension.fields
+          ...isStructExtension ? schema2.fields : schema2
         };
         const ast = struct(fields, struct2.ast.checks, {
           identifier: identifier3
         });
-        return makeClass(this, identifier3, makeStruct(appendChecks(ast, extension.ast.checks), fields), annotations2, proto);
+        return makeClass(this, identifier3, makeStruct(isStructExtension ? appendChecks(ast, schema2.ast.checks) : ast, fields), annotations2, proto);
       };
     }
     static mapFields(f, options) {
       return struct2.mapFields(f, options);
     }
   };
-  if (proto !== void 0) {
-    Object.assign(out.prototype, proto(identifier2));
-  }
+  Object.defineProperties(out.prototype, proto(identifier2));
   return out;
 }
 function makeClassTrusted(self, fields) {
@@ -20971,34 +21036,23 @@ function makeClassTrusted(self, fields) {
 function getClassTransformation(self) {
   return new Transformation(transform((input) => makeClassTrusted(self, input)), passthrough());
 }
-function getClassTypeId(identifier2) {
-  return `~effect/Schema/Class/${identifier2}`;
-}
-function getClassSchemaFactory(from, identifier2, annotations) {
-  let memo;
-  return (self) => {
-    if (memo !== void 0) {
-      return memo;
-    }
-    const ClassTypeId = getClassTypeId(identifier2);
-    const isClassValue = (input) => input instanceof self || hasProperty2(input, ClassTypeId);
-    const transformation = getClassTransformation(self);
-    const to = make23(new Declaration([from.ast], () => (input, ast, options) => {
-      return isClassValue(input) ? succeed5(input) : fail5(new InvalidType(ast, input, options));
-    }, {
-      identifier: identifier2,
-      [CONSTRUCTOR_ANNOTATION_KEY]: ([from2]) => ({
-        isConstructed: isClassValue,
-        link: new Link(from2, transformation)
-      }),
-      toCodec: ([from2]) => new Link(from2.ast, transformation),
-      toEquivalence: ([from2]) => from2,
-      toFormatter: ([from2]) => (t) => `${self.identifier}(${from2(t)})`,
-      [SENTINELS_ANNOTATION_KEY]: collectSentinels(from.ast),
-      ...annotations
-    }));
-    return memo = decodeTo2(to, transformation)(from);
-  };
+function makeClassAST(self, from, identifier2, ClassTypeId, annotations) {
+  const isClassValue = (input) => input instanceof self || hasProperty2(input, ClassTypeId);
+  const transformation = getClassTransformation(self);
+  return new Declaration([from.ast], () => (input, ast, options) => {
+    return isClassValue(input) ? succeed5(input) : fail5(new InvalidType(ast, input, options));
+  }, {
+    identifier: identifier2,
+    [CONSTRUCTOR_ANNOTATION_KEY]: ([from2]) => ({
+      isConstructed: isClassValue,
+      link: new Link(from2, transformation)
+    }),
+    toCodec: ([from2]) => new Link(from2.ast, transformation),
+    toEquivalence: ([from2]) => from2,
+    toFormatter: ([from2]) => (t) => `${self.identifier}(${from2(t)})`,
+    [SENTINELS_ANNOTATION_KEY]: collectSentinels(from.ast),
+    ...annotations
+  }, void 0, [new Link(from.ast, transformation)]);
 }
 function isStruct(schema) {
   return isSchema(schema);
@@ -21006,17 +21060,21 @@ function isStruct(schema) {
 var Class4 = (identifier2) => (schema, annotations) => {
   const struct2 = isStruct(schema) ? schema : Struct(schema);
   return makeClass(Class3, identifier2, struct2, annotations, (identifier3) => ({
-    toString() {
-      return `${identifier3}(${format({
-        ...this
-      })})`;
+    toString: {
+      value() {
+        return `${identifier3}(${format({
+          ...this
+        })})`;
+      },
+      writable: true,
+      configurable: true
     }
   }));
 };
 var TaggedClass = (identifier2) => {
   return (tagValue, schema, annotations) => {
     const struct2 = isStruct(schema) ? schema.mapFields((fields) => ({
-      _tag: tag(tagValue),
+      _tag: tag2(tagValue),
       ...fields
     }), {
       unsafePreserveChecks: true
@@ -21027,14 +21085,18 @@ var TaggedClass = (identifier2) => {
 var Error4 = (identifier2) => (schema, annotations) => {
   const struct2 = isStruct(schema) ? schema : Struct(schema);
   const self = makeClass(Error2, identifier2, struct2, annotations, (identifier3) => ({
-    name: identifier3
+    name: {
+      value: identifier3,
+      writable: true,
+      configurable: true
+    }
   }));
   return self;
 };
 var TaggedError3 = (identifier2) => {
   return (tagValue, schema, annotations) => {
     const struct2 = isStruct(schema) ? schema.mapFields((fields) => ({
-      _tag: tag(tagValue),
+      _tag: tag2(tagValue),
       ...fields
     }), {
       unsafePreserveChecks: true
@@ -21084,11 +21146,9 @@ function toIsoFocus2(schema) {
 }
 function overrideToCodecIso(to, transformation) {
   return (schema) => {
-    return make23(annotate(schema.ast, {
+    return makeWrapper(annotate(schema.ast, {
       toCodecIso: () => new Link(to.ast, makeTransformation(transformation))
-    }), {
-      schema
-    });
+    }), schema);
   };
 }
 function toDifferJsonPatch2(schema) {
@@ -21099,7 +21159,7 @@ function Tree(node) {
   const Tree2 = Union2([node, ArraySchema(Tree$ref), Record(String6, Tree$ref)]);
   return Tree2;
 }
-var Json2 = /* @__PURE__ */ make23(Json);
+var Json2 = /* @__PURE__ */ makeSchema(Json);
 var JsonObject = /* @__PURE__ */ Record(String6, Json2);
 var JsonError = /* @__PURE__ */ Struct({
   message: String6,
@@ -21107,7 +21167,7 @@ var JsonError = /* @__PURE__ */ Struct({
   stack: /* @__PURE__ */ optionalKey2(String6),
   cause: /* @__PURE__ */ optionalKey2(Json2)
 });
-var MutableJson2 = /* @__PURE__ */ make23(MutableJson);
+var MutableJson2 = /* @__PURE__ */ makeSchema(MutableJson);
 function resolveAnnotations(schema) {
   return resolve(schema.ast);
 }
@@ -22126,8 +22186,8 @@ var unkeyedHtmlRow = (node) => {
     return false;
   }
   if (value3.object.type === "Identifier" && value3.object.name === "h") {
-    const tag2 = staticPropertyName(value3);
-    return tag2 === "li" || tag2 === "tr";
+    const tag3 = staticPropertyName(value3);
+    return tag3 === "li" || tag3 === "tr";
   }
   return staticPropertyName(value3) !== "key" && unkeyedHtmlRow(value3.object);
 };
