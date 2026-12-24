@@ -122,6 +122,8 @@ Each of our 44 rules is counted through the action against `contract/lint/expect
 | `GitHub shows 10 annotations; the table counts them all.` | the same | no |  | `many` |
 | `Shared lint: no JavaScript or TypeScript files to check.` | the same | no |  | `install` |
 | fallow: counts for each category; what the pull request introduces; no `package.json`; no `.fallowrc.json` | the same | no | The summary says why fallow did not run | `fallow-push`, `fallow-pull`, `install`, `fallow-plain` |
+| fallow leaves a cache, `.fallow/`, in the checkout, and reads one that is there | The cache is kept outside the checkout | no | Later steps see only what they had, and a pull request cannot bring results of its own | `fallow-push`, `fallow-pull` |
+| A file that is very large, deeply nested or not UTF-8: read, or passed over without a word | Read, or named as not read | no | Nothing unread looks clean | `giants` |
 | `Install timeouts: N unbounded install step(s)`, `install-timeout-count=N`, table | the same | no |  | `install` |
 | `X skipped (check-x: false).` in the log only | the same, and `X did not run` in the summary | no | A check that was off cannot be taken for one that passed | `off` |
 | `X could not run`: a warning and a line in the summary | the same | no | It names what went wrong | `fetch-fails`, `fetch-other`, `dead-program`, `git-list` |

@@ -17,6 +17,7 @@ Each line has a number, so the rebuild can be checked against it.
 | P5 | The token used to fetch history never reaches the code that reads the repository, a command line or `.git/config` |
 | P6 | Nothing is installed or run unless its exact content is pinned here, and nothing about the repository is sent out |
 | P7 | The scanned repository's own code, scripts and lint settings are never run. fallow alone reads the repository's `.fallowrc.json` |
+| P8 | A run leaves the checkout and git's settings as they were. Only `.git` gains the commits that a comparison needs |
 
 ## What callers depend on
 

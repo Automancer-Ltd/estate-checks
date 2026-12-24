@@ -95,7 +95,7 @@ program is in that download, so there is no second one.
 - **Releases are commits of their own.** `main` holds source and no programs. `tools/release` builds both and makes a commit on top of the
   source that holds the manifests, `run.sh`, two settings files, the allowlist, the README, `bin/Linux-X64`, `bin/Linux-ARM64`, and the name of
   the source commit. The numbered tag points there, and so does `v1`.
-- **Size:** 2.6 MB and 2.2 MB, 2.5 MB together in the download. Every job that waits for its disk downloads this too, so the release holds
+- **Size:** 3.2 MB in the download, for both programs together. Every job that waits for its disk downloads this too, so the release holds
   nothing else. The download before was 0.6 MB, and then fetched 336 MB more.
 - **What a pin fixes.** A pin to a release commit fixes every byte that runs. oxlint and fallow are fixed too: their addresses, sizes and
   SHA-256 sums are compiled in. `@v1` fixes nothing. It means "whatever this repository's writers last released", as before. A pin to a source
@@ -162,8 +162,9 @@ Workflow files and source come from the pull request.
 | Crash the reader | Reading happens in a worker process. If it dies, that file is reported as unread and a new worker takes the rest |
 | Write its own log commands | One function writes annotations. It escapes `%`, line ends, `:` and `,` in every part: path, title and message |
 | Break the summary | One function writes table cells. It escapes pipes, line ends and markup, and stops at 1 MB, GitHub's limit |
+| Bring results of its own along | oxlint gets our settings only. fallow's cache is kept in our own folder, so one that lies in the repository is not read |
 | Plant an output | Outputs are written one per line from typed values. `reason` keeps its narrow alphabet |
-| Hide a finding | Only by the comments under S1 to S3, which a reviewer sees |
+| Hide a finding | Only by the comments under S1 to S3 and S6, which a reviewer sees |
 | Make us run something | Nothing from the repository is run. P7 |
 
 The largest things somebody can commit went through every step: files of 200 MB, a line of 50 MB, brackets 100,000 deep, a million functions,
@@ -237,7 +238,8 @@ version answered `none` for a document although a sparse checkout left out progr
   on that. Between functions nothing is guessed: a rule judges one function, one manifest, or the list of packages.
 - **What fails a job, and what warns.** Two rules fail it, because each is a fact about the manifests: tests that nothing runs, and a package
   nobody listed. The others read what code seems to do, so they warn.
-- **Tried on real code:** Blood projects in progress. Every finding was read. The totals are in the hand-over, and no name is here.
+- **Tried on real code:** Blood projects in progress. Every finding of the two rules that fail a job was read. Of the others a part was, and
+  [RULES.md](RULES.md#blood-code) says what that showed. No name is here.
 - **`blood-closure-keeps-its-layer` is about a fault in Blood 0.0.20** and goes when Blood mends it.
 - **Test files** are only read for the two rules about packages, and for closures: `blood test` ends a test that hangs.
 
