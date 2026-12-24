@@ -59,7 +59,9 @@ the workflow passes it.
 - Code that was deleted or moved: only the whole suite finds what still uses it.
 - Files that a test runner's settings run before every test (`setupFiles`, `globalSetup` and the like), and pytest's `conftest.py`.
 - A fixture, helper, mock or setup file, unless exactly one test names it.
-- A code file that no test names, and any Convex file that no test names.
+- A file that no test names, whatever it is: source in any language, settings, data. Only a document or a picture that no code names is let
+  off.
+- A document, picture or font that code reads, unless a test names it, or names every file that reads it.
 - A test file that could not be read.
 
 ## What counts as a document
@@ -67,7 +69,7 @@ the workflow passes it.
 Every `.md` and `.rst` file, except where such files are usually part of the product: `src/`, `content/`, `pages/`, `_posts/`, `public/`,
 `static/`, fixtures, tests, `skills/`, `prompts/`, `templates/`, `.agents/` and `.claude/`.
 
-A document that code reads counts as code. The action looks for its path or name, used as a path, in every other file of the repository: in
+A document that code reads counts as code: then the tests of what reads it have to run. The action looks for its path or name, used as a path, in every other file of the repository: in
 quotes, or as an argument in a script. Names in prose and comments do not count. A common name such as `README.md` counts only at the top of
 the repository. Logs and tables of data are not readers.
 
@@ -89,7 +91,7 @@ looks at three pull requests and three runs of each at most. No proof means `sta
 | `docs-exclude` | More patterns that are never documents |
 | `docs-include` | Agent or skill folders that are only documents. It cannot name product text or tests |
 | `full-paths` | More patterns that always mean `standard` |
-| `small-max-files`, `small-max-lines`, `core-max-tests` | The limits of `core`: 3, 50 and 30 |
+| `small-max-files`, `small-max-lines`, `core-max-tests` | The limits of `core`: 3, 50 and 30. An empty value means the same |
 | `test-globs` | Patterns that are tests, instead of `*.test.*`, `*.spec.*`, `*_test.*`, `test_*.py` and `__tests__/` |
 | `sparse-checkout`, `sparse-checkout-cone-mode` | Passed on to the checkout, for repositories full of large files |
 | `token` | Needs to read contents, pull requests, actions and checks. The job's own is the default |

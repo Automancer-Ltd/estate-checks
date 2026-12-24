@@ -32,7 +32,9 @@ fn World.tier(w: World, answers: Vec<Answer>, move c: Caller) -> Outcome needs {
     c.env.push("GITHUB_SHA=$head")
     c.event = counted(c.event, answers)
     let known = [Answer { path: a.path.replace("HEAD", head), ..a.clone() } for a in answers]
-    w.anywhere(perform_with(GitHub { answers: known, repositories: w.folder.clone() }, w.release, w.folder, move c)?)
+    let o = perform_with(GitHub { answers: known, repositories: w.folder.clone() }, w.release, w.folder, move c)?
+    w.is_tidy()?
+    w.anywhere(move o)
 }
 
 test "a tier for each kind of change, whole" {
@@ -99,8 +101,8 @@ test "whatever GitHub, git or the checkout do, doubt is the full suite" {
             ("old-checkout", small.clone(), Caller { checkout: "$CHECKOUT; git checkout -q HEAD~1; exit 1" }),
             ("empty-checkout", small.clone(), Caller { checkout: "true" }),
             ("git-dies", small.clone(), Caller { checkout: CHECKOUT, fakes: [("git", "for a in \"$$@\"; do if [ \"$$a\" = ls-files ]; then git \"$$@\" | head -c 20; exit 1; fi; done; exec git \"$$@\"")] }),
-            ("first-look-lost", small.clone(), Caller { checkout: "$CHECKOUT; rm \"$$RUNNER_TEMP\"/*tier.json" }),
-            ("first-look-damaged", small.clone(), Caller { checkout: "$CHECKOUT; for f in \"$$RUNNER_TEMP\"/*tier.json; do head -c 40 $$f > x; mv x $$f; done" }),
+            ("first-look-lost", small.clone(), Caller { checkout: "$CHECKOUT; rm \"$$RUNNER_TEMP\"/.tier.*/pending.json" }),
+            ("first-look-damaged", small.clone(), Caller { checkout: "$CHECKOUT; for f in \"$$RUNNER_TEMP\"/.tier.*/pending.json; do head -c 40 $$f > x; mv x $$f; done" }),
         ]
         cases.push(("shut-folder", changing(["docs/guide.md"]), Caller { checkout: "$CHECKOUT; chmod 000 src" }))
         cases.push(("shut-file", changing(["docs/guide.md"]), Caller { checkout: "$CHECKOUT; chmod 000 src/cost.ts" }))

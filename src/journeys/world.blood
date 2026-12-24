@@ -63,18 +63,33 @@ fn World.run(w: World, move c: Caller) -> Outcome needs { std.sys.Fs, std.sys.Pr
     let after = w.checkout()?
     for l in after.lines() { if !before.contains(l) { std.sys.Stdio.eprintln("changed in the caller's checkout: $l") } }
     if after != before { fail NotKnown { what: "the run changed the caller's checkout" } }
+    w.is_tidy()?
     w.anywhere(move o)
+}
+/// Whether nothing of a run is left in the runner's temporary folder, but fallow's report where that is uploaded.
+fn World.is_tidy(w: World) needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
+    for l in w.sh("ls -A temp")?.lines() { if !l.starts_with(".fallow.") { fail NotKnown { what: "the run left $l behind" } } }
 }
 /// Every file and folder of the checkout with its mode, time and contents, and git's own settings.
 fn World.checkout(w: World) -> str needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
     w.sh("(cd work && find . -path ./.git -prune -o -printf '%y %m %s %T@ %p %l\\n' | sort || true; find . -path ./.git -prune -o -type f -readable -print0 | sort -z | xargs -0 -r sha256sum || true; cat .git/config || true) 2>/dev/null")?
 }
+/// A text without what is another every time: the runner's folder, and the number in the name of a folder that a run makes for itself.
+fn World.steady(w: World, text: str) -> str {
+    let parts = text.replace(w.folder, "FOLDER").split(".blood-tmp-")
+    for i in 1..parts.len() {
+        let n: u64 = 0
+        while n < parts[i].len() && (source.is_digit(parts[i].byte(n)) || parts[i].byte(n) == '-') { n += 1 }
+        parts[i] = parts[i][n..parts[i].len()].clone()
+    }
+    std.text.join(parts, ".blood-tmp")
+}
 fn World.anywhere(w: World, move o: Outcome) -> Outcome {
     // Bash names the number of a process that a signal ended.
-    o.log = std.text.join(["$l\n" for l in o.log.replace(w.folder, "FOLDER").lines() if !l.starts_with("FOLDER/release/run.sh: line ")], "")
-    o.summary = o.summary.replace(w.folder, "FOLDER")
-    o.outputs = [(k.clone(), v.replace(w.folder, "FOLDER")) for (k, v) in o.outputs]
-    o.ran = [r.replace(w.folder, "FOLDER") for r in o.ran]
+    o.log = std.text.join(["$l\n" for l in w.steady(o.log).lines() if !l.starts_with("FOLDER/release/run.sh: line ")], "")
+    o.summary = w.steady(o.summary)
+    o.outputs = [(k.clone(), w.steady(v)) for (k, v) in o.outputs]
+    o.ran = [w.steady(r) for r in o.ran]
     o
 }
 

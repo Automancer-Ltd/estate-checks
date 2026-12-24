@@ -57,11 +57,12 @@ fn workflows_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs,
     }
     let compares = r.is_pull()
     let picked = Selection { jobs: [] }
-    let unknown: Vec<str> = []
+    let (unknown, note) = (Vec<str>.new(), "")
     if compares {
         picked = changed_workflows(r) catch { GitFailed { why } => {
             compares = false
-            unknown.push("Every warning is shown, old ones too, since they could not be compared with the base: $why. A pull request needs checkout with fetch-depth: 0.")
+            note = "Every warning is shown, old ones too, since they could not be compared with the base: $why. A pull request needs checkout with fetch-depth: 0."
+            warn(WORKFLOWS_TITLE, note)
             Selection { jobs: [] }
         } }
         if compares && picked.jobs.is_empty() && picked.absent == 0 {
@@ -81,6 +82,7 @@ fn workflows_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs,
     let cover = Cover { read: picked.jobs.len() - read.unread.len(), absent: picked.absent, unread: read.unread.clone(), unknown }
     let v = verdict(false, found, cover)
     cover.tell(WORKFLOWS_TITLE, true)
+    let others = 1 + cover.warnings(true) + one_if(!note.is_empty())
     let whose = if compares { "that this pull request adds" } else { "in this repository's workflows" }
     if found > 0 {
         warn(WORKFLOWS_HEADING, "$found ci-standards rule warning(s) $whose — see the annotations and job summary. Warning only; this does not block the PR.")
@@ -95,9 +97,10 @@ fn workflows_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs,
     p.verdict(v, if compares { "this pull request adds no warning to the ${cover.read} workflow(s) it changes. Older ones are not shown." } else { "every workflow in this repository satisfies the mechanical rules." }, "$found warning(s) $whose.")
     if found > 0 {
         p.line("")
-        p.of_all(found, 1 + cover.warnings(true))
+        p.of_all(found, others)
         p.table(["Where", "Rule", "What to fix"], [[code_cell("${f.path}:${f.line}"), cell(workflows.title(f.rule)), cell(f.message)] for f in read.found])
     }
+    if !note.is_empty() { p.line(""); p.line(cell(note)) }
     p.cover(cover)
     p.publish()
     output("warnings_count", "$found")

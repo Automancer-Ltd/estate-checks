@@ -155,7 +155,7 @@ fn blood_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, std
     unread.append_move(read.unread.clone())
     let cover = Cover { read: manifests.len() + jobs.len() - unread.len(), absent, unread, unknown }
     let v = verdict(failing > 0 || first.unread.len() > 0, found.len(), cover)
-    let what = "${found.len()} finding(s), $failing of which must be mended, and ${first.unread.len()} manifest(s) that could not be read."
+    let what = if v == .Fails { "$failing finding(s) that must be mended, and ${first.unread.len()} manifest(s) that could not be read." } else { "${found.len()} finding(s)." }
     if v == .Fails { annotate(.Error, "", 0, "Blood", "the Blood check failed this run: $what See the job summary.") }
     for (path, why) in first.unread {
         annotate(.Error, path, 1, BLOOD_TITLE, "This manifest could not be read ($why), so nobody knows whether its tests run.")

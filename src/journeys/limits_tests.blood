@@ -50,7 +50,7 @@ test "nine, ten and eleven findings: what GitHub leaves out is said, and an unre
 }
 /// The part of the summary that a step wrote.
 fn heading_of(summary: str, step: str) -> str {
-    let heading = match step { "Unbounded Calls Check" => "Estate Checks: Unbounded Outside Calls", "Workflow Standards Check" => "Workflow standards:", "Shared Lint" => "Estate Checks: Shared lint", _ => "Estate Checks: Blood code" }
+    let heading = match step { "Unbounded Calls Check" => "Estate Checks: Unbounded Outside Calls", "Workflow Standards Check" => "Workflow standards:", "Shared Lint" => "Estate Checks: Shared lint", "Fallow" => "Estate Checks: Fallow", "Install Timeout Check" => "Install timeouts:", _ => "Estate Checks: Blood code" }
     for part in "\n$summary".split("\n## ") { if part.starts_with(heading) { return part.clone() } }
     ""
 }
