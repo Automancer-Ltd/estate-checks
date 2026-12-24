@@ -21,18 +21,6 @@ fn is_script(path: str) -> bool { match paths.ending(path) { ".js" | ".jsx" | ".
 /// Whether the lint's exclusions hide a path: shell wildcards over the whole path, or a folder's name.
 fn is_left_out(path: str, patterns: Vec<str>) -> bool { patterns.any({ p => paths.wild(p, path) || path.starts_with("${if p.ends_with("/") { p[0..p.len() - 1].clone() } else { p.clone() }}/") }) }
 
-/// Whether a file says which compiler a Blood project uses: a workspace, or a package that is in none.
-fn is_blood_manifest(root: str, path: str) -> bool needs { std.sys.Fs } {
-    let name = paths.file_name(path)
-    if name != "package.blood" { return name == "workspace.blood" }
-    let folder = paths.folder(path)
-    loop {
-        if std.sys.Fs.exists("$root/${if folder.is_empty() { "" } else { "$folder/" }}workspace.blood") ?? false { return false }
-        if folder.is_empty() { return true }
-        folder = paths.folder(folder)
-    }
-}
-
 /// oxlint's own findings for these files, and how many of them it read.
 fn oxlint_findings(r: Run, files: Vec<str>) -> (Vec<Found>, u64) needs { Programs, std.sys.Env, std.sys.Fs } fails { EngineFailed } {
     let .Some(e) = oxlint(processor()) else { fail EngineFailed { why: "there is no oxlint for this kind of processor" } }
@@ -88,7 +76,7 @@ fn lint_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.St
             // Bundles named `.min.` are nobody's source. oxlint skips them too.
             if paths.file_name(f).contains(".min.") { continue }
             jobs.push(Job { asks: .Lint, path: f.clone() })
-        } else if is_blood_manifest(r.root, f) { jobs.push(Job { asks: .Manifest, path: f.clone() }) }
+        }
     }
     if absent > 0 { say("$absent file(s) that this checkout does not hold were not linted.") }
     if jobs.is_empty() && scripts.is_empty() { output("findings_count", "0"); say("Shared lint: no JavaScript or TypeScript files to check."); say("shared-lint-count=0"); return 0 }

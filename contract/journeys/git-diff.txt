@@ -6,6 +6,7 @@ Run Unbounded Calls Check
 Run Workflow Standards Check
 Run Shared Lint
 Run Fallow
+Run Blood Checks
 Run Install Timeout Check
 
 --- outputs
@@ -13,6 +14,7 @@ findings-count:
 workflow-warnings-count: 0
 lint-findings-count: 0
 fallow-findings-count: 0
+blood-findings-count: 0
 install-timeout-count: 0
 
 --- log
@@ -31,6 +33,8 @@ shared-lint-count=0
 ## Run Fallow
 Fallow: no package.json at the repository root; skipped.
 fallow-count=0
+## Run Blood Checks
+Blood: no Blood code to check.
 ## Run Install Timeout Check
 Install timeouts: 0 unbounded install step(s) across 1 workflow file(s).
 install-timeout-count=0

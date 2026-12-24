@@ -5,6 +5,7 @@ Run Unbounded Calls Check
 Run Workflow Standards Check
 Run Shared Lint
 Run Fallow
+Run Blood Checks
 Run Install Timeout Check
 
 --- outputs
@@ -12,6 +13,7 @@ findings-count: 5
 workflow-warnings-count: 0
 lint-findings-count: 0
 fallow-findings-count: 0
+blood-findings-count: 0
 install-timeout-count: 0
 
 --- log
@@ -31,6 +33,8 @@ Workflow standards check skipped (check-workflows: false).
 Shared lint skipped (check-lint: false).
 ## Run Fallow
 Fallow skipped (check-fallow: false).
+## Run Blood Checks
+Blood check skipped (check-blood: false).
 ## Run Install Timeout Check
 Install timeout check skipped (check-installs: false).
 

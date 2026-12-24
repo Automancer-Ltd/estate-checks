@@ -2,7 +2,7 @@
 namespace checks
 
 @derive(Copy, Eq, std.Json, Show)
-enum Asks { Calls, Lint, Manifest, Workflow, Installs }
+enum Asks { Calls, Lint, Blood, Workflow, Installs }
 
 /// One file to read, and what about it.
 @derive(std.Json)
@@ -18,18 +18,25 @@ struct Job {
 
 /// One finding, with the line it is on.
 @derive(std.Json)
-struct Found { rule: str, path: str, line: u64, message: str }
+struct Found {
+    rule: str
+    path: str
+    line: u64
+    message: str
+    /// Why someone says that it is meant, or "".
+    allowed: str = ""
+}
 
 /// What a worker says about one job.
 @derive(std.Json)
-struct Told { job: u64, found: Vec<Found> = [], unread: str = "" }
+struct Told { job: u64, found: Vec<Found> = [], unread: str = "", manifest: Option<blood_rules.Manifest> = .None, tests: u64 = 0 }
 
 /// What all the workers said. A file nobody could read is named, never left out.
-struct Readings { found: Vec<Found>, unread: Vec<(str, str)> }
+struct Readings { found: Vec<Found>, unread: Vec<(str, str)>, manifests: Vec<(str, blood_rules.Manifest)>, tests: Vec<(str, u64)> }
 
 /// Where the workers read: the repository, and whose it is.
 @derive(std.Json)
-struct Place { root: str, owner: str = "", branch: str = "", repository: str = "", allowlist: str = "" }
+struct Place { root: str, owner: str = "", branch: str = "", repository: str = "", allowlist: str = "", packages: Vec<blood_rules.Package> = [] }
 
 @derive(std.Json)
 struct Work { place: Place, first: u64, jobs: Vec<Job> }
@@ -52,8 +59,8 @@ fn read_all(place: Place, jobs: Vec<Job>, width: u64) -> Readings needs { Progra
     let all: Vec<(u64, Told)> = []
     for p in move parts { for t in move p { all.push((t.job, move t)) } }
     all.sort_by({ a, b => a.0.cmp(b.0) })
-    let out = Readings { found: [], unread: [] }
-    for (i, t) in move all { if t.unread.len() > 0 { out.unread.push((jobs[i].path.clone(), t.unread.clone())) }; out.found.append_move(t.found) }
+    let out = Readings { found: [], unread: [], manifests: [], tests: [] }
+    for (i, t) in move all { if t.unread.len() > 0 { out.unread.push((jobs[i].path.clone(), t.unread.clone())) }; if t.manifest is .Some(m) { out.manifests.push((jobs[i].path.clone(), m.clone())) }; if t.tests > 0 { out.tests.push((jobs[i].path.clone(), t.tests)) }; out.found.append_move(t.found) }
     out
 }
 
@@ -79,7 +86,7 @@ fn read_share(place: Place, jobs: Vec<Job>, share: Vec<u64>, me: str, scratch: s
             if line == "reading" { announced += 1; continue }
             let t = std.json.decode<Told>(line) catch { std.json.Bad { .. } => { continue } }
             if t.job != told { break }
-            out.push(Told { job: share[from + told], found: t.found, unread: t.unread })
+            out.push(Told { job: share[from + told], found: t.found, unread: t.unread, manifest: t.manifest, tests: t.tests })
             told += 1
         }
         from += told
@@ -117,7 +124,7 @@ fn work(file: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Random } {
     provide { InRepository(w.place.root.clone()) } {
         for i in 0..w.jobs.len() {
             say("reading")
-            let t = try { Told { job: i, found: look(w.place, w.jobs[i], limits, key)? } } catch {
+            let t = try { if w.jobs[i].asks == .Blood { about_blood(w.place, i, w.jobs[i].path, std.sys.Fs.read("${w.place.root}/${w.jobs[i].path}")?)? } else { Told { job: i, found: look(w.place, w.jobs[i], limits, key)? } } } catch {
                 Unread { why } => Told { job: i, unread: why },
                 source.TooMuch { what, .. } => Told { job: i, unread: "it needs $what" },
                 std.sys.IoError { .. } => Told { job: i, unread: "it could not be opened" },
@@ -140,10 +147,7 @@ fn look(place: Place, j: Job, limits: calls.Limits, key: std.crypto.SipKey) -> V
             let tree = script.read(move bytes, !is_plain_typescript(j.path)) catch { script.Syntax { at, want } => fail Unread { why: "line ${lines.number(at)}: expected $want" }, _ => ? }
             [Found { rule: f.rule.clone(), path: j.path.clone(), line: lines.number(f.at), message: f.message.clone() } for f in lint.check(move tree, j.path, key)?]
         },
-        .Manifest => match calls.unpinned(bytes)? {
-            .Some(at) => [Found { rule: "blood-toolchain-unpinned", path: j.path.clone(), line: source.Lines.of(bytes).number(at), message: "This Blood project names no compiler version, so each machine may build it with a different one. Add `toolchain:` with the version it is built with." }],
-            .None => [],
-        },
+        .Blood => [],
         .Workflow => [Found { rule: f.rule.clone(), path: j.path.clone(), line: f.line, message: f.message.clone() } for f in workflows.check(move bytes, where_)],
         .Installs => {
             let allowed = workflows.allowlist(place.allowlist) catch { workflows.Damaged { .. } => [] }

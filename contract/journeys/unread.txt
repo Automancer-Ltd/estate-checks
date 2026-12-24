@@ -6,6 +6,7 @@ Run Unbounded Calls Check
 Run Workflow Standards Check
 Run Shared Lint
 Run Fallow
+Run Blood Checks
 Run Install Timeout Check
 
 --- outputs
@@ -13,6 +14,7 @@ findings-count: 0
 workflow-warnings-count: 1
 lint-findings-count: 1
 fallow-findings-count: 0
+blood-findings-count: 0
 install-timeout-count: 1
 
 --- log
@@ -37,6 +39,8 @@ shared-lint-count=1
 ## Run Fallow
 Fallow: no package.json at the repository root; skipped.
 fallow-count=0
+## Run Blood Checks
+Blood: no Blood code to check.
 ## Run Install Timeout Check
 ::error file=.github/workflows/x.yml,line=1,title=Workflow could not be checked::This workflow could not be parsed (line 2: unterminated flow collection), so its install steps are not proven bounded.
 Install timeouts: 1 unbounded install step(s) across 2 workflow file(s).

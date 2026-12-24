@@ -1,0 +1,8 @@
+/// What `blood check`, `blood lint` and `blood test` accept in a Blood project, and should not.
+Package {
+    name: "blood_rules"
+    deps: [Dep { name: "source" }]
+    caps: []
+    test_caps: [.Fs]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

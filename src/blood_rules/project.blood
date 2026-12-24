@@ -1,0 +1,98 @@
+// How a project's packages stand to each other, and what a file says that the rest should know.
+namespace blood_rules
+
+/// A package of the project, by its folder.
+@derive(std.Json)
+pub struct Package {
+    pub folder: str
+    pub says: Manifest
+    /// The names of all packages that its workspace runs.
+    pub beside: Vec<str> = []
+    /// False when there is a workspace above it that does not name it.
+    pub run: bool = true
+}
+
+/// Everything before the last part of a path, or "".
+fn folder_of(path: str) -> str { path[0..path.rfind("/") ?? 0].clone() }
+fn is_workspace(path: str) -> bool { path == "workspace.blood" || path.ends_with("/workspace.blood") }
+pub fn is_manifest(path: str) -> bool { is_workspace(path) || path == "package.blood" || path.ends_with("/package.blood") }
+
+/// The nearest of these folders that a path is in. "" is the whole repository.
+fn nearest(path: str, folders: Set<str>) -> Option<str> {
+    let at = path.clone()
+    while !at.is_empty() {
+        at = folder_of(at)
+        if folders.contains(at) { return .Some(at) }
+    }
+    .None
+}
+
+/// The packages that these manifests describe, each manifest under its own path.
+pub fn project(manifests: Vec<(str, Manifest)>) -> Vec<Package> {
+    let members: Map<str, Vec<str>> = Map.new()
+    let workspaces: Set<str> = Set.new()
+    for (path, m) in manifests { if is_workspace(path) { members.insert(folder_of(path), m.members.clone()); let _ = workspaces.insert(folder_of(path)) } }
+    let out: Vec<Package> = []
+    let homes: Vec<str> = []
+    let beside: Map<str, Vec<str>> = Map.new()
+    for (path, m) in manifests {
+        if is_workspace(path) { continue }
+        let folder = folder_of(path)
+        // With no workspace above it, a package is a project of its own.
+        let home = nearest(path, workspaces) ?? folder
+        let below = if home.is_empty() { folder.clone() } else { folder[std.num.min(home.len() + 1, folder.len())..folder.len()].clone() }
+        let run = if members.get_cloned(home) is .Some(named) { covers(named, below) } else { true }
+        if run { let names = beside.get_cloned(home) ?? []; names.push(m.name.clone()); beside.insert(home.clone(), names) }
+        homes.push(home)
+        out.push(Package { folder, says: m.clone(), run })
+    }
+    for i in 0..out.len() { if out[i].run { out[i].beside = beside.get_cloned(homes[i]) ?? [] } }
+    out
+}
+
+/// The package a file belongs to: the one whose folder is nearest above it.
+pub fn home_of(packages: Vec<Package>, path: str) -> Option<u64> {
+    let folders: Map<str, u64> = Map.new()
+    let names: Set<str> = Set.new()
+    for i in 0..packages.len() { folders.insert(packages[i].folder.clone(), i); let _ = names.insert(packages[i].folder.clone()) }
+    let .Some(folder) = nearest(path, names) else { return .None }
+    folders.get_cloned(folder)
+}
+
+/// Something that Blood accepts and should not. `mark` is what a comment beside it says.
+pub struct Fault { pub rule: str, pub at: u64, pub message: str, pub mark: Allowed }
+
+pub const NEVER_RUN: str = "blood-tests-never-run"
+pub const UNLISTED: str = "blood-package-unlisted"
+pub const UNPINNED: str = "blood-toolchain-unpinned"
+const KEEPS_LAYER: str = "blood-closure-keeps-its-layer"
+
+/// Whether a rule fails the job. The others warn.
+pub fn fails_job(rule: str) -> bool { rule == NEVER_RUN || rule == UNLISTED }
+
+fn Code.fault(c: Code, rule: str, at: u64, move message: str) -> Fault { Fault { rule: rule.clone(), at, message, mark: c.allowed(rule, at) } }
+
+/// What one file of code gets wrong. `home` is its package.
+pub fn faults(c: Code, path: str, home: Option<Package>) -> Vec<Fault> {
+    let out: Vec<Fault> = []
+    if home is .Some(p) {
+        for u in unlisted(c, p.says, p.beside, is_test_file(path)) {
+            let list = if u.in_test { "test_deps" } else { "deps" }
+            out.push(c.fault(UNLISTED, u.at, "`${p.says.name}` uses `${u.shown}`, but its package.blood does not list `${u.package}`. Blood then holds `${u.package}` to no limit: a package with `caps: []` can still reach files or the network through it. Add `Dep { name: \"${u.package}\" }` to `$list`."))
+        }
+    }
+    out.append_move(provided_closures(c))
+    out
+}
+
+/// What a manifest gets wrong. `alone` says that no workspace above it speaks for it.
+pub fn manifest_faults(c: Code, alone: bool) -> Vec<Fault> {
+    let start = opening(c)
+    if !alone || start >= c.len() || manifest(c).pinned { return [] }
+    [c.fault(UNPINNED, c.place(start), "This Blood project names no compiler version, so each machine may build it with a different one. Add `toolchain:` with the version it is built with.")]
+}
+
+/// For a package with tests that its workspace does not run.
+pub fn never_run(p: Package, tests: u64) -> str {
+    "`${p.says.name}` has $tests test(s) that nothing runs: the workspace above it does not name `${p.folder}`, so `blood test` passes whatever they say. Add the folder to `members` in workspace.blood, or give it a workspace.blood of its own and test it from a workflow."
+}

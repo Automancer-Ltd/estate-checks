@@ -357,9 +357,9 @@ test "a Blood package says which compiler it needs only when no workspace above 
     provide { std.sys.MemFs } {
         for d in ["/r/w/src/a", "/r/alone/src"] { std.sys.Fs.make_dir_all(d)? }
         std.sys.write_text("/r/w/workspace.blood", "")?
-        for (path, want) in [("w/workspace.blood", true), ("w/src/a/package.blood", false), ("w/package.blood", false), ("alone/src/package.blood", true), ("package.blood", true), ("a.blood", false)] { assert "$path ${is_blood_manifest("/r", path)}" == "$path $want" }
+        for (path, want) in [("w/workspace.blood", true), ("w/src/a/package.blood", false), ("w/package.blood", false), ("alone/src/package.blood", true), ("package.blood", true)] { assert "$path ${is_blood_root("/r", path)}" == "$path $want" }
         std.sys.write_text("/r/workspace.blood", "")?
-        assert !is_blood_manifest("/r", "alone/src/package.blood") && !is_blood_manifest("/r", "package.blood")
+        assert !is_blood_root("/r", "alone/src/package.blood") && !is_blood_root("/r", "package.blood")
     }
 }
 

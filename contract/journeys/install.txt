@@ -5,6 +5,7 @@ Run Unbounded Calls Check
 Run Workflow Standards Check
 Run Shared Lint
 Run Fallow
+Run Blood Checks
 Run Install Timeout Check
 
 --- outputs
@@ -12,6 +13,7 @@ findings-count: 0
 workflow-warnings-count: 1
 lint-findings-count: 0
 fallow-findings-count: 0
+blood-findings-count: 0
 install-timeout-count: 1
 
 --- log
@@ -31,6 +33,8 @@ shared-lint-count=0
 ## Run Fallow
 Fallow: no package.json at the repository root; skipped.
 fallow-count=0
+## Run Blood Checks
+Blood: no Blood code to check.
 ## Run Install Timeout Check
 ::error file=.github/workflows/ci.yml,line=7,title=Step installs packages with no timeout::job 'check' step #1 runs `npm ci / npm install` with no timeout-minutes on the step or the job. An install that stalls holds the job until its limit (360 minutes with none declared). Add the job's `timeout-minutes:` (20 or more; it bounds every step). A step limit, if any, sits at several times the install's slowest honest time, never near its normal time. A deliberate exception is a row in install-timeout-allowlist.tsv in Automancer-Ltd/estate-checks.
 Install timeouts: 1 unbounded install step(s) across 1 workflow file(s).

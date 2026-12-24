@@ -104,26 +104,3 @@ fn brackets_end(s: [u8], from: u64) -> u64 {
     while i < s.len() { if s[i] == '(' { depth += 1 }; if s[i] == ')' { depth -= 1; if depth == 0 { return i + 1 } }; i += 1 }
     s.len()
 }
-
-/// Where a project's manifest opens, if it names no compiler version.
-pub fn unpinned(manifest: [u8]) -> Option<u64> fails { source.TooMuch } {
-    let may = source.Allowance.for_bytes(manifest.len(), BLOOD_STEPS)
-    let first: Option<u64> = .None
-    let i: u64 = 0
-    while i < manifest.len() {
-        may.step(i)?
-        let c = manifest[i]
-        if c == '/' && source.at(manifest, i + 1) == '/' { i = source.line_end(manifest, i); continue }
-        if c == '"' { i = blood_text_end(manifest, i); continue }
-        if source.is_word(c) {
-            let end = i
-            while source.is_word(source.at(manifest, end)) { end += 1 }
-            if source.same(manifest, i, end, "toolchain") { return .None }
-            if first.is_none() { first = .Some(i) }
-            i = end
-            continue
-        }
-        i += 1
-    }
-    first
-}

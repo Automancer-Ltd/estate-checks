@@ -71,6 +71,7 @@ fn Values.of(s: Values, text: str) -> str fails { NotKnown } {
         if cut(t, mark) is .Some((a, b)) { return if (s.of(a)? == s.of(b)?) == same { "true" } else { "" } }
     }
     if t.len() > 1 && t.starts_with("'") && t.ends_with("'") { return t[1..t.len() - 1].clone() }
+    if t == "!cancelled()" { return "true" }
     if t.starts_with("github.") { return s.github(t)? }
     for (k, v) in s.inputs { if "inputs.$k" == t { return v.clone() } }
     // An output that no step set is empty.
@@ -129,7 +130,10 @@ fn perform(release: str, folder: str, c: Caller) -> Outcome needs { std.sys.Fs, 
     for step in f.items(steps.value) {
         n += 1
         let name = f.text_at(step, "name")
-        if f.find(step, "if") is .Some(when) && s.of(f.text(when.value))?.is_empty() { continue }
+        // After a failed step only those run that ask about it themselves, as on GitHub.
+        let when = f.text_at(step, "if")
+        if out.failed && !when.contains("cancelled()") { continue }
+        if !when.is_empty() && s.of(when.replace("$${{", "").replace("}}", ""))?.is_empty() { continue }
         let told = "$folder/output-$n"
         std.sys.write_text(told, "")?
         let env = [e.clone() for e in job]
@@ -165,7 +169,7 @@ fn perform(release: str, folder: str, c: Caller) -> Outcome needs { std.sys.Fs, 
             s.outputs = [(a.clone(), b.clone()) for (a, b) in s.outputs if a != key]
             s.outputs.push((key, v))
         }
-        if !done.ok && f.text_at(step, "continue-on-error") != "true" { out.failed = true; break }
+        if !done.ok && f.text_at(step, "continue-on-error") != "true" { out.failed = true }
     }
     if f.find(root, "outputs") is .Some(all) { for e in f.entries(all.value) { out.outputs.push((f.text(e.key), s.filled(f.text_at(e.value, "value"))?)) } }
     if std.sys.Fs.exists("$folder/summary.md")? { out.summary = std.sys.Fs.read_text("$folder/summary.md")? }

@@ -37,6 +37,10 @@ inputs:
     description: 'Run Automancer''s shared Oxlint rules (lint/oxlint.json, taken from the Rat Stack) on JavaScript and TypeScript. On a pull request it annotates only the lines the pull request adds; elsewhere it records counts per rule in the job summary. Warning only, never failing. Set to "false" to skip.'
     required: false
     default: 'true'
+  check-blood:
+    description: 'Look for what Blood''s own check, lint and test accept and should not. Tests that nothing runs, and a package used without being listed, fail the job; the rest warn, on a pull request only on the lines it adds. A repository without Blood code pays nothing. Set to "false" to skip.'
+    required: false
+    default: 'true'
   token:
     description: 'Token used only to fetch a pull request''s base commit when the checkout is shallow and keeps no credentials (persist-credentials: false). Passed to git through its environment, never written to .git/config.'
     required: false
@@ -58,6 +62,9 @@ outputs:
   fallow-findings-count:
     description: 'Fallow findings: on a pull request, those it introduces (only in a repository with a .fallowrc.json); otherwise across the repository (0 when the fallow check is skipped)'
     value: ${{ steps.fallow.outputs.findings_count }}
+  blood-findings-count:
+    description: 'Findings in Blood code, without those that a comment says are meant (0 when the check is skipped)'
+    value: ${{ steps.blood.outputs.findings_count }}
   install-timeout-count:
     description: 'Number of workflow steps that install packages with no timeout-minutes on the step or its job (0 when the install check is skipped)'
     value: ${{ steps.install-timeouts.outputs.count }}
@@ -65,6 +72,7 @@ outputs:
 runs:
   using: 'composite'
   steps:
+    # Every check runs, also after one that failed the job: one that did not run must not be taken for one that passed.
     # Only this step receives the fetch credential, and the program hands it to git alone.
     - name: Prepare pull request baseline
       if: github.event_name == 'pull_request'
@@ -79,6 +87,7 @@ runs:
 
     - name: Run Unbounded Calls Check
       id: scan
+      if: ${{ !cancelled() }}
       shell: bash
       env:
         EVENT_NAME: ${{ github.event_name }}
@@ -94,6 +103,7 @@ runs:
 
     - name: Run Workflow Standards Check
       id: workflow-standards
+      if: ${{ !cancelled() }}
       shell: bash
       env:
         EVENT_NAME: ${{ github.event_name }}
@@ -105,6 +115,7 @@ runs:
 
     - name: Run Shared Lint
       id: shared-lint
+      if: ${{ !cancelled() }}
       shell: bash
       env:
         EVENT_NAME: ${{ github.event_name }}
@@ -116,6 +127,7 @@ runs:
 
     - name: Run Fallow
       id: fallow
+      if: ${{ !cancelled() }}
       shell: bash
       env:
         EVENT_NAME: ${{ github.event_name }}
@@ -127,7 +139,7 @@ runs:
       run: '"$GITHUB_ACTION_PATH/run.sh" fallow warn "Fallow could not run"'
 
     - name: Keep Fallow Report
-      if: steps.fallow.outputs.report_dir != ''
+      if: ${{ !cancelled() && steps.fallow.outputs.report_dir != '' }}
       continue-on-error: true
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
@@ -136,9 +148,22 @@ runs:
         retention-days: 30
         overwrite: true
 
-    # The one gate: an install with no time limit fails the job, and so does not being able to look.
+    - name: Run Blood Checks
+      id: blood
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        INPUT_CHECK_BLOOD: ${{ inputs.check-blood }}
+        INPUT_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
+      run: '"$GITHUB_ACTION_PATH/run.sh" blood fail "Blood code could not be checked"'
+
+    # An install with no time limit fails the job, and so does not being able to look.
     - name: Run Install Timeout Check
       id: install-timeouts
+      if: ${{ !cancelled() }}
       shell: bash
       env:
         INPUT_CHECK_INSTALLS: ${{ inputs.check-installs }}

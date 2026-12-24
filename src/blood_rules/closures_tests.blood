@@ -1,0 +1,23 @@
+namespace blood_rules
+
+fn kept(text: str) -> str fails { Unreadable, source.TooMuch } { let c = code(text)?; std.text.join([source.text(c.bytes, f.at, word_end(c.bytes, f.at)) for f in provided_closures(c)], " ") }
+
+test "a closure that was handed in never gets the services provided round it" {
+    for (text, want) in [
+        ("fn a(work: () -> str from { work }) -> str { provide { Inner } { work() } }", "work"),
+        ("fn a<T>(n: u64, work: (u64) -> T) -> T needs { Db } fails { E } { tx() { t => provide { In(t) } { work(n)? } } }", "work"),
+        ("layer L: S { fn a(work: () -> ()) { provide { X } { work(); work() } } }", "work"),
+        ("fn a(work: () -> ()) { provide { X } { provide { Y } { work() } } }", "work"),
+        ("fn a(work: () -> (), more: () -> ()) { provide { X } { work(); more() } }", "work more"),
+        // Right, each for its own reason.
+        ("fn a(work: () -> ()) { work() }", ""),
+        ("fn a(work: () -> ()) { provide { X } { b() }; work() }", ""),
+        ("fn a(work: u64) { provide { X } { work(1) } }", ""),
+        ("fn a() { provide { X } { work() } }", ""),
+        ("fn a(work: () -> ()) { provide { X(work()) } { b() } }", ""),
+        ("fn a(work: () -> ()) { provide { X } { b.work() } }", ""),
+        ("fn a(work: () -> ()) { b() }\nfn b() { provide { X } { work() } }", ""),
+        ("fn a(work: () -> ()) { \"provide { X } { work() }\" }", ""),
+        ("service S { fn a(work: () -> ()) }\nfn b() { provide { X } { work() } }", ""),
+    ] { assert "$text => ${kept(text)?}" == "$text => $want" }
+}

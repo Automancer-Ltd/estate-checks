@@ -6,6 +6,7 @@ Run Unbounded Calls Check
 Run Workflow Standards Check
 Run Shared Lint
 Run Fallow
+Run Blood Checks
 Run Install Timeout Check
 
 --- outputs
@@ -13,6 +14,7 @@ findings-count:
 workflow-warnings-count: 
 lint-findings-count: 
 fallow-findings-count: 
+blood-findings-count: 
 install-timeout-count: 
 
 --- log
@@ -26,6 +28,8 @@ install-timeout-count:
 ::warning title=Shared lint could not run::the program stopped before it had an answer (exit 139)
 ## Run Fallow
 ::warning title=Fallow could not run::the program stopped before it had an answer (exit 139)
+## Run Blood Checks
+::error title=Blood code could not be checked::the program stopped before it had an answer (exit 139)
 ## Run Install Timeout Check
 ::error title=Install timeout check could not run::the program stopped before it had an answer (exit 139)
 
@@ -43,6 +47,9 @@ install-timeout-count:
 
 :warning: **The check could not run:** the program stopped before it had an answer (exit 139)
 ## Fallow could not run
+
+:warning: **The check could not run:** the program stopped before it had an answer (exit 139)
+## Blood code could not be checked
 
 :warning: **The check could not run:** the program stopped before it had an answer (exit 139)
 ## Install timeout check could not run

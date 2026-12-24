@@ -15,6 +15,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
             "calls" => calls_step(r),
             "workflows" => workflows_step(r),
             "lint" => lint_step(r),
+            "blood" => blood_step(r),
             "fallow" => fallow_step(r),
             "installs" => installs_step(r),
             "tier-plan" => tier_plan_step(variable("INPUT_TOKEN")),
@@ -30,6 +31,6 @@ fn check_folder(folder: str, base: str) -> u8 needs { Programs, std.sys.Env, std
     let here = std.sys.Env.var_non_empty("PWD") ?? "."
     let root = if folder.is_empty() || folder == "." { here } else if folder.starts_with("/") { folder.clone() } else { "$here/$folder" }
     let r = Run { root, event: if base.is_empty() { "" } else { "pull_request" }, base: base.clone(), home: action_home(), owner: "", branch: "", repository: "" }
-    let failed = [workflows_step(r), lint_step(r), fallow_step(r), installs_step(r), calls_step(r)]
+    let failed = [workflows_step(r), lint_step(r), fallow_step(r), blood_step(r), installs_step(r), calls_step(r)]
     if failed.any({ code => code != 0 }) { 1 } else { 0 }
 }

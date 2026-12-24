@@ -1,0 +1,137 @@
+// Which packages a project has, and what each says about itself.
+namespace blood_rules
+
+/// What a `package.blood` or a `workspace.blood` says, as far as it matters here.
+@derive(std.Json, Eq, Show)
+pub struct Manifest {
+    /// A package's name, or "" for a workspace.
+    pub name: str = ""
+    pub deps: Vec<str> = []
+    pub test_deps: Vec<str> = []
+    /// The folders a workspace runs its commands on.
+    pub members: Vec<str> = []
+    /// Whether it names the compiler to build with.
+    pub pinned: bool = false
+    /// Where it opens, and what a comment there says about tests that are never run.
+    pub at: u64 = 0
+    pub untested: Allowed = Allowed.No
+}
+
+/// The token that opens a manifest, or the end of the file.
+fn opening(c: Code) -> u64 { let i: u64 = 0; while i < c.len() && !((c.is(i, "Package") || c.is(i, "Workspace")) && c.is(i + 1, "{")) { i += 1 }; i }
+
+pub fn manifest(c: Code) -> Manifest {
+    let out = Manifest {}
+    let start = opening(c)
+    if start >= c.len() { return out }
+    out.at = c.place(start)
+    out.untested = c.allowed(NEVER_RUN, out.at)
+    let end = c.other_end(start + 1)
+    let i = start + 2
+    while i < end {
+        let v = i + 2
+        if c.is(i + 1, ":") {
+            if c.is(i, "toolchain") { out.pinned = true }
+            if c.is(i, "name") { out.name = c.quoted(v) ?? "" }
+            if c.is(v, "[") {
+                if c.is(i, "deps") { out.deps = names_in(c, v) }
+                if c.is(i, "test_deps") { out.test_deps = names_in(c, v) }
+                if c.is(i, "members") { out.members = [c.quoted(k) ?? "" for k in v + 1..c.other_end(v) if c.kind(k) == .Text] }
+            }
+        }
+        // Over what is inside brackets: a `name` there is another's.
+        i = if c.is(i, "[") || c.is(i, "{") || c.is(i, "(") { c.other_end(i) + 1 } else { i + 1 }
+    }
+    out
+}
+fn names_in(c: Code, open: u64) -> Vec<str> { [c.quoted(k + 2) ?? "" for k in open + 1..c.other_end(open) if c.is(k, "name") && c.is(k + 1, ":")] }
+
+/// Whether a workspace's `members` name a folder, given from the workspace's own folder. `pkg/*` is one level and `pkg/**` all of them; neither
+/// goes into a hidden folder. The workspace's own folder always counts.
+pub fn covers(members: Vec<str>, folder: str) -> bool {
+    if folder.is_empty() { return true }
+    for m in members {
+        let member = m.clone()
+        while member.starts_with("./") { member = member[2..member.len()].clone() }
+        while member.ends_with("/") { member = member[0..member.len() - 1].clone() }
+        if member == folder { return true }
+        let deep = member == "**" || member.ends_with("/**")
+        if !deep && member != "*" && !member.ends_with("/*") { continue }
+        let parent = member[0..member.len() - if deep { 2u64 } else { 1 }]
+        if !folder.starts_with(parent) || folder.len() == parent.len() { continue }
+        let below = folder[parent.len()..folder.len()].clone()
+        let left = below.split("/")
+        if (deep || left.len() == 1) && !left.any({ s => s.is_empty() || s.starts_with(".") }) { return true }
+    }
+    false
+}
+
+// Tests
+
+/// Where each test of a file starts.
+pub fn tests(c: Code) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let i: u64 = 0
+    while i < c.len() {
+        if is_test(c, i) { out.push(c.place(i)) }
+        i = past(c, i)
+    }
+    out
+}
+fn is_test(c: Code, i: u64) -> bool { (c.is(i, "test") || c.is(i, "prop")) && c.kind(i + 1) == .Text }
+/// The next token at the same depth.
+fn past(c: Code, i: u64) -> u64 { std.num.max(c.other_end(i), i) + 1 }
+
+/// Whether a file is only read by `blood test`.
+pub fn is_test_file(path: str) -> bool { let parts = path.split("/"); let n = parts[parts.len() - 1]; n == "tests.blood" || n.ends_with("_tests.blood") || n.ends_with("_spec.blood") }
+
+// Uses of other packages
+
+/// The first use of a package that the file's own package does not list.
+pub struct Use { pub at: u64, pub package: str, pub shown: str, pub in_test: bool }
+
+/// `packages` are all of the workspace's. Only a name that nothing nearby could have given another meaning is taken for a package.
+pub fn unlisted(c: Code, me: Manifest, packages: Vec<str>, test_file: bool) -> Vec<Use> {
+    let known: Set<str> = Set.new()
+    let heads: Set<str> = Set.new()
+    for p in packages { let _ = known.insert(p.clone()); let _ = heads.insert(p.split(".")[0].clone()) }
+    let out: Vec<Use> = []
+    let i: u64 = 0
+    while i < c.len() {
+        let end = item_end(c, i)
+        let in_test = test_file || is_test(c, i)
+        // Any other way to stand here makes a word a name of this item's own: `price: f64`, `let price`, `{ price => .. }`.
+        let own: Set<str> = Set.new()
+        for k in i..end { if c.kind(k) == .Word && !c.is(k + 1, ".") && !(k > 0 && c.is(k - 1, ".")) { let _ = own.insert(c.text(k)) } }
+        for k in i..end {
+            if c.kind(k) != .Word || !c.is(k + 1, ".") || (k > 0 && (c.is(k - 1, ".") || c.is(k - 1, "namespace"))) { continue }
+            let head = c.text(k)
+            if !heads.contains(head) || own.contains(head) { continue }
+            let last = c.chain_end(k)
+            let package = named(c, k, last, known)
+            if package.is_empty() || package == me.name || me.deps.contains(package) || (in_test && me.test_deps.contains(package)) || out.any({ u => u.package == package }) { continue }
+            out.push(Use { at: c.place(k), package, shown: source.text(c.bytes, c.tokens[k].at, c.tokens[last].end), in_test })
+        }
+        i = end
+    }
+    out
+}
+/// The longest package name that this chain starts with and goes on from.
+fn named(c: Code, from: u64, last: u64, known: Set<str>) -> str {
+    let best = ""
+    let name = c.text(from)
+    let k = from
+    while k < last { if known.contains(name) { best = name.clone() }; k += 2; name = "$name.${c.text(k)}" }
+    best
+}
+
+/// Past the declaration at `from`, which stands outside all others.
+fn item_end(c: Code, from: u64) -> u64 {
+    let i = past(c, from)
+    while i < c.len() {
+        if (is_test(c, i) || starts_item(c.text(i))) && !c.is(i - 1, ".") { return i }
+        i = past(c, i)
+    }
+    c.len()
+}
+fn starts_item(word: str) -> bool { match word { "fn" | "struct" | "enum" | "service" | "layer" | "const" | "type" | "extern" | "impl" | "trait" | "namespace" => true, _ => false } }

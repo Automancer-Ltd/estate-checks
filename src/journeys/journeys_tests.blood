@@ -106,7 +106,7 @@ test "each kind of JavaScript file is read as what it is, and bundles are not re
         let w = World.new("kinds", files, [], "(printf '$$OURS'; seq 1 650000 | sed 's/^/\\/\\/ /') > large.js".replace("$$OURS", ours.replace("\n", "\\n")))?
         assert is_kept("kinds", w.run(Caller { event_name: "push", event: PUSH })?)?
         let b = World.new("blood-alone", [("app/package.blood", "Package { name: \"app\" }\n")], [], "")?
-        assert b.run(Caller { event_name: "push", event: PUSH })?.output("lint-findings-count") == "1"
+        assert b.run(Caller { event_name: "push", event: PUSH })?.output("blood-findings-count") == "1"
     }
 }
 
@@ -159,7 +159,7 @@ test "a strict caller's job fails for a finding, a file nobody could read, and a
 test "every check can be switched off, and the inputs reach the check they are for" {
     provide { std.sys.Host } {
         let w = World.new("off", faulty(), [], "")?
-        let off = ["check-workflows", "check-installs", "check-lint", "check-fallow"]
+        let off = ["check-workflows", "check-installs", "check-lint", "check-fallow", "check-blood"]
         assert is_kept("off", w.run(Caller { event_name: "push", event: PUSH, inputs: [(o.clone(), "false") for o in off] })?)?
 
         let e = World.new("exclude", [("server/a.ts", "fetch(\"https://example.invalid\")\ndebugger\n"), ("web/a.ts", "fetch(\"https://example.invalid\")\n"), ("web/a.test.ts", "fetch(\"https://example.invalid\")\n")], [], "")?
@@ -184,6 +184,74 @@ test "an install with no time limit fails the job, and so does an allowlist nobo
         let g = World.new("install-gone", spotless(), [], "")?
         g.spoil("rm install-timeout-allowlist.tsv")?
         assert g.run(Caller { event_name: "push", event: PUSH })?.failed
+    }
+}
+
+// Blood code
+
+/// A project of four packages, of which its workspace names three, and `more` files. Each fault has a twin that is right.
+fn blood_project(more: [(str, str)]) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [
+        ("workspace.blood", "Workspace { members: [\"shop\", \"pkg/*\"], toolchain: \"0.0.20\" }\n"),
+        ("shop/package.blood", "Package { name: \"shop\", deps: [Dep { name: \"till\" }], test_deps: [Dep { name: \"fakes\" }] }\n"),
+        ("shop/shop.blood", "namespace shop\npub fn total() -> u64 { till.sum() }\n"), ("shop/shop_tests.blood", "namespace shop\ntest \"a total\" { assert total() == fakes.sum() }\n"),
+        ("pkg/till/package.blood", "Package { name: \"till\" }\n"), ("pkg/till/till.blood", "namespace till\npub fn sum() -> u64 { 1 }\n"),
+        ("pkg/fakes/package.blood", "Package { name: \"fakes\" }\n"), ("pkg/fakes/fakes.blood", "namespace fakes\npub fn sum() -> u64 { 1 }\n"),
+        ("trials/one/package.blood", "Package { name: \"one\" }\n"), ("trials/one/one.blood", "namespace one\npub fn one() -> u64 { 1 }\n"),
+    ]
+    for f in more { out.push(f.clone()) }
+    out
+}
+const LONE_TEST: (str, str) = ("trials/one/one_tests.blood", "namespace one\ntest \"never run\" { assert one() == 2 }\ntest \"nor this\" { assert one() == 3 }\n")
+
+test "Blood code: tests that nothing runs and a package that is not listed fail the job, and a reason beside them excuses them" {
+    provide { std.sys.Host } {
+        let push = Caller { event_name: "push", event: PUSH }
+        assert is_kept("blood-clean", World.new("blood-clean", blood_project([]), [], "")?.run(push.clone())?)?
+        let bad = World.new("blood", blood_project([LONE_TEST, ("shop/more.blood", "namespace shop\n// estate-checks-allow: blood-package-unlisted\nfn left() -> u64 { fakes.sum() }\nfn right() -> u64 { fakes.sum() }\n")]), [], "")?
+        assert is_kept("blood", bad.run(push.clone())?)?
+        // The same on a pull request that has nothing to do with it.
+        assert bad.run(Caller { event: bad.pull() })?.failed
+        let meant = World.new("blood-meant", blood_project([
+            LONE_TEST, ("trials/one/package.blood", "// estate-checks-allow: blood-tests-never-run - a copy, and it is tested where it comes from\nPackage { name: \"one\" }\n"),
+            ("shop/more.blood", "namespace shop\nfn left() -> u64 { fakes.sum() } // estate-checks-allow: blood-package-unlisted - only a trial\n"),
+        ]), [], "")?
+        assert is_kept("blood-meant", meant.run(push.clone())?)?
+    }
+}
+
+test "a Blood package outside its workspace is tested when it is a project of its own, or a script or workflow tests it by name" {
+    provide { std.sys.Host } {
+        let push = Caller { event_name: "push", event: PUSH }
+        let n: u64 = 0
+        for (path, text, fails) in [
+            ("trials/one/workspace.blood", "Workspace { members: [\".\"], toolchain: \"0.0.20\" }\n", false),
+            ("ci.sh", "cd trials/one\nblood test\n", false),
+            ("ci.sh", "for d in trials/*; do (cd \"$$d\" && blood test); done\n", false),
+            ("Makefile", "test:\n\tcd ./trials/one && blood test\n", false),
+            ("ci.sh", "cd trials/one-more\nblood test\n", true),
+            ("ci.sh", "# cd trials/one\nblood test\n", true),
+            ("ci.sh", "cd trials/one\nblood check\n", true),
+            ("README.md", "cd trials/one\nblood test\n", true),
+        ] {
+            n += 1
+            let w = World.new("blood-lone-$n", blood_project([LONE_TEST, (path.clone(), text.clone())]), [], "")?
+            assert "$path $text ${w.run(push.clone())?.failed}" == "$path $text $fails"
+        }
+    }
+}
+
+test "Blood code that cannot be looked at" {
+    provide { std.sys.Host } {
+        let push = Caller { event_name: "push", event: PUSH }
+        let broken = World.new("blood-broken", blood_project([("shop/broken.blood", "fn a( {\n"), ("pkg/till/package.blood", "Package {\n")]), [], "")?
+        assert is_kept("blood-broken", broken.run(push.clone())?)?
+        // No history to compare with, and no git at all: the second is known to matter only where there is Blood.
+        for (name, files, fails) in [("blood-no-git", blood_project([]), true), ("no-blood-no-git", spotless(), false)] {
+            let w = World.new(name, files, [], "")?
+            let _ = w.sh("rm -r work/.git")?
+            assert w.run(push.clone())?.failed == fails
+        }
     }
 }
 
@@ -219,7 +287,8 @@ test "with no program every step says so, and only the gate fails the job" {
             let s = World.new(name, spotless(), [], "")?
             s.spoil(how)?
             let o = s.run(Caller { event: s.pull(), inputs: [("fail-on-findings", "true")] })?
-            assert o.failed && o.ran.len() == 2
+            // Every step after the first that fails still runs, and says that it could not.
+            assert o.failed && o.ran.len() == 7
             let t = World.new(name, spotless(), [], "")?
             t.spoil(how)?
             let tier = t.run(Caller { action: "tier", event: t.pull() })?

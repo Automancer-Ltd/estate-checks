@@ -5,6 +5,7 @@ Run Unbounded Calls Check
 Run Workflow Standards Check
 Run Shared Lint
 Run Fallow
+Run Blood Checks
 Run Install Timeout Check
 
 --- outputs
@@ -12,6 +13,7 @@ findings-count: 5
 workflow-warnings-count: 0
 lint-findings-count: 0
 fallow-findings-count: 0
+blood-findings-count: 1
 install-timeout-count: 0
 
 --- log
@@ -33,6 +35,9 @@ shared-lint-count=0
 ## Run Fallow
 ::warning title=Fallow could not run::what was fetched for fallow is not the release that was reviewed, so it was not run
 fallow-count=0
+## Run Blood Checks
+::warning file=app/package.blood,line=1,title=Blood%3A blood-toolchain-unpinned::This Blood project names no compiler version, so each machine may build it with a different one. Add `toolchain:` with the version it is built with.
+Blood: 1 finding(s) in 2 file(s), and 0 meant.
 ## Run Install Timeout Check
 Install timeout check skipped (check-installs: false).
 
@@ -58,3 +63,12 @@ Install timeout check skipped (check-installs: false).
 ## Estate Checks: Fallow
 
 :warning: **The check could not run:** what was fetched for fallow is not the release that was reviewed, so it was not run
+## Estate Checks: Blood code
+
+What `blood check`, `blood lint` and `blood test` accept, and should not. `blood-tests-never-run` and `blood-package-unlisted` fail the job; the others warn.
+
+| Where | Rule | What to do |
+|---|---|---|
+| `app/package.blood:1` | `blood-toolchain-unpinned` | This Blood project names no compiler version, so each machine may build it with a different one. Add `toolchain:` with the version it is built with. |
+
+If one is meant, say why on its line or right above: `// estate-checks-allow: <rule> - <reason>`.

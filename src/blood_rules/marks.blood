@@ -1,0 +1,33 @@
+// `// estate-checks-allow: <rule> - <reason>`: the one way to say that a finding is meant.
+namespace blood_rules
+
+const MARK: str = "estate-checks-allow:"
+
+/// What a comment says about a finding.
+@derive(Eq, Show, std.Json)
+pub enum Allowed { No, NoReason, Because { reason: str } }
+
+/// Looks on the finding's own line, and in the comments that stand right above it.
+pub fn Code.allowed(c: Code, rule: str, at: u64) -> Allowed {
+    let first = source.line_start(c.bytes, at)
+    while first > 0 {
+        let above = source.line_start(c.bytes, first - 1)
+        if !source.text(c.bytes, above, first).trim_start().starts_with("//") { break }
+        first = above
+    }
+    let end = source.line_end(c.bytes, at)
+    let out = Allowed.No
+    for (a, b) in c.notes {
+        if a < first || a >= end { continue }
+        let said = source.text(c.bytes, a + 2, b).trim().clone()
+        if !said.starts_with("$MARK ") { continue }
+        // The space at the end lets a mark that stops at its dash be told that its reason is missing.
+        let rest = "${said[MARK.len()..said.len()].trim()} "
+        let cut = rest.find(" - ") ?? rest.len()
+        if rest[0..cut].trim() != rule { continue }
+        let reason = if cut < rest.len() { rest[cut + 3..rest.len()].trim().clone() } else { "" }
+        if !reason.is_empty() { return .Because { reason } }
+        out = .NoReason
+    }
+    out
+}
