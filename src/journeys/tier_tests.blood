@@ -26,13 +26,16 @@ fn counted(event: str, answers: Vec<Answer>) -> str {
 
 /// Runs `tier` on a workspace that holds nothing until it checks out. The commit under test is the one that was kept.
 fn World.tier(w: World, answers: Vec<Answer>, move c: Caller) -> Outcome needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.tasks.Tasks } fails { NotKnown, std.sys.IoError } {
+    w.tier_from(.Open, answers, move c)?
+}
+fn World.tier_from(w: World, spoken: Spoken, answers: Vec<Answer>, move c: Caller) -> Outcome needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.tasks.Tasks } fails { NotKnown, std.sys.IoError } {
     let _ = w.sh("mv work kept && mkdir work")?
     let head = w.sh("git -C kept rev-parse HEAD")?.trim().clone()
     c.action = "tier"
     c.env.push("GITHUB_SHA=$head")
     c.event = counted(c.event, answers)
     let known = [Answer { path: a.path.replace("HEAD", head), ..a.clone() } for a in answers]
-    let o = perform_with(GitHub { answers: known, repositories: w.folder.clone() }, w.release, w.folder, move c)?
+    let o = perform_with(GitHub { answers: known, repositories: w.folder.clone(), spoken }, w.release, w.folder, move c)?
     w.is_tidy()?
     w.anywhere(move o)
 }

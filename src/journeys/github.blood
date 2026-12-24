@@ -4,7 +4,11 @@ namespace journeys
 const REPOSITORY: str = "made/up"
 
 /// The answers it has, by path. It gives anything else a 404.
-struct GitHub { answers: Vec<Answer>, repositories: str }
+struct GitHub { answers: Vec<Answer>, repositories: str, spoken: Spoken = .Open }
+
+/// How it is spoken to: in the open, or over HTTPS with a certificate that the caller trusts, or does not.
+@derive(Copy)
+enum Spoken { Open, Trusted, Unknown }
 struct Answer { path: str, body: str, status: str = "200 OK", more: bool = false }
 
 /// Runs an action with this GitHub at hand, and stops it after.
@@ -12,13 +16,19 @@ fn perform_with(hub: GitHub, release: str, folder: str, move c: Caller) -> Outco
     let listener = std.sys.Net.listen(.V4 { ip: LOCAL, port: 0 }, std.sys.ListenOptions {})?
     defer std.sys.Net.close_quiet(move listener)
     let port = std.sys.Net.local_port(listener)?
-    let address = "http://127.0.0.1:$port"
+    let scheme = if hub.spoken is .Open { "http" } else { "https" }
+    let address = "$scheme://127.0.0.1:$port"
+    if hub.spoken is .Trusted {
+        std.sys.Fs.write("$folder/root.pem", tls.cert_pem(authority() catch { _ => fail NotKnown { what: "the made-up certificate" } }))?
+        c.env.push("CURL_CA_BUNDLE=$folder/root.pem")
+        c.env.push("GIT_SSL_CAINFO=$folder/root.pem")
+    }
     c.env.push("GITHUB_API_URL=$address")
     c.env.push("GITHUB_SERVER_URL=$address")
     c.env.push("REMOTE=$address/$REPOSITORY.git")
     let done = std.sync.Atomic.new(false)
     scope {
-        let serving = fork { while !done.load(.SeqCst) { let _ = try serve_one(hub, listener) } }
+        let serving = fork { while !done.load(.SeqCst) { let _: Option<()> = try serve_one(hub, listener) } }
         let out: Result<Outcome, NotKnown> = try {
             perform(release, folder, c) catch {
                 NotKnown { what } => fail NotKnown { what },
@@ -40,18 +50,59 @@ fn perform_with(hub: GitHub, release: str, folder: str, move c: Caller) -> Outco
 }
 const LOCAL: std.sys.Ipv4Addr = std.sys.Ipv4Addr { addr: 0x7f00_0001 }
 
-/// Answers one request, and hangs up.
-fn serve_one(hub: GitHub, listener: std.os.Fd) needs { std.sys.Net, std.sys.Process, std.sys.Fs } fails { std.sys.IoError } {
+/// Answers one request, and hangs up. Over HTTPS each request that could be read is a line in `heard`.
+fn serve_one(hub: GitHub, listener: std.os.Fd) needs { std.sys.Net, std.sys.Process, std.sys.Fs } fails { std.sys.IoError, tls.Error, tls.CertWriteError, tls.ServerConfigError } {
+    let by = certified()?
+    defer by.close()
     let s = std.sys.Net.accept(listener)?
-    defer std.sys.Net.close_quiet(move s)
-    let got = std.bytes.Bytes.new()
-    loop {
-        if cut(std.text.from_utf8_lossy(got.clone().into_vec()), "\r\n\r\n") is .Some((head, _)) && got.len() >= head.len() + 4 + (std.num.parse_u64(header(head, "content-length")) ?? 0) {
-            break
-        }
-        if std.sys.Net.recv(s, mut got)? == 0 { return }
+    if hub.spoken is .Open {
+        defer std.sys.Net.close_quiet(move s)
+        let got = std.bytes.Bytes.new()
+        while !is_all(got.view_of()) { if std.sys.Net.recv(s, mut got)? == 0 { return } }
+        std.sys.Net.send(s, answer(hub, got.into_vec())?)?
+        return
     }
-    std.sys.Net.send(s, answer(hub, got.into_vec())?)?
+    // The socket waits, so one call goes on to the end of the handshake.
+    let seed: [u8; 32] = [7u8; 32]
+    let stream = match tls.io.Handshake.server_manual(by, move s, seed).advance()? {
+        .Open { stream } => stream
+        .Waiting { hs } => {
+            hs.close()
+            return
+        }
+    }
+    let got = std.bytes.Bytes.new()
+    let open = loop (now: tls.io.Stream = stream) {
+        if is_all(got.view_of()) { break now }
+        let (next, flow) = now.read(mut got)
+        if !(flow is .Moved { .. }) {
+            next.close()
+            return
+        }
+        continue(next)
+    }
+    let words = answer(hub, got.into_vec()) catch { _ => reply("500 Internal Server Error", "", "") }
+    let (told, _) = open.write(words)
+    let _ = told.shutdown_write().close()
+}
+
+/// Whether the whole request is there: its head, and as much body as the head says.
+fn is_all(got: [u8]) -> bool {
+    let .Some((head, _)) = cut(std.text.from_utf8_lossy(got), "\r\n\r\n") else { return false }
+    got.len() >= head.len() + 4 + (std.num.parse_u64(header(head, "content-length")) ?? 0)
+}
+
+// A made-up authority, and a server on this machine that it vouches for. The keys open nothing else.
+const VOUCHING: [u8; 32] = [1u8; 32]
+const SERVING: [u8; 32] = [2u8; 32]
+const VALID: tls.CertValidity = tls.CertValidity { not_before: std.time.Timestamp { ns: 1_600_000_000_000_000_000 }, not_after: std.time.Timestamp { ns: 4_000_000_000_000_000_000 } }
+fn authority() -> Vec<u8> fails { tls.CertWriteError } {
+    tls.cert_ca_p256(tls.CertAuthority { common_name: "made up", key: VOUCHING, serial: [1u8; 16], validity: VALID })?
+}
+fn certified() -> tls.TlsServer fails { tls.CertWriteError, tls.ServerConfigError } {
+    let own = tls.cert_leaf_p256("127.0.0.1", VALID, authority()?, VOUCHING, SERVING, [2u8; 16])?
+    let identity = tls.ServerIdentity.from_pem(tls.cert_pem(own), tls.p256_pkcs8_pem(SERVING)?, ["localhost"])?
+    tls.TlsServer.from_config(tls.ServerConfig { identities: [identity], alpn: ["http/1.1"] })?
 }
 
 /// The value of a header, by its name in small letters.
@@ -65,6 +116,11 @@ fn answer(hub: GitHub, request: [u8]) -> Vec<u8> needs { std.sys.Process, std.sy
     let end = text.find("\r\n\r\n") ?? text.len()
     let head = text[0..end].clone()
     let words = head.lines()[0].split(" ")
+    if !(hub.spoken is .Open) {
+        let heard = "${hub.repositories}/heard"
+        let before = std.sys.Fs.read(heard) catch { std.sys.IoError { kind: .NotFound, .. } => [], _ => ? }
+        std.sys.Fs.write(heard, std.bytes.of_str("${std.text.from_utf8_lossy(before)}${if header(head, "authorization").len() > 0 { "with" } else { "without" }} the token: ${words[1]}\n"))?
+    }
     let api = "/repos/$REPOSITORY/"
     if words[1].starts_with(api) {
         if header(head, "authorization") != "Bearer $TOKEN" { return reply("401 Unauthorized", "", "{}") }

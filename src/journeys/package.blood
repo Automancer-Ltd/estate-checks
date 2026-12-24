@@ -1,6 +1,6 @@
 /// The four actions as a caller meets them: their own manifests, run on made-up repositories with a release folder's programs.
 Package {
     name: "journeys"
-    deps: [Dep { name: "flow" }, Dep { name: "source" }, Dep { name: "paths" }]
+    deps: [Dep { name: "flow" }, Dep { name: "source" }, Dep { name: "paths" }, Dep { name: "tls", source: .Blood, caps: [.Fs] }, Dep { name: "tls.io", source: .Blood, caps: [.Fs, .Net] }]
     caps: [.Fs, .Process, .Net, .Env, .Scheduler, .Clock, .Stdio]
 }

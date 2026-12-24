@@ -470,10 +470,12 @@ fn World.clone_private(w: World, how: str) needs { std.sys.Process, std.sys.Env 
 /// The checkout learns the address of the server only now.
 const POINT_AT_REMOTE: str = "for a in \"$$@\"; do if [ \"$$a\" = fetch ]; then git remote set-url origin \"$$REMOTE\"; fi; done; if [ -n \"$${FETCH_TOKEN:-}$${INPUT_TOKEN:-}\" ]; then echo \"$$*\" >> \"$$HOME/saw-token\"; fi; exec git \"$$@\""
 
+const PRIVATE_CHANGE: [(str, str); 3] = [("ops/call.sh", "curl https://example.invalid\ncurl https://example.invalid/new\n"), ("src/more.ts", "export const more = 1\n"), ("a b c d e", "not five words of git's\n")]
+
 test "a private repository's base is fetched with the token, which nothing else ever sees" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         for (name, how) in [("private", "--depth 1"), ("partial", "--filter=blob:none"), ("sparse", "--filter=blob:none --sparse")] {
-            let w = World.new(name, faulty(), [("ops/call.sh", "curl https://example.invalid\ncurl https://example.invalid/new\n"), ("src/more.ts", "export const more = 1\n"), ("a b c d e", "not five words of git's\n")], "")?
+            let w = World.new(name, faulty(), PRIVATE_CHANGE.to_vec(), "")?
             w.clone_private(how)?
             let hub = GitHub { answers: [], repositories: "${w.folder}/remote" }
             let o = w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", POINT_AT_REMOTE)] })?)
