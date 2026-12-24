@@ -239,8 +239,14 @@ list ships empty; every row needs a reason a reviewer can check.
 - **A bounded command is not an install.** A command wrapped in coreutils `timeout 300 …`
   (or `timeout 5m …`, `timeout -k 5 300 …`, `timeout --signal=KILL 5m …`, or `timeout 300 \`
   with the install on the next line) is bounded and passes without touching the workflow.
+  The limit must belong to the same command as the install: a line is split at `;`, `&&`,
+  `||` and `|`, so `timeout 5 true; npm ci` and `npm ci # timeout 5` are unbounded.
+- **Options may stand between the tool and its verb.** `npm --prefix web ci`, `apt-get -y
+  install x` and `pip3 --quiet install x` are installs.
 - **Comments and echoes are not commands.** `# pip install …` and `echo "npm install …"` do not
-  run an install, so they are not findings.
+  run an install, so they are not findings. An `echo` before a separator hides nothing:
+  `echo start; npm ci` is an unbounded install.
+- **A null timeout declares no limit.** `timeout-minutes: ~` (or `null`) is not a declaration.
 - **Reusable-workflow caller jobs are exempt.** Workflow syntax bans `timeout-minutes` on a job
   that calls a reusable workflow; the callee bounds its own jobs.
 - **`uses:` steps install nothing.** Marketplace actions own their own time limits.
