@@ -3,7 +3,8 @@ namespace journeys
 
 /// What the server read, or nothing when nobody told it anything.
 fn World.heard(w: World, folder: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    std.sys.Fs.read_text("${w.folder}/$folder") catch { std.sys.IoError { kind: .NotFound, .. } => "", _ => ? }
+    let file = "${w.folder}/$folder"
+    if std.sys.Fs.exists(file)? { std.sys.Fs.read_text(file)? } else { "" }
 }
 
 test "over HTTPS the token reaches the server that the caller trusts, and gives the answers of a plain one" {

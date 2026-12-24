@@ -81,8 +81,8 @@ fn serve_one(hub: GitHub, listener: std.os.Fd) needs { std.sys.Net, std.sys.Proc
         }
         continue(next)
     }
-    let words = answer(hub, got.into_vec()) catch { _ => reply("500 Internal Server Error", "", "") }
-    let (told, _) = open.write(words)
+    let words: Option<Vec<u8>> = try answer(hub, got.into_vec())
+    let (told, _) = open.write(words ?? reply("500 Internal Server Error", "", ""))
     let _ = told.shutdown_write().close()
 }
 
