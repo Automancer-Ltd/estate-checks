@@ -1,0 +1,22 @@
+name: Tier probe
+on:
+  pull_request:
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+  checks: read
+jobs:
+  probe:
+    name: probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - id: tier
+        uses: Automancer-Ltd/estate-checks/tier@ffe0b597dcb2d5b9106532ac9f6c2efa0e7ddaf9
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run Estate Checks
+        uses: Automancer-Ltd/estate-checks@ffe0b597dcb2d5b9106532ac9f6c2efa0e7ddaf9
