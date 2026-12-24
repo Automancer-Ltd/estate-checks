@@ -77,7 +77,12 @@ If a call is meant to have no limit, say why on its line, or alone on the line a
 // nosemgrep: fetch-no-signal - a long poll with its own watchdog
 ```
 
-It does not look at: SDKs that bring their own limits, long-lived `spawn(...)` processes, wrappers you wrote yourself, raw sockets, and
+**Under another name.** Inside one JavaScript or TypeScript file, a call is also found through what gives back the same function: a renamed or
+whole-module import, `require(..)` and `await import(..)`, a constant that is only another name, `promisify(exec)` and `promisify(execFile)`
+from `node:util` or another library, and `.bind(..)`. Options in a constant are looked up. Where the file does not say what a name or its options
+hold, there is no finding by this way.
+
+It does not look at: SDKs that bring their own limits, long-lived `spawn(...)` processes, functions you wrote around these, raw sockets, and
 folders such as `node_modules`, `vendor`, `dist` and `test`.
 
 When `exclude-paths` hides a file that clearly runs on a server, such as `app/api/` or a file that says `"use server"`, that is a warning:

@@ -55,3 +55,18 @@ test "a name that stands for nothing certain, or for something else, is left alo
         "$CP const { [exec]: run } = require('child_process')\nrun('git')",
     ] { assert "$text: ${broken(text)?}" == "$text: " }
 }
+
+test "options in a constant are looked up, and options nobody can see into are left alone" {
+    let run = "$CP const run = promisify(execFile)\nconst sh = promisify(exec)\n"
+    let http = "import { request } from 'node:http'\n"
+    for (text, wrong) in [
+        ("$run const o = { timeout: 5 }\nrun('git', a, o)", false), ("$run const o = { env }\nrun('git', a, o)", true),
+        ("$run const o = { ...base }\nrun('git', a, o)", true), ("$run run('git', a, { ...base, env })", true), ("$run run('git', a, { ...base, timeout: 5 })", false),
+        ("$run function f(o) { return run('git', a, o) }", false), ("$run run('git', a, options())", false), ("$run let o = { env }\no = other\nrun('git', a, o)", false),
+        ("$run run('git', a)", true), ("$run run(program, a)", true), ("$run run(...all)", false), ("$run run(...all, { env })", true), ("$run run(...all, { timeout: 5 })", false), ("$run run()", false),
+        ("$run sh(command)", true), ("$run sh(command, o)", false), ("$run const o = { timeout: 5 }\nsh(command, o)", false), ("$run const o = {}\nsh(command, o)", true),
+        ("$http const r = request({ host })", true), ("$http const r = request({ host, timeout: 5 }, f)", false), ("$http const r = request(url, { host }, () => {})", true),
+        ("$http const r = request(o, () => {})", false), ("$http const r = request(new URL(u), () => {})", true), ("$http const o = { host }\nconst r = request(o, () => {})", true),
+        ("$http const r = request({ host })\nr.setTimeout(5)", false), ("$http const r = request({ host })\nr.end()", true),
+    ] { assert "$text: ${broken(text)?.is_empty()}" == "$text: ${!wrong}" }
+}

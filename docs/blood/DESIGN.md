@@ -57,17 +57,17 @@ Both read the same 84 real repositories, whole.
 
 | | Call sites |
 |---|---:|
-| Found by both, same rule and line | 2,352 |
-| Found only by Semgrep | 19 |
-| Found only by the new reader | 47 |
+| Found by both, same rule and line | 2,353 |
+| Found only by Semgrep | 18 |
+| Found only by the new reader | 146 |
 
 Every difference has been read. [RULES.md](RULES.md) has them by rule:
 
 | Count | Why | Which is right |
 |---:|---|---|
 | 17 only Semgrep | `curl ... \` with `--max-time 10` on the next line | New: these calls have a limit |
-| 1 only Semgrep | It took a local function for the imported one it shares a name with | New |
-| 1 only Semgrep | Another library imported under the name `httpx` | New |
+| 1 only Semgrep | An `httpx` client with a made-up transport, which never leaves the program | New |
+| 99 only new | The same function under another name, above all `promisify(execFile)`, and `request` imported from `node:http` | New |
 | 34 only new | Semgrep ran out of time, or read only part of the file. Most are bundles | New |
 | 8 only new | `until curl ...` in a script: Semgrep does not look there | New. These loops can hang |
 | 5 only new | `.mts` files, which Semgrep skips | New |

@@ -46,15 +46,15 @@ any line says that something is missing or poorer.
 | `fetch-no-signal` | the same | no |  | `doors_tests.blood` |
 | `axios-no-timeout` | the same | no |  | `doors_tests.blood` |
 | `got-no-timeout` | the same | no |  | `doors_tests.blood` |
-| `child-process-no-timeout` | the same | no |  | `doors_tests.blood` |
-| `node-http-no-timeout` | the same | no |  | `doors_tests.blood` |
+| `child-process-no-timeout` | the same | no | Also under another name, above all `promisify(execFile)`: 85 more in 84 repositories | `doors_tests.blood` |
+| `node-http-no-timeout` | the same | no | Also `request` and `get` imported from `node:http`: 14 more in 84 repositories | `doors_tests.blood` |
 | `python-requests-no-timeout` | the same | no |  | `doors_tests.blood` |
 | `python-httpx-no-timeout` | the same | no |  | `doors_tests.blood` |
 | `python-urllib-no-timeout` | the same | no |  | `doors_tests.blood` |
 | `python-subprocess-no-timeout` | the same | no |  | `doors_tests.blood` |
-| `shell-curl-no-timeout` | the same | no | Also scripts with no file ending, by their first line | `doors_tests.blood` |
+| `shell-curl-no-timeout` | the same | no | `--max-time` on a continued line counts: 17 false alarms fewer in 84 repositories, with the workflow rule. Also scripts with no file ending, by their first line | `doors_tests.blood` |
 | `shell-wget-no-timeout` | the same | no |  | `doors_tests.blood` |
-| `workflow-curl-no-timeout` | the same | no |  | `doors_tests.blood` |
+| `workflow-curl-no-timeout` | the same | no | `--max-time` on a continued line counts | `doors_tests.blood` |
 | `workflow-wget-no-timeout` | the same | no |  | `doors_tests.blood` |
 | Files over 1 MB are skipped without a word | Every size is read | no | Nothing is passed over in silence | `kinds` |
 | A file Semgrep cannot parse is skipped, mostly without a word | It is named in the log and the summary | no |  | `unread`, `files` |

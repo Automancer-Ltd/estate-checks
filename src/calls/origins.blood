@@ -80,3 +80,57 @@ fn declared_as(t: script.Tree, names: script.Names, name: script.Id, hops: u64) 
     }
     ""
 }
+
+// Whether a call by such a name has a limit
+
+/// What a value is, as far as the file says it: the limit in an object, a list, a text or a function; or nobody can tell.
+@derive(Copy, Eq)
+enum Value { Limit, NoLimit, NoOptions, Unknown }
+
+fn value(t: script.Tree, names: script.Names, id: script.Id, rule: str) -> Value {
+    let n = plain(t, id)
+    for _ in 0..MAX_HOPS {
+        if t.kind(n) != .Name { break }
+        let .Some(v) = names.variable(n) else { return .Unknown }
+        let all = names.variables[v]
+        if all.definitions.len() != 1 || all.writes > 0 { return .Unknown }
+        let d = all.definitions[0]
+        if d.means == .Function { return .NoOptions }
+        // `const options = { .. }`, and no pattern.
+        if d.means != .Variable || t.child(d.node, .Name) != d.name { return .Unknown }
+        n = plain(t, t.child(d.node, .Value))
+    }
+    match t.kind(n) {
+        .Object => if said(t, n, rule) == .Limit { .Limit } else { .NoLimit },
+        .Array | .Text | .Template | .Arrow | .Function | .New => .NoOptions,
+        _ => .Unknown,
+    }
+}
+
+/// `const r = request(..)`, and somewhere `r.setTimeout(..)`.
+fn is_limited_later(t: script.Tree, names: script.Names, call: script.Id) -> bool {
+    let d = t.parent(call)
+    if t.kind(d) != .Declarator { return false }
+    let .Some(v) = names.declared(t.child(d, .Name)) else { return false }
+    names.variables[v].uses.any({ u => t.kind(t.parent(u)) == .Dot && t.is(t.child(t.parent(u), .Key), "setTimeout") })
+}
+
+/// The rule that a call breaks by a name that stands for one of the library's. Options that nobody here can look into may hold a limit, so
+/// those calls are left alone.
+fn follows(t: script.Tree, names: script.Names, call: script.Id) -> Option<str> {
+    let path = origin(t, names, t.child(call, .Callee), 0)
+    let (rule, options) = client(path)?
+    let given = t.children(call, .Param)
+    if t.kind(call) == .Tagged { return .None }
+    if options != .Later && options != .FirstOrSecond { return if is_bounded(t, call, rule, options) { .None } else { .Some(rule) } }
+    let values = [value(t, names, a, rule) for a in given]
+    if values.is_empty() || values.any({ v => v == .Limit }) || (options == .FirstOrSecond && is_limited_later(t, names, call)) { return .None }
+    // `exec(command, options)`, `execFile(file, arguments, options)` and `request(url, options)`: a command, a list or an address in a variable
+    // is not what is looked for.
+    // The options are there to see, and hold no limit. That is so for `{ ...options, env }` too, as in a call by the library's own name.
+    if values.contains(.NoLimit) { return .Some(rule) }
+    if given.any({ a => t.kind(a) == .Spread }) { return .None }
+    let first: u64 = if path == "child_process.exec" || (options == .FirstOrSecond && values.len() > 1 && values[0] != .Unknown) { 1 } else if options == .Later { 2 } else { 0 }
+    for i in first..values.len() { if values[i] == .Unknown { return .None } }
+    .Some(rule)
+}

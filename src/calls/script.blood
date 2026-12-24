@@ -71,13 +71,13 @@ fn imported_names(t: script.Tree) -> Map<str, str> {
     let out: Map<str, str> = Map.new()
     let n = t.following(script.NONE, script.NONE)
     while n.is_some() {
-        if t.kind(n) == .Import && known_module(t, t.child(n, .Source)) is .Some(module) {
+        if t.kind(n) == .Import && spelt_module(t, t.child(n, .Source)) is .Some(module) {
             for i in t.children(n, .Item) {
                 if t.kind(i) == .ImportName && !t.child(i, .Name).is_some() { let k = t.text(t.child(i, .Key)); out.insert(k.clone(), "$module.$k") }
             }
         }
         let call = t.child(n, .Value)
-        if t.kind(n) == .Declarator && t.kind(call) == .Call && t.is(t.child(call, .Callee), "require") && known_module(t, t.child(call, .Param)) is .Some(module) {
+        if t.kind(n) == .Declarator && t.kind(call) == .Call && t.is(t.child(call, .Callee), "require") && spelt_module(t, t.child(call, .Param)) is .Some(module) {
             let p = t.child(n, .Name)
             if t.kind(p) == .Name { out.insert(t.text(p), module.clone()) }
             for i in t.children(p, .Item) {
@@ -92,6 +92,11 @@ fn imported_names(t: script.Tree) -> Map<str, str> {
     }
     out
 }
+/// The modules whose names are read this way. Every other spelling, and what it stands for, is worked out in `origins.blood`.
+fn spelt_module(t: script.Tree, id: script.Id) -> Option<str> {
+    for m in ["axios", "got", "http", "https"] { if t.says(id, m) { return .Some(m.clone()) } }
+    if t.says(id, "child_process") || t.says(id, "node:child_process") { .Some("child_process") } else { .None }
+}
 
 fn in_script(t: script.Tree, key: std.crypto.SipKey) -> Vec<Call> {
     let out: Vec<Call> = []
@@ -104,9 +109,9 @@ fn in_script(t: script.Tree, key: std.crypto.SipKey) -> Vec<Call> {
             let written = dotted(t, t.child(n, .Callee))
             let dot = written.find(".") ?? written.len()
             let path = if names.get_view(written[0..dot].clone()) is .Some(m) { "$m${written[dot..written.len()]}" } else { written.clone() }
-            // Not by its own name: then by what the file says it stands for.
-            if client(path).is_none() { if scopes is .Some(s) { path = origin(t, s, t.child(n, .Callee), 0) } }
-            if client(path) is .Some((rule, options)) && !is_bounded(t, n, rule, options) {
+            if client(path) is .Some((rule, options)) {
+                if !is_bounded(t, n, rule, options) { out.push(Call { rule, at: t.start(n), end: t.node(n).end }) }
+            } else if scopes is .Some(s) && follows(t, s, n) is .Some(rule) {
                 out.push(Call { rule, at: t.start(n), end: t.node(n).end })
             }
         }
