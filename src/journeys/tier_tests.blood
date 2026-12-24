@@ -72,6 +72,10 @@ test "whatever GitHub, git or the checkout do, doubt is the full suite" {
         cut_short[0].body = "[{\"filename\":\"src/cost.ts\""
         let refused = changing(["src/cost.ts"])
         refused[0].status = "403 Forbidden"
+        // Where it points holds a good answer, which must not be asked for: the token was not meant for there.
+        let moved = changing(["src/cost.ts"])
+        moved.push(Answer { path: "elsewhere", body: moved[0].body.clone() })
+        moved[0].status = "302 Found\r\nLocation: /repos/$REPOSITORY/elsewhere"
         let more = changing(["src/cost.ts"])
         // It says there is another page, and has none.
         more[0].more = true
@@ -83,6 +87,7 @@ test "whatever GitHub, git or the checkout do, doubt is the full suite" {
             ("cut-short", cut_short, Caller {}),
             ("refused", refused, Caller {}),
             ("page-missing", more, Caller {}),
+            ("moved", moved, Caller {}),
             ("no-curl", small.clone(), Caller { fakes: [("curl", "exit 127")] }),
             ("curl-dies", small.clone(), Caller { fakes: [("curl", "curl \"$$@\" | head -c 60; kill -9 $$$$")] }),
             ("wrong-token", small.clone(), Caller { inputs: [("token", "wrong")] }),

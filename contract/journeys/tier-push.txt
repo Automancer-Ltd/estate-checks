@@ -5,18 +5,18 @@ Classify the change
 
 --- outputs
 tier: standard
-reason: could not classify GitHub answered 404, running the full suite
+reason: could not classify GitHub has nothing at that address 404, running the full suite
 changed-files: []
 touched-files: []
 direct-tests: []
 
 --- log
 ## Classify the change
-::warning title=ci-tier::could not classify GitHub answered 404, running the full suite
-Tier: standard — could not classify GitHub answered 404, running the full suite
+::warning title=ci-tier::could not classify GitHub has nothing at that address 404, running the full suite
+Tier: standard — could not classify GitHub has nothing at that address 404, running the full suite
 ::notice title=ci-tier::tier=standard
 
 --- summary
 ## CI tier: `standard`
 
-could not classify GitHub answered 404, running the full suite
+could not classify GitHub has nothing at that address 404, running the full suite

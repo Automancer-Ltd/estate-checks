@@ -210,6 +210,23 @@ test "an answer from GitHub counts only when it says 200" {
     for bad in ["", "HTTP/2 403\r\n\r\n{}", "HTTP/2 200\r\n", "HTTP/2 301\r\n\r\n[]", "200\r\n\r\n[]", "HTTP/2 2000\r\n\r\n[]"] { assert (try answer_in(bad)).is_err() }
 }
 
+test "why GitHub gave no answer is told apart, and no such answer is taken for one" {
+    for (code, why) in [(6u8, "could not be reached"), (7u8, "could not be reached"), (28u8, "did not answer in"), (60u8, "no safe connection"), (18u8, "cut short"), (3u8, "exit 3")] { assert (silence(.Code { code }) ?? "").contains(why) }
+    assert silence(.Code { code: 0 }).is_none() && (silence(.TimeOut) ?? "").contains("did not answer") && (silence(.Killed) ?? "").contains("was stopped")
+    for (page, why) in [("HTTP/2 403\r\n\r\n[]", "refused to answer (403)"), ("HTTP/2 302\r\n\r\n[]", "refused to answer (302)"), ("HTTP/2 404\r\n\r\n[]", "nothing at that address"), ("", "could not be read")] {
+        let said = provide { Says([("curl", ran(page))]) } { provide { Api("https://x", "o/r", "t") } { try tier.GitHub.get("p") } }
+        assert said is .Err(e) && e.why.contains(why)
+    }
+}
+
+/// Says which ways out curl was allowed.
+layer Ways: Programs { fn run(c: Call) -> Ran fails { NoStart } { let way = ""; for i in 1..c.args.len() { if c.args[i - 1] == "--proto" { way = c.args[i].clone() } }; ran("HTTP/2 200\r\n\r\n$way") } }
+test "a token goes out over HTTPS, but to a server on this machine" {
+    for (server, way) in [("https://api.github.com", "=https"), ("http://github.example", "=https"), ("http://127.0.0.1.example", "=https"), ("http://127.0.0.1:80", "=http")] {
+        assert "$server ${provide { Ways } { provide { Api(server.clone(), "o/r", "t") } { tier.GitHub.get("p")?.body } }}" == "$server $way"
+    }
+}
+
 test "a reader that cannot start is not one that stopped at a file" {
     let r = read_four([Ran { end: .Code { code: 2 }, out: [] }, ran("${told(0)}${told(1)}${told(2)}")])
     assert r.unread == [("f0", "the reader could not start")]
