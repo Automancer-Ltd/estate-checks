@@ -78,7 +78,12 @@ fn imported_names(t: script.Tree) -> Map<str, str> {
         if t.kind(n) == .Declarator && t.kind(call) == .Call && t.is(t.child(call, .Callee), "require") && known_module(t, t.child(call, .Param)) is .Some(module) {
             let p = t.child(n, .Name)
             if t.kind(p) == .Name { out.insert(t.text(p), module.clone()) }
-            for i in t.children(p, .Item) { let k = t.child(i, .Key); if t.node(i).flags.shorthand { out.insert(t.text(k), "$module.${t.text(k)}") } }
+            for i in t.children(p, .Item) {
+                let k = t.child(i, .Key)
+                // `{ exec }`, or `{ exec: run }`, which makes `run`.
+                let made = if t.node(i).flags.shorthand { k } else { t.child(t.child(i, .Value), .Name) }
+                if t.kind(made) == .Name { out.insert(t.text(made), "$module.${t.text(k)}") }
+            }
         }
         n = t.following(n, script.NONE)
     }

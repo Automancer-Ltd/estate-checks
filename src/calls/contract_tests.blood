@@ -45,3 +45,28 @@ test "a comment silences what it silenced before, however it is written" {
         assert "${c.comment}: ${silences("# ${c.comment}", "python-requests-no-timeout", true)}" == "${c.comment}: ${c.above}"
     }
 }
+
+/// A made-up file and the calls Semgrep reported in it. `ours` and `why` are there when we mean to answer otherwise.
+@derive(std.Json)
+struct Shape { ending: str, text: str, semgrep: Vec<str>, ours: Option<Vec<str>> = .None, why: Option<str> = .None }
+
+test "shapes that no repository of ours holds are answered as Semgrep answered them, but where we say why not" {
+    provide { std.sys.Host } {
+        let limits = Limits.new()?
+        let all = std.json.decode<Vec<Shape>>(std.sys.Fs.read_text("contract/calls/shapes.json")?)?
+        assert all.len() > 2_000
+        let wrong: Vec<str> = []
+        for x in all {
+            let .Some(l) = language("a.${x.ending}", false, "") else { assert false; continue }
+            let bytes = std.bytes.of_str(x.text)
+            let lines = source.Lines.of(bytes)
+            // One for each rule and line, in the order of their names.
+            let said: Vec<str> = []
+            let found = unbounded(move bytes, l, limits) catch { Unreadable { why, .. } => { wrong.push("${x.text}: $why"); continue }, source.TooMuch { .. } => { wrong.push("${x.text}: too much"); continue } }
+            for c in found { let s = "${lines.number(c.at)} ${c.rule}"; if !said.contains(s) { said.push(s) } }
+            said.sort()
+            if x.ours.is_some() != x.why.is_some() || said != (x.ours ?? x.semgrep) { wrong.push("${x.text}: $said") }
+        }
+        assert std.text.join(wrong, "\n") == ""
+    }
+}

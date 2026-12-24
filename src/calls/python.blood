@@ -14,7 +14,8 @@ struct Open {
 
 /// Steps for each byte: each is looked at once, and once more inside a formatted string.
 const PYTHON_STEPS: u64 = 8
-
+/// The functions that `from module import *` may bring.
+const WAITING: [str; 14] = ["urlopen", "get", "post", "put", "delete", "patch", "head", "options", "request", "Client", "AsyncClient", "run", "check_output", "check_call"]
 
 fn in_python(s: [u8]) -> Vec<Call> fails { source.TooMuch } {
     let may = source.Allowance.for_bytes(s.len(), PYTHON_STEPS)
@@ -38,6 +39,7 @@ fn python_names(s: [u8]) -> Map<str, str> {
         let names = line[k + 8..line.len()].clone()
         let next = i + 1
         while names.contains("(") && !names.contains(")") && next < lines.len() && next < i + 200 { names = "$names ${lines[next].split("#")[0]}"; next += 1 }
+        if names.trim() == "*" { for name in WAITING { if waits("$module.$name").is_some() { out.insert(name.clone(), "$module.$name") } }; continue }
         for part in names.replace("(", " ").replace(")", " ").split(",") { let w = words(part); if w.len() > 0 { out.insert(w[w.len() - 1].clone(), "$module.${w[0]}") } }
     }
     out
@@ -54,13 +56,25 @@ fn python_space(s: [u8], from: u64, inside: bool) -> u64 {
     i
 }
 
-/// Past the text that opens at `from`: `'a'`, `"""a"""`.
-fn python_text_end(s: [u8], from: u64) -> u64 {
+/// How deep texts inside the braces of texts are followed.
+const NESTED: u64 = 4
+
+/// Past the text that opens at `from`: `'a'`, `"""a"""`. The braces of a formatted text may hold texts with the same quotes.
+fn python_text_end(s: [u8], from: u64, holes: u64) -> u64 {
     let q = s[from]
     let long = source.at(s, from + 1) == q && source.at(s, from + 2) == q
     let i = from + if long { 3u64 } else { 1 }
+    let open = holes > 0
     while i < s.len() {
         if s[i] == '\\' { i += 2; continue }
+        if s[i] == '{' && open {
+            if source.at(s, i + 1) == '{' { i += 2; continue }
+            // A brace that never closes is not looked for again, so that a file of them is read in one go.
+            let end = hole_end(s, i, holes, long)
+            open = end > i
+            i = end + 1
+            continue
+        }
         if s[i] == q && (!long || (source.at(s, i + 1) == q && source.at(s, i + 2) == q)) { return i + if long { 3u64 } else { 1 } }
         if s[i] == '\n' && !long { return i }
         i += 1
@@ -84,9 +98,10 @@ fn python_between(s: [u8], from: u64, to: u64, names: Map<str, str>, mut may: so
         while word_end < to && source.is_word(s[word_end]) { word_end += 1 }
         let quote = source.at(s, word_end)
         if (quote == '"' || quote == '\'') && word_end - i < 3 && word_end < to {
-            let end = std.num.min(python_text_end(s, word_end), to)
-            let prefix = source.text(s, i, word_end)
-            if prefix.contains("f") || prefix.contains("F") || prefix.contains("t") { formatted(s, word_end, end, names, mut may, mut out)? }
+            let prefix = source.lower(source.text(s, i, word_end))
+            let holes = prefix.contains("f") || prefix.contains("t")
+            let end = std.num.min(python_text_end(s, word_end, if holes { NESTED } else { 0 }), to)
+            if holes { formatted(s, word_end, end, names, mut may, mut out)? }
             if fresh { count_plain(mut open) }
             fresh = false
             path = ""
@@ -125,10 +140,27 @@ fn python_between(s: [u8], from: u64, to: u64, names: Map<str, str>, mut may: so
     may.shallower()
 }
 fn count_plain(mut open: Vec<Open>) { if open.len() > 0 { let g = open.len() - 1; open[g].plain += 1 } }
-/// Whether an argument is just `None`.
-fn is_none(s: [u8], at: u64) -> bool {
-    let next = source.at(s, python_space(s, at + 4, true))
-    source.same(s, at, at + 4, "None") && (next == ',' || next == ')')
+/// Whether an argument is just `None`, in brackets or not.
+fn is_none(s: [u8], from: u64) -> bool {
+    let at = from
+    let brackets: u64 = 0
+    while source.at(s, at) == '(' { brackets += 1; at = python_space(s, at + 1, true) }
+    if !source.same(s, at, at + 4, "None") { return false }
+    at = python_space(s, at + 4, true)
+    while brackets > 0 && source.at(s, at) == ')' { brackets -= 1; at = python_space(s, at + 1, true) }
+    brackets == 0 && (source.at(s, at) == ',' || source.at(s, at) == ')')
+}
+
+/// Where the brace that opens at `from` closes: past the texts inside it. With none on the line it is no brace.
+fn hole_end(s: [u8], from: u64, holes: u64, long: bool) -> u64 {
+    let depth: u64 = 0
+    let i = from
+    while i < s.len() && (long || s[i] != '\n') {
+        if s[i] == '{' { depth += 1 }
+        if s[i] == '}' { depth -= 1; if depth == 0 { return i } }
+        i = if holes > 0 && (s[i] == '"' || s[i] == '\'') { python_text_end(s, i, holes - 1) } else { i + 1 }
+    }
+    from
 }
 
 /// The code in a formatted string's braces.
@@ -137,28 +169,32 @@ fn formatted(s: [u8], from: u64, to: u64, names: Map<str, str>, mut may: source.
     while i < to {
         may.step(i)?
         if s[i] != '{' || source.at(s, i + 1) == '{' { i += if s[i] == '{' { 2u64 } else { 1 }; continue }
-        let depth: u64 = 0
-        let end = i
-        while end < to { if s[end] == '{' { depth += 1 }; if s[end] == '}' { depth -= 1; if depth == 0 { break } }; end += 1 }
+        let end = std.num.min(hole_end(s, i, NESTED, true), to)
+        if end == i { return }
         python_between(s, i + 1, end, names, mut may, mut out)?
         i = end + 1
     }
 }
 
-/// The rule a finished call breaks, if any.
-fn python_rule(o: Open) -> Option<str> {
-    let dot = o.path.find(".") ?? o.path.len()
-    let method = if dot < o.path.len() { o.path[dot + 1..o.path.len()].clone() } else { "" }
+/// The rule for a call that waits for somebody else.
+fn waits(path: str) -> Option<str> {
+    let dot = path.find(".") ?? path.len()
+    let method = if dot < path.len() { path[dot + 1..path.len()].clone() } else { "" }
     let verb = match method { "get" | "post" | "put" | "delete" | "patch" | "head" | "options" | "request" => true, _ => false }
-    let rule = match o.path[0..dot] {
+    let rule = match path[0..dot] {
         "requests" => if verb { "python-requests-no-timeout" } else { "" },
         "httpx" => if verb || method == "Client" || method == "AsyncClient" { "python-httpx-no-timeout" } else { "" },
         "urllib" => if method == "request.urlopen" { "python-urllib-no-timeout" } else { "" },
         "subprocess" => if method == "run" || method == "check_output" || method == "check_call" { "python-subprocess-no-timeout" } else { "" },
         _ => "",
     }
-    if rule == "" { return .None }
+    if rule == "" { .None } else { .Some(rule) }
+}
+
+/// The rule a finished call breaks, if any.
+fn python_rule(o: Open) -> Option<str> {
+    let rule = waits(o.path)?
     // `urlopen(url, data, 10)`: the third place is the limit.
-    let given = o.limited || o.spread || (method == "request.urlopen" && o.plain > 2)
+    let given = o.limited || o.spread || (o.path == "urllib.request.urlopen" && o.plain > 2)
     if given && !o.unlimited { .None } else { .Some(rule) }
 }
