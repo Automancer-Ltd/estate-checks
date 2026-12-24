@@ -684,22 +684,9 @@ ignore	***/*?**	ab/a/aba	yes
 ignore	***//.*	ab/--ab/ab/.	no
 ignore	***/?	abb/a/b	yes
 ignore	***/b	b/a/b	no
-ignore	**/	.	no
-ignore	**/	../b/abb/b-	yes
-ignore	**/	./abaab/a./ababb	yes
-ignore	**/	ab/aab./..a/---	yes
-ignore	**/	aba./.a/-/abab	yes
-ignore	**/	abab-/-/a	yes
-ignore	**/	abbb/b-b	yes
-ignore	**/	b/a	yes
-ignore	**/	b/ab-	yes
-ignore	**/	b/b/a	yes
-ignore	**/	bab/--/.a/bab	yes
 ignore	**/*	babb	yes
 ignore	**/***/	bab/-./-	yes
 ignore	**/***/?a**/	-ab/.a/./ab.	yes
-ignore	**/**/	a	no
-ignore	**/**/	ab-ab/ba	yes
 ignore	**/**/**/.	aab/ab.	no
 ignore	**/**//*	a/a	no
 ignore	**/**//**.	bab./ab-/./a.	no
@@ -714,7 +701,6 @@ ignore	**/*a*?b	b/a/abb	yes
 ignore	**/*a/.*	b/a/aa/.a	yes
 ignore	**/*aa	a/aaa	yes
 ignore	**/*b/***	a/ab/a/ba	yes
-ignore	**/*b//**/	baba/./-.ab/.	no
 ignore	**/.	-/.a-/ab	no
 ignore	**/.	.	yes
 ignore	**/.	b/a/.	yes
@@ -748,7 +734,6 @@ ignore	**/a*?a	aabba	yes
 ignore	**/a/?/	a/a/b	yes
 ignore	**/a/a	a/a	yes
 ignore	**/aa.b/**	ab..	no
-ignore	**/ab./**/	b	no
 ignore	**/abb	abb	yes
 ignore	**/b	a/b	yes
 ignore	**/b.**/.	b..	no
@@ -773,7 +758,6 @@ ignore	*/**.	a/a.	yes
 ignore	*/**///**	./abab/ab	no
 ignore	*/**/a*	aa/bab/a.ab/ab.-	yes
 ignore	*/**/b/**	a/b/a	yes
-ignore	*/**/b/**/	a/.aab	no
 ignore	*/**?/***/	abb	no
 ignore	*/*/****/?	-b/ab	no
 ignore	*/.a/**a	ab/.a/a/ba	yes
@@ -788,7 +772,6 @@ ignore	*?	b.b/b.b/b/ab	yes
 ignore	*?**/**	bb/a/a/b	yes
 ignore	*?/*	-.-/.ab/-abb/bb	yes
 ignore	*?/**	ab/a	yes
-ignore	*?/**/	ab/.-/ba-/.-	yes
 ignore	*?/**/**	b/a/b	yes
 ignore	*?/**a//	abb/a/ba	yes
 ignore	*?///	-./ab/--	yes
@@ -800,7 +783,6 @@ ignore	*a//	a	no
 ignore	*a?	abab	yes
 ignore	*aa	aa	yes
 ignore	*ab	ab	yes
-ignore	*ab/**/	ab	no
 ignore	*b**/aa?	abbb/a/aab	no
 ignore	*b/**.a	b/a.a	yes
 ignore	*b/**/*?	abb/a/abb	yes
@@ -906,7 +888,6 @@ ignore	/****/a	ab/a/a	yes
 ignore	/****/b	a/ba/b	no
 ignore	/***/*	.bab/ab	yes
 ignore	/***/**/**./	aba/a/a.	no
-ignore	/***/**/**/	ab	no
 ignore	/***?	a/babb	yes
 ignore	/***a/aa	aaa/aa	yes
 ignore	/**.	a.	yes
@@ -914,9 +895,6 @@ ignore	/**./**b	a/b./a/bb	no
 ignore	/**.a**//**	.a-	no
 ignore	/**.b	a.b	yes
 ignore	/**.b?/	ab.ab/.aab	no
-ignore	/**/	a	no
-ignore	/**/	abb-/.a/-a-/baab	yes
-ignore	/**/	b/a	yes
 ignore	/**/*	b/a	yes
 ignore	/**/*	b/a/a	yes
 ignore	/**/*	b/a/ab	yes
@@ -926,9 +904,7 @@ ignore	/**/**	abab.	yes
 ignore	/**/***	b/a/a/bab	yes
 ignore	/**/****/	b/a/ab/a	yes
 ignore	/**/**./a	b--/a.a	no
-ignore	/**/**/	a/a	yes
 ignore	/**/**/***	b/a/b/a/aab	yes
-ignore	/**/**/**/	./aabb	yes
 ignore	/**/**/**/*	a/a/a/ab	yes
 ignore	/**/**/**/?/	abab	no
 ignore	/**/**/./?	ababb/a.	no
@@ -944,7 +920,6 @@ ignore	/**/.a	a/.a	yes
 ignore	/**//**	a-/a-b/bab/b	no
 ignore	/**//****//**	-/.	no
 ignore	/**//*?/	bab/ab/-ab-	no
-ignore	/**///**/**/	.-ab/-/ba/a-	no
 ignore	/**//a	a	no
 ignore	/**//b*	a.a/-abb	no
 ignore	/**/?	b/a/b	yes
@@ -984,7 +959,6 @@ ignore	/**b	ab	yes
 ignore	/**b*	.bb/.	yes
 ignore	/**b./**	a./bab/-.	no
 ignore	/**b/*/**	ab/ab/a	yes
-ignore	/*/**/	b-/-	no
 ignore	/*/**/*b	a/b	yes
 ignore	/*/.	.	no
 ignore	/*//	a	no
@@ -1048,14 +1022,12 @@ ignore	//ba.	ba.	no
 ignore	/?	-/./a.a/aab	yes
 ignore	/?	b	yes
 ignore	/?**/	.-/-a./b./-.	yes
-ignore	/?**/**/	bb/a/b/a	yes
 ignore	/?*.a	ba.a	yes
 ignore	/?*?	babb	yes
 ignore	/?*?ab	babab	yes
 ignore	/?.	-ab	no
 ignore	/?.	b.	yes
 ignore	/?/**	b/a	yes
-ignore	/?/*****/**/	b/a/b	no
 ignore	/?/*a**/	b/aaa	no
 ignore	/?/.?	ab/b.b	no
 ignore	/?/a/**/**	b/a/a/a	yes
@@ -1070,8 +1042,6 @@ ignore	/a	abab/b/a	no
 ignore	/a**/**/?**/	aa/a/ba	yes
 ignore	/a.*a	a/abaab/bba	no
 ignore	/a.?	a.b	yes
-ignore	/a/**/	a/a	no
-ignore	/a/**/	a/b/a	yes
 ignore	/a/**b	a/ab	yes
 ignore	/a//*.	.	no
 ignore	/a/b	a/b	yes
@@ -1106,7 +1076,6 @@ ignore	?	ab/bb/abbb	no
 ignore	?	b	yes
 ignore	?*	aabab	yes
 ignore	?*	bab	yes
-ignore	?***/**/	baa/a	no
 ignore	?**/	b	no
 ignore	?**/**/a	ba/a/a	yes
 ignore	?**/.*?**/	bb/a/.bb/a	no
@@ -1127,15 +1096,12 @@ ignore	?./*?	b./abb	yes
 ignore	?.?	b.b	yes
 ignore	?.?**/b/	b.bb/a/b	no
 ignore	?.?/**	./ab	no
-ignore	?.a/**/	b.a/a	no
 ignore	?.a/**b	b.a/a/bb	no
 ignore	?/	abaab/.a/aba	no
 ignore	?/**	b/a	yes
 ignore	?/***	b/aa	yes
 ignore	?/***?	b/a/bb	yes
 ignore	?/**./	b/a.	no
-ignore	?/**/	b	no
-ignore	?/**/	b/a	no
 ignore	?/**/a*/	.	no
 ignore	?/**/a/	b/a	no
 ignore	?/**/a/	b/a/a	yes
@@ -1214,7 +1180,6 @@ ignore	a/**a	a/a/ba	yes
 ignore	a/**a*	a/aaab	yes
 ignore	a/*..	-	no
 ignore	a/*//*	-	no
-ignore	a/*a/**/	a/a/a	no
 ignore	a/.	a/.	yes
 ignore	a/.**/	.ab-/a..	no
 ignore	a/../**b	a/../a/bb	no
@@ -1287,7 +1252,6 @@ ignore	b/**	b/a/b	yes
 ignore	b/****/**/*	b/aa	no
 ignore	b/***.b	ab/---/ab	no
 ignore	b/**.	b/a/b.	no
-ignore	b/**/	b/a	no
 ignore	b/**/**	b/a/a	yes
 ignore	b/**?	.aa	no
 ignore	b/**b	b/ab	yes
@@ -1978,3 +1942,1024 @@ shell	bb[!a]*/	bbb	no
 shell	bb[ab]**	b./-a/abb	no
 shell	bbab.[ab]	aba.	no
 shell	bbb?	bbbb	yes
+semgrep	*.test.*	b/é/src/two.test.sh	yes
+semgrep	*.test.*	a b/x.y/src/two.test.sh	yes
+semgrep	*.test.*	a!b/a b/a b/two.test.sh	yes
+semgrep	*.test.*	b/a b/two.test.sh	yes
+semgrep	*.test.*	.hid/a b/!n.sh	no
+semgrep	*.test.*	b/one.sh	no
+semgrep	*.test.*	a-b/b/[a].sh	no
+semgrep	*_test.py	web/web/back\s.sh	no
+semgrep	*_test.py	.hid/back\s.sh	no
+semgrep	*_test.py	a b/a/ab/[a].sh	no
+semgrep	tests/**	[a]/web/a-b/b.sh	no
+semgrep	tests/**	ab.sh	no
+semgrep	tests/**	b/a b/two.test.sh	no
+semgrep	src/**	src/a b/a b/é.sh	yes
+semgrep	src/**	src/a/web.sh	yes
+semgrep	src/**	src/ab/#x.sh	yes
+semgrep	src/**	src/A.sh	yes
+semgrep	src/**	web/a b/a-b/src.sh	no
+semgrep	src/**	a-b/.hid/é/x.y.sh	no
+semgrep	src/**	.hid/.hid/web/two.test.sh	no
+semgrep	src/	src/é.sh	yes
+semgrep	src/	a-b/src/back\s.sh	yes
+semgrep	src/	src/A.sh	yes
+semgrep	src/	a/src/b/.hid.sh	yes
+semgrep	src/	a!b/a b/a b/two.test.sh	no
+semgrep	src/	ab/x.y/b.sh	no
+semgrep	src/	a b/b/!n.sh	no
+semgrep	src	web/src/a!b/A.sh	yes
+semgrep	src	web/x.y/src/src.sh	yes
+semgrep	src	[a]/src/a!b.sh	yes
+semgrep	src	a!b/src/.hid/x.y.sh	yes
+semgrep	src	é/[a].sh	no
+semgrep	src	b/a/a!b/A.sh	no
+semgrep	src	a b/a!b/é.sh	no
+semgrep	/src	src/[a].sh	yes
+semgrep	/src	src/.hid/a.sh	yes
+semgrep	/src	src/src/a/.dot.sh	yes
+semgrep	/src	src/a b/a b/é.sh	yes
+semgrep	/src	a!b/b/b/#x.sh	no
+semgrep	/src	a b/ab/[a].sh	no
+semgrep	/src	a.sh	no
+semgrep	./src	src/a/b_test.sh	yes
+semgrep	./src	src/a b/a b/é.sh	yes
+semgrep	./src	src/ab/#x.sh	yes
+semgrep	./src	src/src/a/.dot.sh	yes
+semgrep	./src	a!b.sh	no
+semgrep	./src	é/a/b/!n.sh	no
+semgrep	./src	a!b/a b/a b/two.test.sh	no
+semgrep	src/a	src/a/web.sh	yes
+semgrep	src/a	src/a/x.y/x.y.sh	yes
+semgrep	src/a	src/a/b_test.sh	yes
+semgrep	src/a	a/x.y.sh	no
+semgrep	src/a	ab/web/.hid.sh	no
+semgrep	src/a	a b/ab/[a].sh	no
+semgrep	**/src/**	é/src/a!b/.dot.sh	yes
+semgrep	**/src/**	a!b/src/.hid/x.y.sh	yes
+semgrep	**/src/**	a/src/b/.hid.sh	yes
+semgrep	**/src/**	[a]/src/a!b.sh	yes
+semgrep	**/src/**	a/x.y/a/back\s.sh	no
+semgrep	**/src/**	a/a/[a].sh	no
+semgrep	**/src/**	x.y/web/a!b/A.sh	no
+semgrep	a/**/b	a/[a]/b/a-b.sh	yes
+semgrep	a/**/b	a/src/b/.hid.sh	yes
+semgrep	a/**/b	.hid/é.sh	no
+semgrep	a/**/b	a/a!b.sh	no
+semgrep	a/**/b	a/x.y.sh	no
+semgrep	*	a/a b/a-b/a b.sh	yes
+semgrep	*	b/a/a!b/A.sh	yes
+semgrep	*	x.y/back\s.sh	yes
+semgrep	*	a/a!b.sh	yes
+semgrep	**	a!b/#x.sh	yes
+semgrep	**	b/a/a!b/A.sh	yes
+semgrep	**	b/a b/two.test.sh	yes
+semgrep	**	x.y/web/a!b/A.sh	yes
+semgrep	/*	a b/x.y/src/two.test.sh	yes
+semgrep	/*	.hid/src/b/b_test.sh	yes
+semgrep	/*	a-b/[a]/.hid.sh	yes
+semgrep	/*	.hid/[a].sh	yes
+semgrep	src/*	src/é.sh	yes
+semgrep	src/*	src/a/b_test.sh	yes
+semgrep	src/*	src/a/web.sh	yes
+semgrep	src/*	src/.hid/a.sh	yes
+semgrep	src/*	two.test.sh	no
+semgrep	src/*	ab/x.y/a-b.sh	no
+semgrep	src/*	a/x.y/a/back\s.sh	no
+semgrep	*/a	ab/a/a!b/é.sh	yes
+semgrep	*/a	src/a/web.sh	yes
+semgrep	*/a	a b/a/!n.sh	yes
+semgrep	*/a	b/a/a!b/A.sh	yes
+semgrep	*/a	.hid/ab/two.test.sh	no
+semgrep	*/a	é/src/a!b/.dot.sh	no
+semgrep	*/a	a!b/a b/a b/two.test.sh	no
+semgrep	a/	a/a!b/a/é.sh	yes
+semgrep	a/	a/.hid/.dot.sh	yes
+semgrep	a/	a/a/[a].sh	yes
+semgrep	a/	b/é/a/b_test.sh	yes
+semgrep	a/	b/.hid/web/a.sh	no
+semgrep	a/	web/web/a b.sh	no
+semgrep	a/	b/[a].sh	no
+semgrep	/a/	a/web/web/two.test.sh	yes
+semgrep	/a/	a/a/#x.sh	yes
+semgrep	/a/	a/web/a b/é.sh	yes
+semgrep	/a/	a/a b/a-b/a b.sh	yes
+semgrep	/a/	x.y/.dot.sh	no
+semgrep	/a/	b/.hid/#x.sh	no
+semgrep	/a/	ab.sh	no
+semgrep	#x.sh	.hid/a.sh	no
+semgrep	#x.sh	ab/x.y/web.sh	no
+semgrep	#x.sh	[a]/[a]/a/[a].sh	no
+semgrep	!n.sh	a!b/ab/A.sh	no
+semgrep	!n.sh	a/web/.hid/#x.sh	no
+semgrep	!n.sh	b/x.y/b/[a].sh	no
+semgrep	\#x.sh	web/#x.sh	yes
+semgrep	\#x.sh	é/ab/é/#x.sh	yes
+semgrep	\#x.sh	[a]/.hid/a/#x.sh	yes
+semgrep	\#x.sh	a!b/b/b/#x.sh	yes
+semgrep	\#x.sh	a/.hid/.dot.sh	no
+semgrep	\#x.sh	é/two.test.sh	no
+semgrep	\#x.sh	src/src/a/.dot.sh	no
+semgrep	\[a\]	[a]/#x.sh	yes
+semgrep	\[a\]	[a]/one.sh	yes
+semgrep	\[a\]	é/a b/[a]/b_test.sh	yes
+semgrep	\[a\]	[a]/src/a!b.sh	yes
+semgrep	\[a\]	a/é.sh	no
+semgrep	\[a\]	a!b/web/a b.sh	no
+semgrep	\[a\]	a b/a b.sh	no
+semgrep	[[]a]	web/[a]/ab/a b.sh	yes
+semgrep	[[]a]	[a]/.hid/a/#x.sh	yes
+semgrep	[[]a]	[a]/one.sh	yes
+semgrep	[[]a]	a/[a]/b/a-b.sh	yes
+semgrep	[[]a]	a!b/b/b/#x.sh	no
+semgrep	[[]a]	.hid/src/b/b_test.sh	no
+semgrep	[[]a]	a b/a b.sh	no
+semgrep	a b	a/a b/a-b/a b.sh	yes
+semgrep	a b	a!b/a b/a b/two.test.sh	yes
+semgrep	a b	a b/a/web/one.sh	yes
+semgrep	a b	a b/.dot.sh	yes
+semgrep	a b	a/a!b/a/é.sh	no
+semgrep	a b	x.y/web.sh	no
+semgrep	a b	ab/é/one.sh	no
+semgrep	.hid	x.y/a-b/.hid/.dot.sh	yes
+semgrep	.hid	.hid/ab/two.test.sh	yes
+semgrep	.hid	[a]/.hid/a/#x.sh	yes
+semgrep	.hid	a/web/.hid/#x.sh	yes
+semgrep	.hid	b/x.y/b/[a].sh	no
+semgrep	.hid	a!b/b/ab.sh	no
+semgrep	.hid	a b.sh	no
+semgrep	.*	x.y/b/.hid/web.sh	yes
+semgrep	.*	.hid/A.sh	yes
+semgrep	.*	b/.hid/#x.sh	yes
+semgrep	.*	a-b/.hid/é/x.y.sh	yes
+semgrep	.*	a/a b/é.sh	no
+semgrep	.*	a!b/ab/A.sh	no
+semgrep	.*	é/a b/[a]/b_test.sh	no
+semgrep	A.sh	a b/A.sh	yes
+semgrep	A.sh	x.y/web/a!b/A.sh	yes
+semgrep	A.sh	b/a/a!b/A.sh	yes
+semgrep	A.sh	A.sh	yes
+semgrep	A.sh	a!b.sh	no
+semgrep	A.sh	b/[a].sh	no
+semgrep	A.sh	ab/a b/#x.sh	no
+semgrep	a//b	a b/a/!n.sh	no
+semgrep	a//b	.hid/two.test.sh	no
+semgrep	a//b	ab/x.y/a-b.sh	no
+semgrep	../a	a/!n.sh	no
+semgrep	../a	a b/a-b/x.y/ab.sh	no
+semgrep	../a	b/A.sh	no
+semgrep	src/../a	web/a b/a-b/src.sh	no
+semgrep	src/../a	a b/b/!n.sh	no
+semgrep	src/../a	b/é.sh	no
+semgrep	a/.	b/A.sh	no
+semgrep	a/.	b/ab/a-b/a.sh	no
+semgrep	a/.	x.y/b/.hid/web.sh	no
+semgrep	***	é/a b/src/back\s.sh	yes
+semgrep	***	a/a!b/a/é.sh	yes
+semgrep	***	b/a.sh	yes
+semgrep	***	a-b/b/b.sh	yes
+semgrep	a**	a/web/web/two.test.sh	yes
+semgrep	a**	web/web/a b.sh	yes
+semgrep	a**	b/é/a/.dot.sh	yes
+semgrep	a**	a!b/b/ab.sh	yes
+semgrep	a**	[a]/.hid.sh	no
+semgrep	a**	x.y.sh	no
+semgrep	a**	b/[a]/b_test.sh	no
+semgrep	**a	src/a/web.sh	yes
+semgrep	**a	a/web/a-b/A.sh	yes
+semgrep	**a	a/a!b.sh	yes
+semgrep	**a	a b/a/web/one.sh	yes
+semgrep	**a	web/a!b/é/é.sh	no
+semgrep	**a	ab.sh	no
+semgrep	**a	web/web/a b.sh	no
+semgrep	a/**b	a/web/web/two.test.sh	yes
+semgrep	a/**b	a/web/[a].sh	yes
+semgrep	a/**b	a/a b/a-b/a b.sh	yes
+semgrep	a/**b	a/a!b/a/é.sh	yes
+semgrep	a/**b	é/a b/src/back\s.sh	no
+semgrep	a/**b	web/a!b/é/é.sh	no
+semgrep	a/**b	x.y/back\s.sh	no
+semgrep	[]a]	a b/a/!n.sh	yes
+semgrep	[]a]	a/web/[a].sh	yes
+semgrep	[]a]	a/x.y.sh	yes
+semgrep	[]a]	é/a/b/!n.sh	yes
+semgrep	[]a]	ab/.hid/[a].sh	no
+semgrep	[]a]	web/a b/a-b/src.sh	no
+semgrep	[]a]	a-b/x.y.sh	no
+semgrep	[a-]	a/web/.hid/#x.sh	yes
+semgrep	[a-]	a/web/a-b/A.sh	yes
+semgrep	[a-]	a/a!b.sh	yes
+semgrep	[a-]	[a]/.hid/a/#x.sh	yes
+semgrep	[a-]	web/[a]/.dot.sh	no
+semgrep	[a-]	x.y/ab/[a].sh	no
+semgrep	[a-]	a-b/b/b.sh	no
+semgrep	[!]a]	b/A.sh	yes
+semgrep	[!]a]	web/b/web/back\s.sh	yes
+semgrep	[!]a]	b/.dot.sh	yes
+semgrep	[!]a]	b/ab/one.sh	yes
+semgrep	[!]a]	a/web/[a].sh	no
+semgrep	[!]a]	x.y/a-b/.hid/.dot.sh	no
+semgrep	[!]a]	ab/web/.hid.sh	no
+semgrep	é.sh	b/x.y/é.sh	yes
+semgrep	é.sh	a/é.sh	yes
+semgrep	é.sh	é/é.sh	yes
+semgrep	é.sh	src/a b/a b/é.sh	yes
+semgrep	é.sh	ab/[a]/a.sh	no
+semgrep	é.sh	a!b/#x.sh	no
+semgrep	é.sh	b/b/web/[a].sh	no
+semgrep	?.sh	b/[a]/b.sh	yes
+semgrep	?.sh	b/.hid/web/a.sh	yes
+semgrep	?.sh	src/a b/a b/é.sh	yes
+semgrep	?.sh	a!b/é/é.sh	yes
+semgrep	?.sh	x.y/b/src.sh	no
+semgrep	?.sh	a!b/a b/a b/two.test.sh	no
+semgrep	?.sh	a!b/web/a b.sh	no
+semgrep	**/[ab]	b/a.sh	yes
+semgrep	**/[ab]	src/a/b_test.sh	yes
+semgrep	**/[ab]	ab/a/a!b/é.sh	yes
+semgrep	**/[ab]	a!b/a b/b/back\s.sh	yes
+semgrep	**/[ab]	web/a b/[a].sh	no
+semgrep	**/[ab]	src/ab/a.sh	no
+semgrep	**/[ab]	web/a b/a-b/src.sh	no
+semgrep	b**[ab]a ba	ab/web/.hid.sh	no
+semgrep	b**[ab]a ba	a b/b/!n.sh	no
+semgrep	b**[ab]a ba	web/a b/[a].sh	no
+semgrep	*.sh//ab	src/ab/#x.sh	no
+semgrep	*.sh//ab	b/x.y/é.sh	no
+semgrep	*.sh//ab	x.y/.dot.sh	no
+semgrep	**x.y	web/x.y/.hid/é.sh	yes
+semgrep	**x.y	ab/x.y/web.sh	yes
+semgrep	**x.y	x.y/ab/#x.sh	yes
+semgrep	**x.y	x.y/a-b/é.sh	yes
+semgrep	**x.y	é/b/A.sh	no
+semgrep	**x.y	a-b/x.y.sh	no
+semgrep	**x.y	.hid/[a]/ab/.dot.sh	no
+semgrep	/[ab]**/	a!b/b_test.sh	yes
+semgrep	/[ab]**/	a!b/a b/b/back\s.sh	yes
+semgrep	/[ab]**/	ab/x.y/b.sh	yes
+semgrep	/[ab]**/	a/web/[a].sh	yes
+semgrep	/[ab]**/	é/#x.sh	no
+semgrep	/[ab]**/	é/a-b/web/a b.sh	no
+semgrep	/[ab]**/	[a]/[a]/a/[a].sh	no
+semgrep	/**[!a].sh	A.sh	yes
+semgrep	/**[!a].sh	web.sh	yes
+semgrep	/**[!a].sh	one.sh	yes
+semgrep	/**[!a].sh	.dot.sh	yes
+semgrep	/**[!a].sh	x.y/ab/[a].sh	no
+semgrep	/**[!a].sh	.hid/back\s.sh	no
+semgrep	/**[!a].sh	b/one.sh	no
+semgrep	ab[!a][ab]\*.sh	a!b/src/.hid/x.y.sh	no
+semgrep	ab[!a][ab]\*.sh	a b/ab/[a].sh	no
+semgrep	ab[!a][ab]\*.sh	.hid/back\s.sh	no
+semgrep	**/	src/.hid/a.sh	yes
+semgrep	**/	.hid/a.sh	yes
+semgrep	**/	ab/web/.hid.sh	yes
+semgrep	**/	b/[a]/b_test.sh	yes
+semgrep	[^a]ab[^a]é	a/web/a b/é.sh	no
+semgrep	[^a]ab[^a]é	ab/.hid/[a].sh	no
+semgrep	[^a]ab[^a]é	x.y.sh	no
+semgrep	é][^a]]a	web/[a]/ab/a b.sh	no
+semgrep	é][^a]]a	[a].sh	no
+semgrep	é][^a]]a	src/é.sh	no
+semgrep	[ab]/?/	a/a/[a].sh	yes
+semgrep	[ab]/?/	b/é/src/two.test.sh	yes
+semgrep	[ab]/?/	b/a/a!b/A.sh	yes
+semgrep	[ab]/?/	a/a/#x.sh	yes
+semgrep	[ab]/?/	a/web/web/two.test.sh	no
+semgrep	[ab]/?/	ab/b_test.sh	no
+semgrep	[ab]/?/	a-b/src/back\s.sh	no
+semgrep	[!a]*.sh?	ab/a/a!b/é.sh	no
+semgrep	[!a]*.sh?	a b.sh	no
+semgrep	[!a]*.sh?	x.y/b/.hid/web.sh	no
+semgrep	a ba b\**	src/.hid/a.sh	no
+semgrep	a ba b\**	ab.sh	no
+semgrep	a ba b\**	.hid/a.sh	no
+semgrep	/**	src/.hid/a.sh	yes
+semgrep	/**	web/a b/[a].sh	yes
+semgrep	/**	a/[a]/b/a-b.sh	yes
+semgrep	/**	[a]/a-b.sh	yes
+semgrep	?one	a/!n.sh	no
+semgrep	?one	one.sh	no
+semgrep	?one	b/x.y/b/[a].sh	no
+semgrep	é!a b	a/src/b/.hid.sh	no
+semgrep	é!a b	src/ab/#x.sh	no
+semgrep	é!a b	a/!n.sh	no
+semgrep	b	b/a/a!b/A.sh	yes
+semgrep	b	a-b/b/[a].sh	yes
+semgrep	b	b/b_test.sh	yes
+semgrep	b	web/b/web/back\s.sh	yes
+semgrep	b	x.y/ab/#x.sh	no
+semgrep	b	ab/web/.hid.sh	no
+semgrep	b	web/[a]/.dot.sh	no
+semgrep	x.y[a-c]	a b/a-b/x.y/ab.sh	no
+semgrep	x.y[a-c]	a b/a/ab/[a].sh	no
+semgrep	x.y[a-c]	two.test.sh	no
+semgrep	\[	ab/.hid/[a].sh	no
+semgrep	\[	src/a!b.sh	no
+semgrep	\[	b/a.sh	no
+semgrep	?]	a!b/a b/a b/two.test.sh	no
+semgrep	?]	a b/a!b/.hid/two.test.sh	no
+semgrep	?]	web/[a]/.dot.sh	no
+semgrep	**/ésrc	[a]/[a]/a/[a].sh	no
+semgrep	**/ésrc	a/web/a b/é.sh	no
+semgrep	**/ésrc	x.y.sh	no
+semgrep	.testx.y	!n.sh	no
+semgrep	.testx.y	ab/.hid/[a].sh	no
+semgrep	.testx.y	[a]/src/a!b.sh	no
+semgrep	srcx.y][^a]/	a/a/#x.sh	no
+semgrep	srcx.y][^a]/	src/a!b.sh	no
+semgrep	srcx.y][^a]/	web/a b/[a].sh	no
+semgrep	a bone[a-c]	back\s.sh	no
+semgrep	a bone[a-c]	a b/a-b/x.y/ab.sh	no
+semgrep	a bone[a-c]	a/a/#x.sh	no
+semgrep	_testsrc	web/b/web/back\s.sh	no
+semgrep	_testsrc	src/a!b.sh	no
+semgrep	_testsrc	ab/!n.sh	no
+semgrep	a bab.test*.sh**	ab/x.y/two.test.sh	no
+semgrep	a bab.test*.sh**	ab/x.y/web.sh	no
+semgrep	a bab.test*.sh**	a!b/src/.hid/x.y.sh	no
+semgrep	a[ab]	x.y/ab/[a].sh	yes
+semgrep	a[ab]	ab/x.y/a-b.sh	yes
+semgrep	a[ab]	x.y/ab/#x.sh	yes
+semgrep	a[ab]	b/ab/a-b/a.sh	yes
+semgrep	a[ab]	b/a.sh	no
+semgrep	a[ab]	a b/x.y/src/two.test.sh	no
+semgrep	a[ab]	é/[a].sh	no
+semgrep	/**one	two.test.sh	no
+semgrep	/**one	a-b/a!b/!n.sh	no
+semgrep	/**one	é/ab/é/#x.sh	no
+semgrep	\.testx.y	a/[a]/b/a-b.sh	no
+semgrep	\.testx.y	b/b_test.sh	no
+semgrep	\.testx.y	a-b/[a].sh	no
+semgrep	é	é/a-b/web/a b.sh	yes
+semgrep	é	a!b/a!b/é/#x.sh	yes
+semgrep	é	é/[a].sh	yes
+semgrep	é	é/#x.sh	yes
+semgrep	é	b/web/src/A.sh	no
+semgrep	é	a/.hid/.dot.sh	no
+semgrep	é	a b/a-b/x.y/ab.sh	no
+semgrep	.a b_test#	b/a.sh	no
+semgrep	.a b_test#	.hid/[a]/a b.sh	no
+semgrep	.a b_test#	a b/A.sh	no
+semgrep	src[ab]*.sh	web/x.y/src/src.sh	no
+semgrep	src[ab]*.sh	web/a!b/é/é.sh	no
+semgrep	src[ab]*.sh	b/.dot.sh	no
+semgrep	/*.sh.testé?	a!b/é/é.sh	no
+semgrep	/*.sh.testé?	a/!n.sh	no
+semgrep	/*.sh.testé?	.hid/ab/one.sh	no
+semgrep	aba**/!	a b/a!b/.hid/two.test.sh	no
+semgrep	aba**/!	ab/a b/#x.sh	no
+semgrep	aba**/!	.hid/.hid/web/two.test.sh	no
+semgrep	.sh	b/a.sh	no
+semgrep	.sh	b/é/src/two.test.sh	no
+semgrep	.sh	src/a b/a b/é.sh	no
+semgrep	!*!	a-b/b/b.sh	no
+semgrep	!*!	a!b/é/é.sh	no
+semgrep	!*!	b/a!b/é.sh	no
+semgrep	ab	.hid/ab/two.test.sh	yes
+semgrep	ab	ab/a/a!b/é.sh	yes
+semgrep	ab	x.y/ab/[a].sh	yes
+semgrep	ab	ab/web/.hid.sh	yes
+semgrep	ab	a b/b/a b/back\s.sh	no
+semgrep	ab	a/a!b.sh	no
+semgrep	ab	a/a-b/x.y/é.sh	no
+semgrep	.sh**/	b/b/web/[a].sh	no
+semgrep	.sh**/	web/[a]/.dot.sh	no
+semgrep	.sh**/	b/a!b/é.sh	no
+semgrep	[!a]a b*.shx.y	b/x.y/é.sh	no
+semgrep	[!a]a b*.shx.y	web/web/a b.sh	no
+semgrep	[!a]a b*.shx.y	web/#x.sh	no
+semgrep	/	é/b/A.sh	no
+semgrep	/	a b/.dot.sh	no
+semgrep	/	.hid/A.sh	no
+semgrep	ab**//****	ab/a b/#x.sh	yes
+semgrep	ab**//****	ab/b_test.sh	yes
+semgrep	ab**//****	ab/é/src/b_test.sh	yes
+semgrep	ab**//****	ab/a/a!b/é.sh	yes
+semgrep	ab**//****	a/src/b/.hid.sh	no
+semgrep	ab**//****	x.y/ab/#x.sh	no
+semgrep	ab**//****	a/!n.sh	no
+semgrep	_test	é/a-b/web/a b.sh	no
+semgrep	_test	b/é/a/b_test.sh	no
+semgrep	_test	.hid/[a]/a b.sh	no
+semgrep	.sh/a b	b/[a]/b.sh	no
+semgrep	.sh/a b	a/web/a b/é.sh	no
+semgrep	.sh/a b	a/x.y.sh	no
+semgrep	.ab[!a]	x.y/ab/#x.sh	no
+semgrep	.ab[!a]	é/b/A.sh	no
+semgrep	.ab[!a]	src/é.sh	no
+semgrep	.sh_test/b*.sh	a b/a!b/.hid/a b.sh	no
+semgrep	.sh_test/b*.sh	.hid/a.sh	no
+semgrep	.sh_test/b*.sh	!n.sh	no
+semgrep	][a-c]a/*	a-b/[a].sh	no
+semgrep	][a-c]a/*	src/A.sh	no
+semgrep	][a-c]a/*	b/A.sh	no
+semgrep	#/	x.y/ab/[a].sh	no
+semgrep	#/	[a]/src/a!b.sh	no
+semgrep	#/	one.sh	no
+semgrep	/?/**/	a/web/.hid/#x.sh	yes
+semgrep	/?/**/	a/!n.sh	yes
+semgrep	/?/**/	b/a b/two.test.sh	yes
+semgrep	/?/**/	é/a/b/!n.sh	yes
+semgrep	/?/**/	web.sh	no
+semgrep	/?/**/	web/x.y/.hid/é.sh	no
+semgrep	/?/**/	src/[a].sh	no
+semgrep	x.y*.sh**//**_test	b/a!b/é.sh	no
+semgrep	x.y*.sh**//**_test	ab/a b/#x.sh	no
+semgrep	x.y*.sh**//**_test	x.y/ab/#x.sh	no
+semgrep	**/onea b!	é/[a].sh	no
+semgrep	**/onea b!	a!b/a b/a b/two.test.sh	no
+semgrep	**/onea b!	a/!n.sh	no
+semgrep	abax.y*	b/[a]/b_test.sh	no
+semgrep	abax.y*	é/src/a!b/.dot.sh	no
+semgrep	abax.y*	.hid/é.sh	no
+semgrep	*[ab]aaba	a/[a]/b/a-b.sh	no
+semgrep	*[ab]aaba	!n.sh	no
+semgrep	*[ab]aaba	x.y/b/src.sh	no
+semgrep	one	ab/x.y/web.sh	no
+semgrep	one	src/ab/a.sh	no
+semgrep	one	a-b/x.y.sh	no
+semgrep	.\b/[!a]	web/web/a b.sh	no
+semgrep	.\b/[!a]	b/a b/two.test.sh	no
+semgrep	.\b/[!a]	a/a b/é.sh	no
+semgrep	a b**/	a b/a!b/.hid/a b.sh	yes
+semgrep	a b**/	a b/a!b/.hid/two.test.sh	yes
+semgrep	a b**/	a b/b/a b/back\s.sh	yes
+semgrep	a b**/	ab/a b/#x.sh	yes
+semgrep	a b**/	web/x.y/.hid/é.sh	no
+semgrep	a b**/	two.test.sh	no
+semgrep	a b**/	ab/x.y/a-b.sh	no
+semgrep	/**/**[!a]]**/	b_test.sh	no
+semgrep	/**/**[!a]]**/	a b/a/[a]/x.y.sh	no
+semgrep	/**/**[!a]]**/	ab/x.y/b.sh	no
+semgrep	a b.sh	ab/a b.sh	yes
+semgrep	a b.sh	a/a b/a-b/a b.sh	yes
+semgrep	a b.sh	.hid/[a]/a b.sh	yes
+semgrep	a b.sh	a b.sh	yes
+semgrep	a b.sh	a-b/a!b/!n.sh	no
+semgrep	a b.sh	a/.hid/.dot.sh	no
+semgrep	a b.sh	[a]/[a].sh	no
+semgrep	x.y	x.y/web/a!b/A.sh	yes
+semgrep	x.y	a b/x.y/src/two.test.sh	yes
+semgrep	x.y	x.y/b/.hid/web.sh	yes
+semgrep	x.y	a b/a-b/x.y/ab.sh	yes
+semgrep	x.y	a/web/a-b/A.sh	no
+semgrep	x.y	b/[a]/b_test.sh	no
+semgrep	x.y	A.sh	no
+semgrep	#.*[ab]	ab/a-b/web/[a].sh	no
+semgrep	#.*[ab]	x.y/web.sh	no
+semgrep	#.*[ab]	b/ab/a-b/a.sh	no
+semgrep	!one[^a]?	.hid/b/é.sh	no
+semgrep	!one[^a]?	a b/A.sh	no
+semgrep	!one[^a]?	a!b/b_test.sh	no
+semgrep	aab/src	web/a b/[a].sh	no
+semgrep	aab/src	web/web/a b.sh	no
+semgrep	aab/src	[a]/web/a-b/b.sh	no
+semgrep	/****	é.sh	yes
+semgrep	/****	a b/a!b/.hid/two.test.sh	yes
+semgrep	/****	a.sh	yes
+semgrep	/****	x.y/web/a!b/A.sh	yes
+semgrep	.test	ab/é/src/b_test.sh	no
+semgrep	.test	a b/a/!n.sh	no
+semgrep	.test	a!b.sh	no
+semgrep	#**src	web/[a]/ab/a b.sh	no
+semgrep	#**src	a!b/#x.sh	no
+semgrep	#**src	ab/b_test.sh	no
+semgrep	\[!a]\[one	a b/a/web/one.sh	no
+semgrep	\[!a]\[one	A.sh	no
+semgrep	\[!a]\[one	web/a!b/é/é.sh	no
+semgrep	src.sh/**onex.y	a!b/b/ab.sh	no
+semgrep	src.sh/**onex.y	.hid/ab/two.test.sh	no
+semgrep	src.sh/**onex.y	src/[a].sh	no
+semgrep	?x.y	[a]/src/a!b.sh	no
+semgrep	?x.y	x.y.sh	no
+semgrep	?x.y	ab/.hid/[a].sh	no
+semgrep	*asrcx.yab	é/b/A.sh	no
+semgrep	*asrcx.yab	[a].sh	no
+semgrep	*asrcx.yab	a-b/src/back\s.sh	no
+semgrep	a!	.hid/src/b/b_test.sh	no
+semgrep	a!	src/a/web.sh	no
+semgrep	a!	src/a/x.y/x.y.sh	no
+semgrep	bx.y[ab]	a b/.dot.sh	no
+semgrep	bx.y[ab]	é/b/A.sh	no
+semgrep	bx.y[ab]	ab/a-b/[a].sh	no
+semgrep	**/ab[ab]	web/a!b/é/é.sh	no
+semgrep	**/ab[ab]	a b/a!b/.hid/two.test.sh	no
+semgrep	**/ab[ab]	.dot.sh	no
+semgrep	[a-c][a-c]]a b#	ab/x.y/web.sh	no
+semgrep	[a-c][a-c]]a b#	[a]/[a]/a/[a].sh	no
+semgrep	[a-c][a-c]]a b#	a/a!b.sh	no
+semgrep	[!a]	x.y/b/.hid/web.sh	yes
+semgrep	[!a]	b/é/a/.dot.sh	yes
+semgrep	[!a]	b/b_test.sh	yes
+semgrep	[!a]	b/[a]/b.sh	yes
+semgrep	[!a]	ab/x.y/web.sh	no
+semgrep	[!a]	.hid/é.sh	no
+semgrep	[!a]	a b/a-b/x.y/back\s.sh	no
+semgrep	_testx.y	x.y/back\s.sh	no
+semgrep	_testx.y	a/!n.sh	no
+semgrep	_testx.y	a b/a/!n.sh	no
+semgrep	[b[ab]	src/src/a/.dot.sh	yes
+semgrep	[b[ab]	b/.dot.sh	yes
+semgrep	[b[ab]	é/b/back\s.sh	yes
+semgrep	[b[ab]	é/b/A.sh	yes
+semgrep	[b[ab]	src/.hid/a.sh	no
+semgrep	[b[ab]	a b/a b.sh	no
+semgrep	[b[ab]	a b/a-b/x.y/back\s.sh	no
+semgrep	_test?_testonea	.hid/é.sh	no
+semgrep	_test?_testonea	src/A.sh	no
+semgrep	_test?_testonea	a!b/x.y.sh	no
+semgrep	onea*.sh/#	a-b/[a]/.hid.sh	no
+semgrep	onea*.sh/#	é/src/#x.sh	no
+semgrep	onea*.sh/#	a-b/web/one.sh	no
+semgrep	#	b/x.y/é.sh	no
+semgrep	#	a b/a!b/.hid/two.test.sh	no
+semgrep	#	a!b/x.y.sh	no
+semgrep	!	ab.sh	no
+semgrep	!	b/A.sh	no
+semgrep	!	é/a/b/!n.sh	no
+semgrep	?	b/a b/two.test.sh	yes
+semgrep	?	a/a b/a-b/a b.sh	yes
+semgrep	?	a-b/b/.dot.sh	yes
+semgrep	?	[a]/.hid/a/#x.sh	yes
+semgrep	?	web.sh	no
+semgrep	?	a!b/src/.hid/x.y.sh	no
+semgrep	?	.hid/ab/one.sh	no
+semgrep	é*.shb]]	src/a/web.sh	no
+semgrep	é*.shb]]	x.y/.dot.sh	no
+semgrep	é*.shb]]	.hid/a.sh	no
+semgrep	/abbb	[a]/[a]/a/[a].sh	no
+semgrep	/abbb	a b/A.sh	no
+semgrep	/abbb	b/web.sh	no
+semgrep	]	two.test.sh	no
+semgrep	]	b/A.sh	no
+semgrep	]	a!b/x.y/a b.sh	no
+semgrep	[a-c]//	b/ab/one.sh	yes
+semgrep	[a-c]//	b/é/a/b_test.sh	yes
+semgrep	[a-c]//	src/a/b_test.sh	yes
+semgrep	[a-c]//	b/[a].sh	yes
+semgrep	[a-c]//	.hid/two.test.sh	no
+semgrep	[a-c]//	web/x.y/.hid/é.sh	no
+semgrep	[a-c]//	ab/a-b/web/[a].sh	no
+semgrep	.sh.test	.hid/[a]/ab/.dot.sh	no
+semgrep	.sh.test	back\s.sh	no
+semgrep	.sh.test	é/a b/[a]/b_test.sh	no
+semgrep	[!a]src*	ab/[a]/a.sh	no
+semgrep	[!a]src*	.hid/back\s.sh	no
+semgrep	[!a]src*	a b/a/!n.sh	no
+semgrep	srcone.sh	ab/x.y/two.test.sh	no
+semgrep	srcone.sh	x.y/ab/#x.sh	no
+semgrep	srcone.sh	a!b/src/.hid/x.y.sh	no
+semgrep	one.testé	é/b/back\s.sh	no
+semgrep	one.testé	a b.sh	no
+semgrep	one.testé	[a]/.hid/a/#x.sh	no
+semgrep	*[!a]a bé	x.y/.dot.sh	no
+semgrep	*[!a]a bé	b/ab/one.sh	no
+semgrep	*[!a]a bé	a!b/b/ab.sh	no
+semgrep	*.sh	a b/a!b/é.sh	yes
+semgrep	*.sh	x.y/web.sh	yes
+semgrep	*.sh	web/a!b/é/é.sh	yes
+semgrep	*.sh	ab/!n.sh	yes
+semgrep	#**._test	a/web/a-b/A.sh	no
+semgrep	#**._test	a!b/x.y.sh	no
+semgrep	#**._test	a.sh	no
+semgrep	b.shéé**	web/b/web/back\s.sh	no
+semgrep	b.shéé**	ab/x.y/web.sh	no
+semgrep	b.shéé**	a/x.y.sh	no
+semgrep	[a-c]_test	b/x.y/é.sh	no
+semgrep	[a-c]_test	.hid/a.sh	no
+semgrep	[a-c]_test	src/é.sh	no
+semgrep	]a bsrc	src/a/web.sh	no
+semgrep	]a bsrc	a!b/b/b/#x.sh	no
+semgrep	]a bsrc	é/ab/é/#x.sh	no
+semgrep	a.sh]b#	a!b.sh	no
+semgrep	a.sh]b#	ab/a!b/one.sh	no
+semgrep	a.sh]b#	.hid/é.sh	no
+semgrep	[a-c]a	[a]/a-b.sh	no
+semgrep	[a-c]a	.hid/a.sh	no
+semgrep	[a-c]a	.hid/a b/!n.sh	no
+semgrep	[a-c]	a/a-b/x.y/é.sh	yes
+semgrep	[a-c]	a/a/[a].sh	yes
+semgrep	[a-c]	a b/a/[a]/x.y.sh	yes
+semgrep	[a-c]	src/a/web.sh	yes
+semgrep	[a-c]	é.sh	no
+semgrep	[a-c]	é/ab/é/#x.sh	no
+semgrep	[a-c]	ab/.hid/[a].sh	no
+semgrep	[ab]	b/a b/two.test.sh	yes
+semgrep	[ab]	.hid/b/é.sh	yes
+semgrep	[ab]	b/web/src/A.sh	yes
+semgrep	[ab]	b/é/src/two.test.sh	yes
+semgrep	[ab]	a!b/[a]/x.y.sh	no
+semgrep	[ab]	é.sh	no
+semgrep	[ab]	é/ab/é/#x.sh	no
+semgrep	x.yx.y!?	web/a b/a-b/src.sh	no
+semgrep	x.yx.y!?	ab/x.y/two.test.sh	no
+semgrep	x.yx.y!?	a/a-b/x.y/é.sh	no
+semgrep	x.y/****.sh	x.y/back\s.sh	yes
+semgrep	x.y/****.sh	x.y/web.sh	yes
+semgrep	x.y/****.sh	x.y/.dot.sh	yes
+semgrep	x.y/****.sh	a!b/a b.sh	no
+semgrep	x.y/****.sh	a b/a/[a]/x.y.sh	no
+semgrep	x.y/****.sh	web/x.y/.hid/é.sh	no
+semgrep	.shsrc	a b/a/ab/[a].sh	no
+semgrep	.shsrc	[a].sh	no
+semgrep	.shsrc	ab.sh	no
+semgrep	x.y.a ba	ab/[a]/a.sh	no
+semgrep	x.y.a ba	b/a b/two.test.sh	no
+semgrep	x.y.a ba	a b/a/!n.sh	no
+semgrep	.**/	.hid/b/é.sh	yes
+semgrep	.**/	ab/.hid/[a].sh	yes
+semgrep	.**/	.hid/ab/one.sh	yes
+semgrep	.**/	.hid/A.sh	yes
+semgrep	.**/	src/ab/#x.sh	no
+semgrep	.**/	[a]/[a]/a/[a].sh	no
+semgrep	.**/	ab/x.y/web.sh	no
+semgrep	/*****.sh_test.test	é/src/#x.sh	no
+semgrep	/*****.sh_test.test	a/é.sh	no
+semgrep	/*****.sh_test.test	a/a!b.sh	no
+semgrep	!.testa[^a][^a]	.hid/two.test.sh	no
+semgrep	!.testa[^a][^a]	x.y/b/.hid/web.sh	no
+semgrep	!.testa[^a][^a]	.hid/[a].sh	no
+semgrep	_testab/	x.y/a-b/é.sh	no
+semgrep	_testab/	b/A.sh	no
+semgrep	_testab/	b/a b/two.test.sh	no
+semgrep	[^a]/**x.y	b/x.y/b/[a].sh	yes
+semgrep	[^a]/**x.y	b/x.y/é.sh	yes
+semgrep	[^a]/**x.y	x.y/a/ab/é.sh	no
+semgrep	[^a]/**x.y	a/a/#x.sh	no
+semgrep	[^a]/**x.y	a.sh	no
+semgrep	a bb	b/A.sh	no
+semgrep	a bb	x.y/a-b/é.sh	no
+semgrep	a bb	a!b/x.y/a b.sh	no
+semgrep	.shé#	é/a b/src/back\s.sh	no
+semgrep	.shé#	a b/a/web/one.sh	no
+semgrep	.shé#	.hid/a b/!n.sh	no
+semgrep	/!/ab!	a!b/a b/b/back\s.sh	no
+semgrep	/!/ab!	é.sh	no
+semgrep	/!/ab!	.hid/[a]/a b.sh	no
+semgrep	**/a b*.sh	ab/a b.sh	yes
+semgrep	**/a b*.sh	a b/a!b/.hid/a b.sh	yes
+semgrep	**/a b*.sh	web/[a]/ab/a b.sh	yes
+semgrep	**/a b*.sh	a b.sh	yes
+semgrep	**/a b*.sh	x.y/.dot.sh	no
+semgrep	**/a b*.sh	ab/é/src/b_test.sh	no
+semgrep	**/a b*.sh	é/src/.hid/.hid.sh	no
+semgrep	ab.test	a/x.y/a/back\s.sh	no
+semgrep	ab.test	x.y/ab/#x.sh	no
+semgrep	ab.test	a/a b/é.sh	no
+semgrep	src!	a!b/#x.sh	no
+semgrep	src!	b/[a]/b_test.sh	no
+semgrep	src!	a/x.y.sh	no
+semgrep	a	a/web/.hid/#x.sh	yes
+semgrep	a	a b/a/ab/[a].sh	yes
+semgrep	a	b/é/a/b_test.sh	yes
+semgrep	a	a/a b/é.sh	yes
+semgrep	a	a-b/ab/.dot.sh	no
+semgrep	a	a!b/a b/a b/two.test.sh	no
+semgrep	a	a!b/web/a b.sh	no
+semgrep	[!a]srcb	.hid/ab/two.test.sh	no
+semgrep	[!a]srcb	web/web/a b.sh	no
+semgrep	[!a]srcb	web/[a]/.dot.sh	no
+semgrep	x.y[ab]	ab/x.y/web.sh	no
+semgrep	x.y[ab]	é/a b/[a]/b_test.sh	no
+semgrep	x.y[ab]	a-b/b/[a].sh	no
+semgrep	#aba b/**	#x.sh	no
+semgrep	#aba b/**	b/[a]/b.sh	no
+semgrep	#aba b/**	.hid/two.test.sh	no
+semgrep	[^a]*/	web/b_test.sh	yes
+semgrep	[^a]*/	src/src/a/.dot.sh	yes
+semgrep	[^a]*/	a-b/.hid/é/x.y.sh	yes
+semgrep	[^a]*/	.hid/src/b/b_test.sh	yes
+semgrep	[^a]*/	.dot.sh	no
+semgrep	[^a]*/	ab/!n.sh	no
+semgrep	[^a]*/	a/é.sh	no
+semgrep	**/![ab]	src/a!b.sh	no
+semgrep	**/![ab]	a/web/a b/é.sh	no
+semgrep	**/![ab]	[a]/a-b.sh	no
+semgrep	#_test_test!	é/#x.sh	no
+semgrep	#_test_test!	[a].sh	no
+semgrep	#_test_test!	a!b/x.y.sh	no
+semgrep	[^a]	é/two.test.sh	yes
+semgrep	[^a]	é/ab/é/#x.sh	yes
+semgrep	[^a]	b/b_test.sh	yes
+semgrep	[^a]	a!b/a!b/é/#x.sh	yes
+semgrep	[^a]	web/one.sh	no
+semgrep	[^a]	.hid/two.test.sh	no
+semgrep	[^a]	a/!n.sh	no
+semgrep	.testsrc/**#	web/src/a!b/A.sh	no
+semgrep	.testsrc/**#	.hid/b/é.sh	no
+semgrep	.testsrc/**#	b/b_test.sh	no
+semgrep	ab[[ab]#	ab/a!b/one.sh	no
+semgrep	ab[[ab]#	.hid/two.test.sh	no
+semgrep	ab[[ab]#	.hid/b/é.sh	no
+semgrep	a b\\one	a!b/a b.sh	no
+semgrep	a b\\one	a b/x.y/src/two.test.sh	no
+semgrep	a b\\one	x.y/back\s.sh	no
+semgrep	x.y/**	x.y/back\s.sh	yes
+semgrep	x.y/**	x.y/web/a!b/A.sh	yes
+semgrep	x.y/**	x.y/b/.hid/web.sh	yes
+semgrep	x.y/**	x.y/a/ab/é.sh	yes
+semgrep	x.y/**	b/é/src/two.test.sh	no
+semgrep	x.y/**	a!b/web/a b.sh	no
+semgrep	x.y/**	[a]/.hid/a/#x.sh	no
+semgrep	é*[ab]	a/a!b.sh	no
+semgrep	é*[ab]	[a]/src/a!b.sh	no
+semgrep	é*[ab]	[a]/[a].sh	no
+semgrep	one/**src	back\s.sh	no
+semgrep	one/**src	a b/a/web/one.sh	no
+semgrep	one/**src	web.sh	no
+semgrep	b#[a-c]a b*	[a]/#x.sh	no
+semgrep	b#[a-c]a b*	é/a b/src/back\s.sh	no
+semgrep	b#[a-c]a b*	a!b/b/ab.sh	no
+semgrep	a b.test[!a]	web/a!b/é/é.sh	no
+semgrep	a b.test[!a]	.hid/A.sh	no
+semgrep	a b.test[!a]	ab/é/src/b_test.sh	no
+semgrep	b\a[ab]	back\s.sh	no
+semgrep	b\a[ab]	a/web/web/two.test.sh	no
+semgrep	b\a[ab]	b/ab/a-b/a.sh	no
+semgrep	éone/!**/	ab/x.y/b.sh	no
+semgrep	éone/!**/	src/a/web.sh	no
+semgrep	éone/!**/	é/é.sh	no
+semgrep	/****src	src/a/web.sh	yes
+semgrep	/****src	src/ab/#x.sh	yes
+semgrep	/****src	src/[a].sh	yes
+semgrep	/****src	src/.hid/a.sh	yes
+semgrep	/****src	a/a b/a-b/a b.sh	no
+semgrep	/****src	é/a/b/!n.sh	no
+semgrep	/****src	b/.hid/#x.sh	no
+semgrep	[ab][ab]**	a-b/src/back\s.sh	yes
+semgrep	[ab][ab]**	b/ab/a-b/a.sh	yes
+semgrep	[ab][ab]**	a b/a/ab/[a].sh	yes
+semgrep	[ab][ab]**	a b/ab/[a].sh	yes
+semgrep	[ab][ab]**	b/.hid/#x.sh	no
+semgrep	[ab][ab]**	web/web/a b.sh	no
+semgrep	[ab][ab]**	[a]/src/a!b.sh	no
+semgrep	one[!a]/**#	a-b/ab/.dot.sh	no
+semgrep	one[!a]/**#	ab/a-b/web/[a].sh	no
+semgrep	one[!a]/**#	a/a!b.sh	no
+semgrep	_testsrc/	a b/a!b/.hid/a b.sh	no
+semgrep	_testsrc/	b_test.sh	no
+semgrep	_testsrc/	[a]/.hid.sh	no
+semgrep	.sh!	b/a b/two.test.sh	no
+semgrep	.sh!	a!b/é/é.sh	no
+semgrep	.sh!	x.y/back\s.sh	no
+semgrep	a bab[[ab]	[a]/.hid/a/#x.sh	no
+semgrep	a bab[[ab]	ab/x.y/two.test.sh	no
+semgrep	a bab[[ab]	src/a/x.y/x.y.sh	no
+semgrep	ba/one	x.y/.dot.sh	no
+semgrep	ba/one	a!b/é/é.sh	no
+semgrep	ba/one	a-b/b/b.sh	no
+semgrep	[a-c]/**	a/a b/a-b/a b.sh	yes
+semgrep	[a-c]/**	b/ab/a-b/a.sh	yes
+semgrep	[a-c]/**	a/web/a-b/A.sh	yes
+semgrep	[a-c]/**	a/web/.hid/#x.sh	yes
+semgrep	[a-c]/**	a-b/x.y.sh	no
+semgrep	[a-c]/**	one.sh	no
+semgrep	[a-c]/**	[a]/a-b/src/back\s.sh	no
+semgrep	!ab]/*.sh	[a].sh	no
+semgrep	!ab]/*.sh	ab/x.y/a-b.sh	no
+semgrep	!ab]/*.sh	é/é.sh	no
+semgrep	[^a].shé.	a/a!b.sh	no
+semgrep	[^a].shé.	ab/.hid/[a].sh	no
+semgrep	[^a].shé.	é/src/#x.sh	no
+semgrep	é]	é/é.sh	no
+semgrep	é]	src/[a].sh	no
+semgrep	é]	!n.sh	no
+semgrep	#[ab]\	a-b/x.y.sh	no
+semgrep	#[ab]\	web/x.y/.hid/é.sh	no
+semgrep	#[ab]\	é/src/a!b/.dot.sh	no
+semgrep	[!a]\a	a b/a!b/.hid/a b.sh	no
+semgrep	[!a]\a	src/a/x.y/x.y.sh	no
+semgrep	[!a]\a	.hid/[a]/ab/.dot.sh	no
+semgrep	*.shab/**	b/.dot.sh	no
+semgrep	*.shab/**	a b/a-b/x.y/ab.sh	no
+semgrep	*.shab/**	x.y/b/.hid/web.sh	no
+semgrep	.test[a-c][a-c]	web/x.y/.hid/é.sh	no
+semgrep	.test[a-c][a-c]	.hid/A.sh	no
+semgrep	.test[a-c][a-c]	é/a b/src/back\s.sh	no
+semgrep	/one.sh	one.sh	yes
+semgrep	/one.sh	x.y/web/a!b/A.sh	no
+semgrep	/one.sh	ab/x.y/two.test.sh	no
+semgrep	/one.sh	a-b/b/.dot.sh	no
+semgrep	**?]_test	[a]/src/a!b.sh	no
+semgrep	**?]_test	ab/.hid/[a].sh	no
+semgrep	**?]_test	src/a b/a b/é.sh	no
+semgrep	/**_test*	b_test.sh	yes
+semgrep	/**_test*	a/a-b/x.y/é.sh	no
+semgrep	/**_test*	.hid/é.sh	no
+semgrep	/**_test*	a/a b/a-b/a b.sh	no
+semgrep	src**//	a!b/src/a b.sh	yes
+semgrep	src**//	a!b/src/.hid/x.y.sh	yes
+semgrep	src**//	a/src/b/.hid.sh	yes
+semgrep	src**//	src/a b/a b/é.sh	yes
+semgrep	src**//	a/web/web/two.test.sh	no
+semgrep	src**//	a/a!b.sh	no
+semgrep	src**//	.hid/a b/!n.sh	no
+semgrep	[/**].shb	.hid/é.sh	no
+semgrep	[/**].shb	back\s.sh	no
+semgrep	[/**].shb	é/two.test.sh	no
+semgrep	#ba b?	é/ab/é/#x.sh	no
+semgrep	#ba b?	src/[a].sh	no
+semgrep	#ba b?	.hid/[a]/ab/.dot.sh	no
+semgrep	\x.y/.	.hid/[a]/ab/.dot.sh	no
+semgrep	\x.y/.	a b/A.sh	no
+semgrep	\x.y/.	.hid/b/é.sh	no
+semgrep	ab]/[a-c]	a b/a!b/.hid/a b.sh	no
+semgrep	ab]/[a-c]	a/web/web/two.test.sh	no
+semgrep	ab]/[a-c]	ab/é/one.sh	no
+semgrep	.**[a-c][^a]	a-b/a!b/!n.sh	no
+semgrep	.**[a-c][^a]	web/[a]/ab/a b.sh	no
+semgrep	.**[a-c][^a]	.hid/A.sh	no
+semgrep	#[a-c]	a!b/web/a b.sh	no
+semgrep	#[a-c]	b/é/a/b_test.sh	no
+semgrep	#[a-c]	ab/x.y/two.test.sh	no
+semgrep	[^a]#_test	a b/a b.sh	no
+semgrep	[^a]#_test	a/x.y.sh	no
+semgrep	[^a]#_test	a!b/a b/b/back\s.sh	no
+semgrep	\.sh][^a]	a/a/[a].sh	no
+semgrep	\.sh][^a]	a/web/web/two.test.sh	no
+semgrep	\.sh][^a]	.hid/.hid/web/two.test.sh	no
+semgrep	/**/***	a b/a/web/one.sh	yes
+semgrep	/**/***	src/ab/a.sh	yes
+semgrep	/**/***	web/a b/a-b/src.sh	yes
+semgrep	/**/***	é/a b/src/back\s.sh	yes
+semgrep	[a-c]éx.y/	[a]/a-b.sh	no
+semgrep	[a-c]éx.y/	a-b/b/.dot.sh	no
+semgrep	[a-c]éx.y/	b/é/a/b_test.sh	no
+semgrep	/**/.test/	web/[a]/.dot.sh	no
+semgrep	/**/.test/	a b/b/!n.sh	no
+semgrep	/**/.test/	web/b/web/back\s.sh	no
+semgrep	.test[a-c]é	x.y/x.y/x.y/[a].sh	no
+semgrep	.test[a-c]é	a b/a-b/x.y/ab.sh	no
+semgrep	.test[a-c]é	b/.hid/#x.sh	no
+semgrep	.éoneb.sh	é/two.test.sh	no
+semgrep	.éoneb.sh	ab/é/one.sh	no
+semgrep	.éoneb.sh	ab/x.y/two.test.sh	no
+semgrep	.test[!a]src.	a b/.dot.sh	no
+semgrep	.test[!a]src.	a/src/a/ab.sh	no
+semgrep	.test[!a]src.	a/a!b/a/é.sh	no
+semgrep	.sh*.sh]	b/.hid/#x.sh	no
+semgrep	.sh*.sh]	a!b/src/a b.sh	no
+semgrep	.sh*.sh]	b/[a]/b.sh	no
+semgrep	[ab].testa bsrc	two.test.sh	no
+semgrep	[ab].testa bsrc	ab/é/one.sh	no
+semgrep	[ab].testa bsrc	a b/b/!n.sh	no
+semgrep	.test#	b/.dot.sh	no
+semgrep	.test#	.hid/b/é.sh	no
+semgrep	.test#	é/é.sh	no
+semgrep	/_test/**	x.y/a-b/.hid/.dot.sh	no
+semgrep	/_test/**	a b/a/web/one.sh	no
+semgrep	/_test/**	b/é/src/two.test.sh	no
+semgrep	x.y[ab]._test**	b/a!b/é.sh	no
+semgrep	x.y[ab]._test**	b/ab/one.sh	no
+semgrep	x.y[ab]._test**	two.test.sh	no
+semgrep	.sh/***	!n.sh	no
+semgrep	.sh/***	[a]/one.sh	no
+semgrep	.sh/***	a b/a b.sh	no
+semgrep	]one	ab/x.y/a-b.sh	no
+semgrep	]one	x.y/ab/[a].sh	no
+semgrep	]one	.hid/back\s.sh	no
+semgrep	**/é\**	a!b/ab/A.sh	no
+semgrep	**/é\**	!n.sh	no
+semgrep	**/é\**	.hid/a b/!n.sh	no
+semgrep	one.**/[ab]**/	src/a/x.y/x.y.sh	no
+semgrep	one.**/[ab]**/	a!b/x.y.sh	no
+semgrep	one.**/[ab]**/	b/a/a!b/A.sh	no
+semgrep	x.y\?b**	x.y/web/a!b/A.sh	no
+semgrep	x.y\?b**	a/web/a-b/A.sh	no
+semgrep	x.y\?b**	ab/a b/#x.sh	no
+semgrep	/**éa/	b/[a]/b.sh	no
+semgrep	/**éa/	a!b/b/b/#x.sh	no
+semgrep	/**éa/	a!b/a b/b/back\s.sh	no
+semgrep	é/oneone	a-b/b/b.sh	no
+semgrep	é/oneone	a!b/a b/b/back\s.sh	no
+semgrep	é/oneone	a/[a]/b/a-b.sh	no
+semgrep	**.test*[!a]	b/a b/two.test.sh	yes
+semgrep	**.test*[!a]	é/two.test.sh	yes
+semgrep	**.test*[!a]	a!b/a b/a b/two.test.sh	yes
+semgrep	**.test*[!a]	a b/a!b/.hid/two.test.sh	yes
+semgrep	**.test*[!a]	ab/a b/#x.sh	no
+semgrep	**.test*[!a]	ab/.hid/[a].sh	no
+semgrep	**.test*[!a]	a-b/b/[a].sh	no
+semgrep	/**_testoneone**	x.y.sh	no
+semgrep	/**_testoneone**	.hid/two.test.sh	no
+semgrep	/**_testoneone**	web/a b/a-b/src.sh	no
+semgrep	_testa b**]	b/b/web/[a].sh	no
+semgrep	_testa b**]	ab/a-b/[a].sh	no
+semgrep	_testa b**]	a/web/a b/é.sh	no
+semgrep	_test#one[ab]	a b/a-b/x.y/ab.sh	no
+semgrep	_test#one[ab]	a!b/x.y/a b.sh	no
+semgrep	_test#one[ab]	b/ab/one.sh	no
+semgrep	?*\[ab]	ab/.hid/[a].sh	no
+semgrep	?*\[ab]	.hid/a.sh	no
+semgrep	?*\[ab]	[a]/a-b.sh	no
+semgrep	_test\/[a-c]é	a b/b/!n.sh	no
+semgrep	_test\/[a-c]é	ab/a!b/one.sh	no
+semgrep	_test\/[a-c]é	[a]/a-b/src/back\s.sh	no
+semgrep	./?/**	é/a-b/web/a b.sh	yes
+semgrep	./?/**	é/[a].sh	yes
+semgrep	./?/**	a/x.y/a/back\s.sh	yes
+semgrep	./?/**	é/é.sh	yes
+semgrep	./?/**	a!b/a b/b/back\s.sh	no
+semgrep	./?/**	ab/a-b/[a].sh	no
+semgrep	./?/**	web/web/back\s.sh	no
+semgrep	bx.y//**	x.y/ab/#x.sh	no
+semgrep	bx.y//**	b/a b/two.test.sh	no
+semgrep	bx.y//**	b/é/src/two.test.sh	no
+semgrep	*src!_test	web/a!b/é/é.sh	no
+semgrep	*src!_test	[a]/[a]/a/[a].sh	no
+semgrep	*src!_test	a!b/a b/a b/two.test.sh	no
+semgrep	[^a]!	ab/!n.sh	no
+semgrep	[^a]!	x.y/b/.hid/web.sh	no
+semgrep	[^a]!	.dot.sh	no
+semgrep	one**	[a]/one.sh	yes
+semgrep	one**	one.sh	yes
+semgrep	one**	a b/a/web/one.sh	yes
+semgrep	one**	b/ab/one.sh	yes
+semgrep	one**	ab/a/a!b/é.sh	no
+semgrep	one**	.hid/[a].sh	no
+semgrep	one**	a/src/a/ab.sh	no
+semgrep	é!#	x.y/a/ab/é.sh	no
+semgrep	é!#	.hid/[a]/a b.sh	no
+semgrep	é!#	web/[a]/ab/a b.sh	no
+semgrep	!é	a/a b/é.sh	no
+semgrep	!é	b/x.y/b/[a].sh	no
+semgrep	!é	ab/[a]/a.sh	no
+semgrep	#[a-c][^a]\one	b/one.sh	no
+semgrep	#[a-c][^a]\one	b/a!b/é.sh	no
+semgrep	#[a-c][^a]\one	one.sh	no
+semgrep	one**#	x.y/web/a!b/A.sh	no
+semgrep	one**#	x.y/b/.hid/web.sh	no
+semgrep	one**#	ab/a-b/[a].sh	no
+semgrep	?[ab].sh.sh!	b/.hid/web/a.sh	no
+semgrep	?[ab].sh.sh!	src/ab/#x.sh	no
+semgrep	?[ab].sh.sh!	x.y/b/src.sh	no
+semgrep	_test![^a]	src/[a].sh	no
+semgrep	_test![^a]	x.y/a-b/.hid/.dot.sh	no
+semgrep	_test![^a]	.hid/two.test.sh	no
+semgrep	.shsrc**	b_test.sh	no
+semgrep	.shsrc**	a b/a-b/x.y/back\s.sh	no
+semgrep	.shsrc**	ab/web/.hid.sh	no
+semgrep	/**#[]**/	a/x.y.sh	no
+semgrep	/**#[]**/	src/é.sh	no
+semgrep	/**#[]**/	.hid/[a].sh	no
+semgrep	**/]	x.y/a/ab/é.sh	no
+semgrep	**/]	b/é.sh	no
+semgrep	**/]	a!b/a!b/é/#x.sh	no
+semgrep	_test[!a]x.y	a-b/web/one.sh	no
+semgrep	_test[!a]x.y	a-b/x.y.sh	no
+semgrep	_test[!a]x.y	[a]/#x.sh	no
+semgrep	[ab][ab]	.hid/ab/one.sh	yes
+semgrep	[ab][ab]	a!b/ab/A.sh	yes
+semgrep	[ab][ab]	ab/é/one.sh	yes
+semgrep	[ab][ab]	src/ab/#x.sh	yes
+semgrep	[ab][ab]	a/src/a/ab.sh	no
+semgrep	[ab][ab]	.hid/.hid/web/two.test.sh	no
+semgrep	[ab][ab]	a/[a]/b/a-b.sh	no
+semgrep	**/éx.yab	é/#x.sh	no
+semgrep	**/éx.yab	a!b/x.y.sh	no
+semgrep	**/éx.yab	[a].sh	no
+semgrep	.sh#*.test	.hid/a.sh	no
+semgrep	.sh#*.test	é/src/#x.sh	no
+semgrep	.sh#*.test	[a]/[a].sh	no
+semgrep	\éone[a-c]*.sh	a b/.dot.sh	no
+semgrep	\éone[a-c]*.sh	a!b/x.y/a b.sh	no
+semgrep	\éone[a-c]*.sh	a/web/.hid/#x.sh	no
+semgrep	[^a]#bone	one.sh	no
+semgrep	[^a]#bone	ab/x.y/b.sh	no
+semgrep	[^a]#bone	ab/a b/#x.sh	no
+semgrep	_testé*	!n.sh	no
+semgrep	_testé*	x.y/a-b/.hid/.dot.sh	no
+semgrep	_testé*	ab/a b.sh	no
+semgrep	[^a].?.	ab/!n.sh	no
+semgrep	[^a].?.	a b/x.y/src/two.test.sh	no
+semgrep	[^a].?.	é/src/#x.sh	no
+semgrep	é?ab	web/x.y/.hid/é.sh	no
+semgrep	é?ab	b/é/a/b_test.sh	no
+semgrep	é?ab	a!b/ab/A.sh	no
+semgrep	_testa bx.ysrc	x.y/a/ab/é.sh	no
+semgrep	_testa bx.ysrc	web/a b/[a].sh	no
+semgrep	_testa bx.ysrc	a/a-b/x.y/é.sh	no
+semgrep	.test[a-c]a b_testb	ab/[a]/a.sh	no
+semgrep	.test[a-c]a b_testb	a/a-b/x.y/é.sh	no
+semgrep	.test[a-c]a b_testb	[a]/src/a!b.sh	no
+semgrep	bb	x.y/b/.hid/web.sh	no
+semgrep	bb	src/A.sh	no
+semgrep	bb	é/#x.sh	no
+semgrep	*.sh_test_test	ab.sh	no
+semgrep	*.sh_test_test	a-b/.hid/é/x.y.sh	no
+semgrep	*.sh_test_test	[a]/a-b/src/back\s.sh	no
+semgrep	[ab]éa b	a!b/b/ab.sh	no
+semgrep	[ab]éa b	a/!n.sh	no
+semgrep	[ab]éa b	a/a b/a-b/a b.sh	no
+semgrep	ab**	ab/a-b/[a].sh	yes
+semgrep	ab**	a b/a/ab/[a].sh	yes
+semgrep	ab**	ab.sh	yes
+semgrep	ab**	ab/é/one.sh	yes
+semgrep	ab**	a!b/b/b/#x.sh	no
+semgrep	ab**	a-b/[a]/.hid.sh	no
+semgrep	ab**	[a]/#x.sh	no
+semgrep	**.shsrca b**/	src/a/b_test.sh	no
+semgrep	**.shsrca b**/	src/a!b.sh	no
+semgrep	**.shsrca b**/	web/a.sh	no

@@ -1,4 +1,5 @@
-// Two thousand answers from the version before: which pattern, in which dialect, matches which path.
+// Semgrep also lets `[!a]` stand for a slash in the middle of a name, which Git does not. That one is not kept.
+// Answers from the version before, and from Semgrep 1.179.0 itself for its `--exclude`: which pattern, in which dialect, matches which path.
 namespace paths
 
 test "patterns match what they always did" {
@@ -7,11 +8,11 @@ test "patterns match what they always did" {
     for row in rows.lines() {
         let f = row.split("\t")
         if f.len() != 4 { continue }
-        let got = match f[0] { "shell" => wild(f[1], f[2]), "ignore" => ignored(f[2], [f[1].clone()]), _ => Glob.of(f[1])?.matches(f[2]) }
+        let got = match f[0] { "shell" => wild(f[1], f[2]), "ignore" | "semgrep" => ignored(f[2], [f[1].clone()]), _ => Glob.of(f[1])?.matches(f[2]) }
         assert "$row ${if got { "yes" } else { "no" }}" == "$row ${f[3]}"
         checked += 1
     }
-    assert checked == 1_980
+    assert checked == 2_965
 }
 
 test "braces that stand for too many patterns are refused, never cut short" {
@@ -27,4 +28,11 @@ test "no pattern is slow" {
 test "an input is split at commas and lines, but not inside braces" {
     assert patterns("a, {b,c} , d\n# note\n\ne") == ["a", "{b,c}", "d", "e"]
     assert listed(" a ,\n b,, ") == ["a", "b"]
+}
+
+test "a later pattern takes an earlier one back, but not out of a hidden folder" {
+    let patterns: Vec<str> = ["*.sh", "!keep.sh", "lib/", "!lib/keep.sh", "# a note", "\\#x"]
+    for (path, hidden) in [("a.sh", true), ("b/keep.sh", false), ("lib/keep.sh", true), ("lib", false), ("# a note", false), ("#x", true)] {
+        assert "$path ${ignored(path, patterns)}" == "$path $hidden"
+    }
 }

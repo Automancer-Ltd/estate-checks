@@ -16,7 +16,8 @@ test "waiting without an end is found, and each way to end it is known" {
         ("$made; let child = try { std.sys.spawn_stdin(c)? } catch { _ => return }; std.sys.PipeChild.close(move child)?", "process-no-timeout"),
         ("$start; child.write_all(b)?; loop { child.read_stdout_within(mut out, 5)?; now() }", "process-late-timeout"),
         ("std.sys.Net.connect(addr, .None)?", "connect-no-timeout"),
-        ("http.Limits { total_ms: 0 }", "http-no-timeout"),
+        ("http.ClientTimeout { total_ms: 0, idle_ms: 0 }", "http-no-timeout"),
+        ("http.ClientTimeout { idle_ms: 0, connect_ms: 5, total_ms: 0, ..http.ClientTimeout.default() }", "http-no-timeout"),
         // Right, each for its own reason.
         ("$made; std.sys.timeout(mut c, 5); std.sys.Process.run(c)?", ""),
         ("$made; c.timeout_ns = LIMIT; std.sys.Process.run(c)?", ""),
@@ -31,7 +32,11 @@ test "waiting without an end is found, and each way to end it is known" {
         ("$start; loop { child.read_stdout_within(mut out, 5)? }; child.write_all(b)?", ""),
         ("$start; file.close()?", ""),
         ("std.sys.Net.connect(addr, .Some(std.os.Timespec { sec: 10, nsec: 0 }))?", ""),
-        ("http.Limits { total_ms: 5 }", ""),
+        ("http.ClientTimeout { total_ms: 5, idle_ms: 0 }", ""),
+        // A silence still ends after 30 seconds, or after 9.
+        ("http.ClientTimeout { total_ms: 0 }", ""),
+        ("f(http.ClientTimeout { total_ms: 0, idle_ms: 9_000 }, http.ClientTimeout { idle_ms: 0 })", ""),
+        ("std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?", ""),
         ("\"std.sys.Net.connect(addr, .None)\"", ""),
     ] {
         assert "$body => ${told("fn a() { $body }", { c => endless_waits(c) })?}" == "$body => $want"
@@ -53,7 +58,15 @@ test "a file that cannot be read is no empty one, and is not gone" {
         ("std.sys.Fs.read_text(path) catch { _ => \"\" }", true),
         ("std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return [] }", true),
         ("if std.sys.Fs.exists(path) ?? false { a() }", true),
+        ("if !(std.sys.Fs.exists(path) ?? false) { return }", true),
+        ("parse(std.sys.Fs.read_text(path) ?? \"\") ?? none", true),
+        ("shown(std.sys.Fs.read_text(path) ?? \"\")?", true),
+        ("std.sys.Fs.list(\"/process\") ?? []", true),
         // Right, each for its own reason.
+        ("if !(std.sys.Fs.exists(path) ?? false) { fail Missing {} }", false),
+        ("std.json.Value.parse(std.sys.Fs.read_text(path) ?? \"\")?", false),
+        ("std.json.decode<Vec<Fact>>(std.sys.Fs.read_text(path) ?? \"\")?", false),
+        ("std.sys.Fs.list(\"/proc\") ?? []", false),
         ("std.sys.Fs.read_text(path)?", false),
         ("std.sys.Fs.read_text(path) ?? \"none\"", false),
         ("std.sys.Fs.read_text(path) ?? return .None", false),

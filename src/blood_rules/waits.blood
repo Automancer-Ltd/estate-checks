@@ -50,6 +50,22 @@ fn endless_waits(c: Code) -> Vec<Fault> {
     out
 }
 
+/// `: 0`.
+fn is_zero(c: Code, at: u64) -> bool { c.is(at, ":") && c.text(at + 1) == "0" }
+/// Whether `idle_ms: 0` stands beside it, before or after, in the same braces. Left out, it ends a silence after 30 seconds.
+fn lets_silence_last(c: Code, from: u64) -> bool {
+    let a = from
+    while a > 0 && !c.is(a, "{") { a -= 1 }
+    if !c.is(a, "{") { return false }
+    for i in a..c.other_end(a) { if c.text(i) == "idle_ms" && is_zero(c, i + 1) { return true } }
+    false
+}
+/// `SocketAddr.localhost(..)`: this machine answers or refuses at once.
+fn is_this_machine(c: Code, from: u64, to: u64) -> bool {
+    for i in from..to { if c.is(i, "localhost") && c.is(i + 1, "(") { return true } }
+    false
+}
+
 /// Takes in the name at `k`, with what stands behind it.
 fn look(c: Code, k: u64, mut w: Waiting, mut out: Vec<Fault>) {
     let last = c.chain_end(k)
@@ -57,8 +73,8 @@ fn look(c: Code, k: u64, mut w: Waiting, mut out: Vec<Fault>) {
     let word = c.text(last)
     let open = last + 1
     if word == "timeout_ns" && (c.is(open, ":") || c.is(open, "=")) && c.text(open + 1) != "0" { w.limited = true }
-    if word == "total_ms" && c.is(open, ":") && c.text(open + 1) == "0" {
-        out.push(c.fault(HTTP, c.place(last), "`total_ms: 0` turns the time limit of this request off: a server that stalls holds this program for ever. Give a limit, or leave the field out to keep 60 seconds."))
+    if word == "total_ms" && is_zero(c, open) && lets_silence_last(c, open + 2) {
+        out.push(c.fault(HTTP, c.place(last), "With `total_ms: 0` and `idle_ms: 0` this request has no time limit: a server that stalls holds this program for ever. Give one of them a limit, or leave one out to keep its own."))
     }
     if name == "std.sys.Command" && c.is(open, "{") { w.made = true }
     if !c.is(open, "(") { return }
@@ -75,7 +91,7 @@ fn look(c: Code, k: u64, mut w: Waiting, mut out: Vec<Fault>) {
     }
     if name.ends_with("Process.run") || name.ends_with("Process.run_status") { w.runs.push(k) }
     if name.ends_with(".timeout") || word == "with_timeout" { w.limited = true }
-    if name.ends_with("Net.connect") && c.is(close - 1, "None") {
+    if name.ends_with("Net.connect") && c.is(close - 1, "None") && !is_this_machine(c, open, close) {
         out.push(c.fault(CONNECT, c.place(k), "This connection has no time limit: a host that never answers holds this program for ever. Pass `.Some(std.os.Timespec { sec: 10, nsec: 0 })` in place of `.None`."))
     }
     if w.starts.is_none() || !(name == "${w.child}.$word" || name.ends_with("IoChild.$word") || name.ends_with("PipeChild.$word")) { return }

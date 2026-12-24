@@ -22,21 +22,21 @@ test "each engine that cannot be had says why" {
             (e.of(no_gzip), sent(no_gzip), folder.clone(), "the made-up archive cannot be unpacked"),
             (e.of(no_tar), sent(no_tar), folder.clone(), "the made-up archive is damaged"),
             (Engine { member: "other", ..e.of(whole) }, sent(whole.clone()), folder.clone(), "the made-up archive holds no program"),
-            (Engine { sum: "0", ..e.of(whole) }, sent(whole.clone()), folder.clone(), "the made-up program is not the one that was reviewed"),
+            (Engine { sum: "0".repeat(64), ..e.of(whole) }, sent(whole.clone()), folder.clone(), "the made-up program is not the one that was reviewed"),
             (Engine { size: 1, ..e.of(whole) }, sent(whole.clone()), folder.clone(), "what was fetched for made-up is not the release that was reviewed, so it was not run"),
             // A file stands where the folder should be.
             (e.of(whole), sent(whole.clone()), "$folder/it", "made-up could not be saved on the disk of this runner"),
             (e.clone(), Ran { end: .TimeOut, out: [] }, folder.clone(), "made-up 1 could not be fetched in 2 tries (no answer in 20 seconds)"),
             (e, Ran { end: .Code { code: 6 }, out: [], err: "curl: (6) no such host\nmore" }, folder, "made-up 1 could not be fetched in 2 tries (curl: (6) no such host)"),
         ]
-        for (engine, answer, cache, want) in rows {
+        for (engine, answer, cache, want) in move rows {
             let got = provide { std.sys.Env.Test, Says([("curl", answer)]) } {
                 std.sys.Env.Test.set("RUNNER_TOOL_CACHE", cache)
                 why_engine(try ready(engine))
             }
             assert got == want
         }
-        assert provide { std.sys.Env.Test, Says([]) } { why_engine(try ready(SOME)) } == "oxlint could not be fetched: curl could not be started"
+        assert provide { std.sys.Env.Test, Says([]) } { why_engine(try ready(Engine { sum: "0".repeat(64), ..SOME.clone() })) } == "oxlint could not be fetched: curl could not be started"
     }
 }
 
@@ -58,7 +58,7 @@ test "each engine answer that cannot be used says why" {
 }
 
 test "each git answer that cannot be used says why" {
-    assert provide { Says([("git ls-files", ran("words"))]) } { why_git(try tracked("/")) } == "git ls-files gave a line nobody can read"
+    assert provide { Says([("git ls-files", ran("words\0"))]) } { why_git(try tracked("/")) } == "git ls-files gave a line nobody can read"
     for out in ["M\0", "R100\0old\0"] { assert provide { Says([("git diff", ran(out))]) } { why_git(try touched("/", "base")) } == "git diff stopped short" }
     for (out, want) in [("words and words and more\n", "git cat-file gave an answer nobody can read"), ("aaaa blob many\n", "git cat-file gave no size"), ("aaaa blob 9\nabc\n", "git cat-file stopped short")] {
         assert provide { Says([("git cat-file", ran(out))]) } { why_git(try at_base("/", "base", ["a"])) } == want

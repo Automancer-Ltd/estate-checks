@@ -119,7 +119,7 @@ What `blood check`, `blood lint` and `blood test` accept, and should not. A repo
 | `blood-package-unlisted` | A package that is used and not listed in `package.blood`. Blood then holds it to no limit, even under `caps: []` | Yes |
 | `blood-process-no-timeout` | A function that makes a command and waits for it with no limit. One that arrives as an argument is its maker's business | No |
 | `blood-process-late-timeout` | A limit that starts only after the input is written. Whether the input is small enough to be safe cannot be seen, so the message says when it is | No |
-| `blood-connect-no-timeout`, `blood-http-no-timeout` | `Net.connect` given `.None`, and `total_ms: 0` | No |
+| `blood-connect-no-timeout`, `blood-http-no-timeout` | `Net.connect` given `.None`, and `total_ms: 0` beside `idle_ms: 0` | No |
 | `blood-unreadable-taken-as-empty` | `Fs.read_text(..) ?? ""` and its like: a refused permission looks like an empty file | No |
 | `blood-closure-keeps-its-layer` | A closure called inside `provide`, which never sees what is provided there. Often harmless, and nobody can tell from outside | No |
 | `blood-toolchain-unpinned` | A project that names no compiler version | No |
