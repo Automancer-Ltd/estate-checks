@@ -167,9 +167,12 @@ pub fn Command.option(c: Command, from: u64, short: u8, long: str, with_value: s
 /// The word after a program that says what to do: `install` in `pip3 --quiet install x`. An option may take the word after it, so the word after
 /// one is only perhaps the one, and the next is asked too.
 pub fn Command.is_told(c: Command, from: u64, orders: [str]) -> bool {
-    let after_option = false
+    let (after_option, filled_in) = (false, false)
     for i in from..c.words.len() {
         let w = c.words[i].text
+        // What a variable or an expression gives may be options: `npm $$FLAGS ci`, `npm $${{ inputs.flags }} ci`.
+        if filled_in { filled_in = !w.contains("}}"); continue }
+        if w.starts_with("$") { filled_in = w.contains("{{") && !w.contains("}}"); after_option = true; continue }
         if w.starts_with("-") { after_option = !w.contains("="); continue }
         if orders.any({ o => o == w }) { return true }
         if !after_option { return false }

@@ -20,11 +20,11 @@ Before: Semgrep.
 | `python-httpx-no-timeout` | 33 | 1 | 0 | A client with a made-up transport, which never leaves the program |
 | `python-urllib-no-timeout` | 10 | 0 | 0 |  |
 | `python-subprocess-no-timeout` | 520 | 0 | 5 | Semgrep ran out of time on one large file |
-| `shell-curl-no-timeout` | 115 | 14 | 9 | Before: `--max-time` on a continued line, false alarms. Now: 8 are `until curl ...`, where Semgrep does not look, and it read one file only in part |
-| `shell-wget-no-timeout` | 3 | 0 | 0 |  |
-| `workflow-curl-no-timeout` | 31 | 3 | 0 | `--max-time` on a continued line: false alarms |
+| `shell-curl-no-timeout` | 115 | 14 | 22 | Before: `--max-time` on a continued line, false alarms. Now: 8 are `until curl ...`, 13 stand in a `case`, a `trap`, a function with `<(..)` or text for `bash -c`, where Semgrep does not look, and it read one file only in part |
+| `shell-wget-no-timeout` | 3 | 0 | 1 | Behind `docker compose exec`, over two lines |
+| `workflow-curl-no-timeout` | 30 | 4 | 0 | False alarms: 3 have `--max-time` on a continued line, and 1 is `apt-get install curl` |
 | `workflow-wget-no-timeout` | 0 | 0 | 0 |  |
-| **All** | 2,353 | 18 | 146 |  |
+| **All** | 2,352 | 19 | 160 |  |
 
 On 346 pull requests rebuilt from history, compared with their base: 171 in both, 1 only before (`--max-time` on a continued line) and
 1 only now (`promisify(execFile)`).

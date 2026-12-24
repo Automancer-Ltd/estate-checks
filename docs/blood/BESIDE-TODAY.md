@@ -32,7 +32,7 @@ any line says that something is missing or poorer.
 | Today | Ours | Missing or poorer | Better | Seen in |
 |---|---|---|---|---|
 | Hanging calls with `fail-on-findings: true`, or that check not running | the same | no | And a file that could not be read | `strict`, `unread-strict` |
-| An install with no time limit, a workflow that cannot be parsed, a damaged or missing allowlist | the same | no | A `timeout` counts only for the command it stands before, and `timeout-minutes` only when it is a number over 0. `apt-get -y install` is seen too | `install`, `unread`, `install-damaged`, `installs_tests.blood` |
+| An install with no time limit, a workflow that cannot be parsed, a damaged or missing allowlist | the same | no | A `timeout` counts only for the command it stands before, and `timeout-minutes` only when it is a number over 0. `apt-get -y install` is seen too | `install`, `unread`, `install-damaged`, `src/workflows/installs_tests.blood` |
 | `disk-ready` when the disk does not arrive in time: exit code 1 | the same | no | Says when the program that looks could not run | `disk-never` |
 | Semgrep that cannot be installed | Cannot happen | no | Broke the promise that findings only warn | `no-program` |
 | A step that fails ends the action: the checks after it do not run | Every check runs, and the job still fails | no | One failure no longer hides the others | `strict` |
@@ -60,7 +60,7 @@ any line says that something is missing or poorer.
 | Files over 1 MB are skipped without a word | Every size is read | no | Nothing is passed over in silence | `kinds` |
 | A file Semgrep cannot parse is skipped, mostly without a word | It is named in the log and the summary | no |  | `unread`, `files` |
 | A call counts as new when the base has no such call where the branch left it | the same | no | fallow and the workflow check do the same, so nobody is told of what the base mended meanwhile | `fair_tests.blood` |
-| `timeout: 0`, or `undefined`, passes for a limit | It is none | no | To axios and Node, 0 means no limit | `origins_tests.blood` |
+| `timeout: 0`, or `undefined`, passes for a limit | It is none | no | To axios and Node, 0 means no limit | `src/calls/origins_tests.blood` |
 | `exclude-paths hides server code` | the same | no |  | `exclude` |
 | Two calls of one rule on one line count as one finding | Each counts, with a row of its own | no | Mending one no longer hides the other | `limits_tests.blood` |
 
@@ -163,7 +163,7 @@ Full, core and none are the tiers `standard`, `core` and `none`.
 | Full: test setup; a helper of several tests or of none; no test names the file; a test that could not be read | the same | no |  | `tier-reasons` |
 | Core: `small change`, with the number of tests that name it | the same | no |  | `tier-reasons`, `tier-small` |
 | Core: `docs read by code: F (READER)` | the same | no | A reader that is not in the checkout means the full suite | `tier-reasons` |
-| None: only documents that no code reads | the same | no | A program that lists a folder, uses a pattern or fills a name into a path reads every document it could match. A list of what to leave out reads none | `tier-reasons`, `tier-docs`, `listings_tests.blood` |
+| None: only documents that no code reads | the same | no | A program that lists a folder, uses a pattern or fills a name into a path reads every document it could match. A list of what to leave out reads none | `tier-reasons`, `tier-docs`, `src/tier/listings_tests.blood` |
 | None: a push whose tree passed as a pull request | the same | no |  | `tier-merged` |
 | Full: a push with no such pass, a tag, a dispatch, any other event | the same | no |  | `tier-push`, `tier-tag`, `tier-dispatch`, `tier-reasons` |
 | Full: `could not classify (PythonError: ...)` | `could not classify`, with the reason in words | no | Also when GitHub leaves out a page of files | `tier-doubts` |

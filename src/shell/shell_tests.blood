@@ -60,7 +60,8 @@ test "an option is one only where the program would take it for one" {
 test "the word that says what to do is found behind options" {
     for (text, want) in [
         ("pip install x", true), ("pip --quiet install x", true), ("pip --proxy p install x", true), ("pip --proxy=p install x", true), ("pip -q -q install", true),
-        ("pip show install", false), ("pip download x install", false), ("pip", false), ("pip --proxy a b install", false),
+        ("pip $$FLAGS install x", true), ("pip $${{ inputs.flags }} install x", true), ("pip $${{ inputs.a }} $${{ inputs.b }} install x", true),
+        ("pip show $$X install", false), ("pip $${{ inputs.install }}", false), ("pip show install", false), ("pip download x install", false), ("pip", false), ("pip --proxy a b install", false),
     ] {
         assert "$text ${all(text)?[0].is_told(1, ["install"])}" == "$text $want"
     }

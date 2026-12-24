@@ -110,6 +110,13 @@ test "a pull request is told of the workflow warnings it adds, and a push of all
             let all = match what { "one rule more" => "9", "one workflow more" | "a file that becomes a workflow" => "12", _ => "8" }
             assert "$what, all: ${whole.output("workflow-warnings-count")}" == "$what, all: $all"
         }
+        // Only an organisation has machines of its own to name.
+        for (owner, told) in [("Organization", true), ("User", false), ("", true)] {
+            let one = World.new("standards-owner", [(".github/workflows/bad.yml", CLEAN_WORKFLOW.replace("self-hosted", "ubuntu-latest"))], [], "")?
+            let event = "{\"repository\": {\"default_branch\": \"main\", \"owner\": {\"type\": \"$owner\"}}}"
+            let o = one.run(Caller { event_name: "push", event, inputs: [("check-fallow", "false"), ("check-lint", "false"), ("check-installs", "false")] })?
+            assert "$owner ${o.log.contains("runs-on names a hosted runner label")}\n${o.log}" == "$owner $told\n${o.log}"
+        }
         // Another commit to compare with, which has them all.
         let named = World.new("standards-named", before, [(".github/workflows/bad2.yml", BAD_WORKFLOW)], "")?
         let head = named.sh("git -C work rev-parse HEAD")?.trim().clone()
