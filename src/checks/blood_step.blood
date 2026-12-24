@@ -42,15 +42,15 @@ fn never_run(r: Run, all: blood_rules.Project, tests: Vec<(str, u64)>, files: Ve
     }
     let (out, unknown) = (Vec<Found>.new(), Vec<str>.new())
     if counts.is_empty() { return (out, unknown) }
-    let (said, absent) = orders(r, files)
+    let (said, unseen) = orders(r, files)
     for i in 0..all.packages.len() {
         let p = all.packages[i]
         let n = counts.get_cloned(i) ?? 0
         let path = "${p.folder}/package.blood"
         if n == 0 || paths.ignored(path, excludes) || said.any({ o => o.tests(p.folder) }) { continue }
         let (note, allowed) = match p.says.untested { .Because { reason } => ("", reason.clone()), .NoReason => (NO_REASON, ""), .No => ("", "") }
-        if absent > 0 && allowed.is_empty() {
-            unknown.push("Nobody knows whether anything runs the $n test(s) of ${p.folder}: $absent script(s) or workflow(s) that may are not in this checkout.")
+        if unseen > 0 && allowed.is_empty() {
+            unknown.push("Nobody knows whether anything runs the $n test(s) of ${p.folder}: $unseen script(s) or workflow(s) that may are not in this checkout, or cannot be read.")
             continue
         }
         out.push(Found { rule: blood_rules.NEVER_RUN, path, line: p.says.at, message: "${blood_rules.never_run(p, n)}$note", allowed })
@@ -69,18 +69,18 @@ fn Order.tests(o: Order, folder: str) -> bool {
     if o.docker is .Some(own) && own == folder && o.line.contains("blood test") { return true }
     names_folder(o.line, folder) || (folder.contains("/") && names_folder(o.line, "${paths.folder(folder)}/*"))
 }
-/// All such lines, and how many files that may hold more are not in this checkout. A document runs nothing.
+/// All such lines, and how many files that may hold more are not in this checkout or cannot be read. A document runs nothing.
 fn orders(r: Run, files: Vec<Tracked>) -> (Vec<Order>, u64) needs { std.sys.Fs } {
     let out: Vec<Order> = []
-    let absent: u64 = 0
+    let unseen: u64 = 0
     for t in files {
         let in_docker = paths.file_name(t.path).starts_with("Dockerfile")
         if !t.runs && !in_docker && !is_script(t.path) && !(match paths.ending(t.path) { ".sh" | ".bash" | ".yml" | ".yaml" | ".json" | ".toml" | ".py" => true, _ => paths.file_name(t.path) is "Makefile" | "justfile" }) {
             continue
         }
-        if size_of("${r.root}/${t.path}").is_none() { absent += 1; continue }
-        // estate-checks-allow: blood-unreadable-taken-as-empty - one that cannot be read is no proof that the tests run
-        let text = source.text(std.sys.Fs.read("${r.root}/${t.path}") ?? [], 0, std.u64.MAX)
+        if size_of("${r.root}/${t.path}").is_none() { unseen += 1; continue }
+        let bytes = std.sys.Fs.read("${r.root}/${t.path}") catch { std.sys.IoError { .. } => { unseen += 1; continue } }
+        let text = source.text(bytes, 0, std.u64.MAX)
         if !text.contains("blood test") { continue }
         for line in text.lines() {
             if line.trim_start().starts_with("#") || !["blood test", "cd ", "working-directory:", "for ", "COPY "].any({ w => line.contains(w) }) {
@@ -89,7 +89,7 @@ fn orders(r: Run, files: Vec<Tracked>) -> (Vec<Order>, u64) needs { std.sys.Fs }
             out.push(Order { line: line.clone(), docker: if in_docker { .Some(paths.folder(t.path)) } else { .None } })
         }
     }
-    (out, absent)
+    (out, unseen)
 }
 fn is_in_name(c: u8) -> bool { source.is_word(c) || c == '-' || c == '.' }
 /// Whether a line has this path as a whole one: not `pkg/ab` for `pkg/a`, nor `my-pkg/a`.
@@ -162,7 +162,7 @@ fn blood_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, std
     }
     for f in found { if blood_rules.fails_job(f.rule) { annotate(.Error, f.path, f.line, "Blood: ${f.rule}", f.message) } }
     // The manifests are named already, each with an error of its own.
-    Cover { unread: read.unread.clone(), ..cover.clone() }.tell(BLOOD_TITLE, false)
+    let told = Cover { unread: read.unread.clone(), ..cover.clone() }.tell(BLOOD_TITLE, false)
     annotate_first([f.clone() for f in found if !blood_rules.fails_job(f.rule)], "Blood")
     let p = Page.titled(BLOOD_HEADING)
     p.line("What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns${if compares { ", on lines this pull request adds" } else { "" }}.")
@@ -170,7 +170,7 @@ fn blood_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, std
     p.verdict(v, "No findings in ${cover.read} file(s).", what)
     if found.len() > 0 {
         p.line("")
-        p.of_all(found.len() - failing, one_if(!read.unread.is_empty()))
+        p.of_all(found.len() - failing, told)
         p.table(["Where", "Rule", "What to do"], [[code_cell("${f.path}:${f.line}"), code_cell(f.rule), cell(f.message)] for f in found])
         p.line("")
         p.line("If one is meant, say why on its line or right above: `// estate-checks-allow: <rule> - <reason>`.")

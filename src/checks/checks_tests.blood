@@ -268,8 +268,9 @@ fn listing(paths_: [str]) -> Vec<(str, Ran)> { [("git ls-files", ran(std.text.jo
 fn warned(files: Vec<str>) -> str fails { std.sys.IoError } {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, Says(listing(files)) } {
         for f in files { std.sys.Fs.make_dir_all("/r/${paths.folder(f)}")?; std.sys.write_text("/r/$f", if f.ends_with("act.ts") { "\"use server\"\n" } else if f.ends_with("act2.ts") { "'use server'\n" } else { "x\n" })? }
-        let _ = warn_of_hidden_servers(Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }, ["a/**"])
-        std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+        let n = warn_of_hidden_servers(Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }, ["a/**"])
+        let said = std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+        if said.lines().len() == n { said } else { "$n warnings are counted, and said is:\n$said" }
     }
 }
 test "server code that an exclusion hides is told of, and beyond ten how many there are" {
@@ -286,12 +287,12 @@ test "server code that an exclusion hides is told of, and beyond ten how many th
 
 test "hidden files that nobody could read, or list, are said to be unknown" {
     let r = Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }
-    let said = provide { std.sys.MemFs, std.sys.Stdio.Capture, Says(listing(["a/gone.ts", "a/folder.ts"])) } {
-        std.sys.Fs.make_dir_all("/r/a/folder.ts")?
+    let said = provide { std.sys.MemFs, std.sys.Stdio.Capture, Says(listing(["a/gone.ts", "a/folder.ts", "a/other.ts"])) } {
+        for d in ["/r/a/folder.ts", "/r/a/other.ts"] { std.sys.Fs.make_dir_all(d)? }
         let _ = warn_of_hidden_servers(r, ["a/**"])
         std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
     }
-    assert said.contains("::1 file(s) that exclude-paths skips could not be read")
+    assert said.contains("::2 file(s) that exclude-paths skips could not be read")
     let refused: Vec<(str, Ran)> = [("git ls-files", Ran { end: .Code { code: 128 }, out: [] })]
     let unlisted = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, std.sys.Stdio.Capture, Says(refused) } {
         let _ = warn_of_hidden_servers(r, ["a/**"])
@@ -442,6 +443,31 @@ test "a partial clone whose changes git cannot list says so" {
         std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
     }
     assert said.contains("Could not see which old files this partial clone left out")
+    // The changed files are listed. Only the commits in between are not, which other checks say for themselves.
+    let half = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, InTurn([ran("base\n"), ran("true\n"), ran("base\n"), ran(""), Ran { end: .Killed, out: [] }]) } {
+        let _ = base_step(r, "")
+        std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+    }
+    assert half == ""
+}
+
+test "a script that is not here, or that nobody can read, may run the tests" {
+    let files = [Tracked { path: p.clone(), runs: false } for p in ["here.sh", "gone.sh", "shut\0.sh", "notes.md"]]
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/r")?
+        std.sys.write_text("/r/here.sh", "cd pkg/a && blood test\n")?
+        let (said, unseen) = orders(Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }, files)
+        assert unseen == 2 && said.len() == 1 && said[0].tests("pkg/a") && !said[0].tests("pkg/b")
+    }
+}
+
+fn in_folder(root: str) -> Run { Run { root: root.clone(), event: "", base: "", home: "", owner: "", branch: "", repository: "" } }
+test "Blood code that cannot be looked at is taken to be there" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/r")?
+        assert blood_unlisted(in_folder("/r"), "why") == 0 && blood_unlisted(in_folder("/r\0"), "why") == FAIL_JOB
+        assert is_blood_root("/r", "a/package.blood") && !is_blood_root("/r\0", "a/package.blood")
+    }
 }
 
 test "a folder is named by its whole path, wherever it stands on the line" {

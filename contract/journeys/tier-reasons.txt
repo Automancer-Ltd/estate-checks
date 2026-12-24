@@ -33,6 +33,7 @@ a-config-left-out: standard: small change: 1 files, 1 lines, but jest.config.js,
 a-reader-left-out: standard: 1 files that may read the changed docs or media could not be searched, such as tools/show.py
 document-read-by-untested-code: standard: small change: 1 files, 1 lines, docs read by code: docs/guide.md tools/show.py, but no test names docs/guide.md or all that reads it tools/show.py, running the full suite
 document-read-by-tested-code: core: small change: 1 files, 1 lines, docs read by code: docs/guide.md tools/show.py, 1 test files name the changed code
+document-with-one-reader-untested: standard: small change: 1 files, 1 lines, docs read by code: docs/guide.md tools/print.py, but no test names docs/guide.md or all that reads it tools/print.py, tools/show.py, running the full suite
 source-of-another-language: standard: small change: 1 files, 1 lines, but no test names src/total.cpp, so the planner cannot say which tests it affects, running the full suite
 source-nobody-knows: standard: small change: 1 files, 1 lines, but no test names src/total.made-up, so the planner cannot say which tests it affects, running the full suite
 one-of-two-covered: standard: small change: 2 files, 2 lines, but no test names src/total.cpp, so the planner cannot say which tests it affects, running the full suite

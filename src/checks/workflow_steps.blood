@@ -81,8 +81,7 @@ fn workflows_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs,
     let found = read.found.len()
     let cover = Cover { read: picked.jobs.len() - read.unread.len(), absent: picked.absent, unread: read.unread.clone(), unknown }
     let v = verdict(false, found, cover)
-    cover.tell(WORKFLOWS_TITLE, true)
-    let others = 1 + cover.warnings(true) + one_if(!note.is_empty())
+    let others = 1 + cover.tell(WORKFLOWS_TITLE, true) + one_if(!note.is_empty())
     let whose = if compares { "that this pull request adds" } else { "in this repository's workflows" }
     if found > 0 {
         warn(WORKFLOWS_HEADING, "$found ci-standards rule warning(s) $whose — see the annotations and job summary. Warning only; this does not block the PR.")

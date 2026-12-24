@@ -22,13 +22,13 @@ test "a check passes only when it read all there was, and its words, its level a
 test "the log and the summary say the same of what was not read" {
     let c = Cover { absent: 3, unread: [("a.ts", "why")], unknown: ["Nobody knows b."] }
     for loud in [false, true] {
-        let log = provide { std.sys.Stdio.Capture } { c.tell("T", loud); std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()) }
+        let log = provide { std.sys.Stdio.Capture } { let n = c.tell("T", loud); "$n\n${std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())}" }
         let p = Page { lines: [] }
         p.cover(c)
         let page = std.text.join(p.lines, "\n")
         for said in ["3 file(s) that this checkout does not hold", "Nobody knows b.", "1 file(s) could not be read", "a.ts"] { assert log.contains(said) && page.contains(said) }
         // The log's warnings are as many as the step counts among the ten that GitHub shows.
-        assert [l.clone() for l in log.lines() if l.starts_with("::warning")].len() == c.warnings(loud)
+        assert log.starts_with("${[l.clone() for l in log.lines() if l.starts_with("::warning")].len()}\n")
     }
 }
 

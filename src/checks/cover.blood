@@ -55,10 +55,9 @@ fn Page.cover(mut p: Page, c: Cover) {
     p.unread(c.unread)
     for gap in c.gaps() { p.line(""); p.line(cell(gap)) }
 }
-/// The same in the log. Files that could not be read are always a warning; the rest is one where `loud`.
-fn Cover.tell(c: Cover, title: str, loud: bool) needs { std.sys.Stdio } {
+/// The same in the log. Files that could not be read are always a warning; the rest is one where `loud`. Gives how many warnings that made.
+fn Cover.tell(c: Cover, title: str, loud: bool) -> u64 needs { std.sys.Stdio } {
     tell_unread(title, c.unread)
     for gap in c.gaps() { if loud { warn(title, gap) } else { say(escaped(gap)) } }
+    one_if(!c.unread.is_empty()) + if loud { c.gaps().len() } else { 0 }
 }
-/// How many warnings that makes.
-fn Cover.warnings(c: Cover, loud: bool) -> u64 { one_if(!c.unread.is_empty()) + if loud { c.gaps().len() } else { 0 } }

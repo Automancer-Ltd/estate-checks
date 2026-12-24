@@ -60,6 +60,8 @@ test "a script that oxlint cannot read is named, and a carriage return moves no 
         let o = w.run(Caller { event: w.pull(), inputs: [("check-fallow", "false")] })?
         assert o.log.contains("latin.js is not UTF-8, so oxlint did not read it.") && o.summary.contains("latin.js is not UTF-8, so oxlint did not read it.")
         assert o.output("lint-findings-count") == "1" && o.log.contains("file=returns.js,line=2,")
+        // The others are not named, and a file that has been named is not counted again.
+        assert !o.log.contains("returns.js is not UTF-8") && !o.log.contains("did not say which")
         // Bundles alone are no reason to fail.
         let b = World.new("odd-text", spotless(), [("lib.min.js", "debugger\n")], "")?
         assert !b.run(Caller { event: b.pull(), inputs: [("check-fallow", "false")] })?.log.contains("Shared lint could not run")

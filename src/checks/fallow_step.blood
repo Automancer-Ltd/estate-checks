@@ -67,7 +67,7 @@ fn fallow_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, st
         for (name, n) in counts { say("  ${padded(n)}  $name") }
         if !r.branch.is_empty() && variable("REF_NAME") == r.branch { keep_report(report) }
     }
-    cover.tell(FALLOW_TITLE, false)
+    let _ = cover.tell(FALLOW_TITLE, false)
     p.cover(cover)
     p.publish()
     output("findings_count", "$total")

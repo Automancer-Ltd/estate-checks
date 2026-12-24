@@ -179,6 +179,7 @@ test "each reason for the full suite is reached through the action, and without 
             Ask { name: "a-reader-left-out", files: reader.clone(), changed: ["docs/guide.md"], checkout: "$CHECKOUT; rm tools/show.py" },
             Ask { name: "document-read-by-untested-code", files: reader.clone(), changed: ["docs/guide.md"] },
             Ask { name: "document-read-by-tested-code", files: [("tools/show.py", "open(\"docs/guide.md\")\n"), ("tests/show.test.ts", "run('tools/show.py')\n")], changed: ["docs/guide.md"], lighter: "core" },
+            Ask { name: "document-with-one-reader-untested", files: [("tools/show.py", "open(\"docs/guide.md\")\n"), ("tools/print.py", "open(\"docs/guide.md\")\n"), ("tests/show.test.ts", "run('tools/show.py')\n")], changed: ["docs/guide.md"] },
             Ask { name: "source-of-another-language", files: [("src/total.cpp", "int total;\n")], changed: ["src/total.cpp"] },
             Ask { name: "source-nobody-knows", files: [("src/total.made-up", "total\n")], changed: ["src/total.made-up"] },
             Ask { name: "one-of-two-covered", files: [("src/total.cpp", "int total;\n")], changed: ["src/cost.ts", "src/total.cpp"] },

@@ -134,14 +134,14 @@ fn lint_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.
     let counts = tally([f.rule.clone() for f in found])
     let v = verdict(false, found.len(), cover)
     let where_ = if pull { "on lines this pull request adds, in ${theirs.read} changed file(s) checked" } else { "across ${theirs.read} file(s) checked" }
-    cover.tell(LINT_TITLE, false)
+    let told = cover.tell(LINT_TITLE, false)
     let p = Page.titled(LINT_HEADING)
     p.line("Automancer's shared rules. **Warning only; this never blocks.**")
     p.line("")
     p.verdict(v, "0 finding(s) $where_.", "${found.len()} finding(s) $where_.")
     if pull {
         annotate_first(found, "Shared lint (warning only)")
-        p.of_all(found.len(), cover.warnings(false))
+        p.of_all(found.len(), told)
         if in_files > 0 && found.is_empty() { p.line("The changed files hold $in_files older finding(s); none is on an added line.") }
         say("Shared lint: ${found.len()} finding(s) on added lines ($in_files in the changed files).")
     } else {
