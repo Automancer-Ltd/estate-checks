@@ -28,6 +28,8 @@ fn endless(c: shell.Command, script: [u8], mut kept: Kept) -> Option<(str, u64)>
     if after.any({ w => names_limit(w) }) { return .None }
     let tool = shell.program_name(c.words[u.word].text)
     if sets_limit(c, u.word + 1, tool) { return .None }
+    // Another program may hand on what stands after `--`: `vercel curl /api -- --max-time 5`. For `curl` itself no option comes after it.
+    for i in u.word + 1..c.words.len() { if !u.sure && c.words[i].text == "--" && sets_limit(c, i + 1, tool) { return .None } }
     // `args=(--max-time 5)`, then `curl "$${args[@]}"`
     for w in after {
         if !w.contains("$") { continue }
