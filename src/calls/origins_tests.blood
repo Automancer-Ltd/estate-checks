@@ -1,0 +1,57 @@
+namespace calls
+
+/// The rules that these lines break.
+fn broken(text: str) -> str fails { Unreadable, source.TooMuch, regex.Refused } {
+    let found = unbounded(std.bytes.of_str(text), .Script { jsx: false }, Limits.new(std.crypto.SipKey.from_bytes([7; 16]))?)?
+    std.text.join([c.rule.replace("-no-timeout", "") for c in found], " ")
+}
+
+const CP: str = "import { exec, execFile } from \"node:child_process\"\nimport { promisify } from \"node:util\"\n"
+
+test "a program started through promisify needs a limit, whatever the new name is" {
+    for (head, call) in [
+        ("$CP const run = promisify(execFile)", "run(\"git\", [\"x\"]"),
+        ("$CP const run = promisify(exec)", "run(\"git x\""),
+        ("import { execFile as raw } from 'child_process'\nconst execFile = promisify(raw)", "execFile('git', ['x']"),
+        ("import * as cp from 'child_process'\nimport * as util from 'util'\nconst run = util.promisify(cp.execFile)", "run('git', []"),
+        ("import children from 'child_process'\nimport util from 'util'\nconst run = util.promisify(children.exec)", "run('git'"),
+        ("const { promisify: p } = require('util')\nconst { exec: raw } = require('child_process')\nconst run = p(raw)", "run('git'"),
+        ("const run = require('util').promisify(require('child_process').exec)", "run('git'"),
+        ("const { execFile } = await import('node:child_process')\nconst run = promisify(execFile)", "run('git', []"),
+        ("import B from 'bluebird'\nimport { exec } from 'child_process'\nconst run = B.promisify(exec)", "run('git'"),
+        ("$CP const one = promisify(exec)\nconst run = one", "run('git'"),
+        ("$CP const run = promisify(exec) as Run", "run('git'"),
+        ("$CP const run = exec.bind(null)", "run('git'"),
+        ("$CP const run = promisify(exec)\nfunction f(run: Run) { return run('git') }\n", "run('git'"),
+        ("const go = 1\n$CP", "promisify(execFile)('git', []"),
+        ("import { exec as run } from 'child_process'", "run('git'"),
+        ("import run from 'got'", "run(u"),
+    ] {
+        let rule = if head.contains("got") { "got" } else { "child-process" }
+        assert "$head: ${broken("$head\nawait $call)\n")?}" == "$head: $rule"
+        assert "$head: ${broken("$head\nawait $call, { env: {} })\n")?}" == "$head: $rule"
+        for limit in ["timeout: 5", "signal: s", "env: {}, timeout: LIMIT"] { assert "$head: ${broken("$head\nawait $call, { $limit })\n")?}" == "$head: " }
+    }
+}
+
+test "a name that stands for nothing certain, or for something else, is left alone" {
+    for text in [
+        // Given another value, declared twice, or somebody else's inside a function.
+        "$CP let run = promisify(exec)\nrun = other\nrun('git')",
+        "$CP function f(run) { return run('git') }",
+        "$CP const run = promisify(exec)\nfunction f(run) { return run('git') }",
+        // Not a program, or not one that takes a limit.
+        "import { gzip } from 'zlib'\n$CP const run = promisify(gzip)\nrun(b)",
+        "import { spawn } from 'child_process'\nconst run = promisify(spawn)\nrun('git')",
+        "$CP const run = wrap(exec)\nrun('git')",
+        "$CP const run = promisify(exec, x)\nrun('git')",
+        "$CP const run = options.run ?? promisify(exec)\nrun('git')",
+        "import { exec } from './mine'\nconst run = promisify(exec)\nrun('git')",
+        "const run = promisify(exec)\nrun('git')",
+        // A chain that goes round, and one that is too long.
+        "$CP const a = b\nconst b = a\na('git')",
+        "$CP const a0 = exec\n${std.text.join(["const a${i + 1} = a$i\n" for i in 0..12u64], "")}a12('git')",
+        "$CP const { other } = require('child_process')\nother('git')",
+        "$CP const { [exec]: run } = require('child_process')\nrun('git')",
+    ] { assert "$text: ${broken(text)?}" == "$text: " }
+}

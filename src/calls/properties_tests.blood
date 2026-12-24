@@ -6,7 +6,7 @@ fn read_or_refused(text: str, l: Language, limits: Limits) -> Option<Vec<Call>> 
 
 test "a file with a cut, a double or a stray mark is read or refused, and every call is inside it" {
     provide { std.sys.Host } {
-        let limits = Limits.new()?
+        let limits = Limits.new(std.crypto.SipKey.from_bytes([7; 16]))?
         let whole: Vec<(str, Language)> = []
         for name in FILES { whole.push((std.sys.Fs.read_text("contract/calls/$name")?, language(name.replace(".txt", ""), false, "") ?? .Shell)) }
         let marks: [str; 24] = ["'", "\"", "`", "\"\"\"", "$$(", "$${", ")", "(", "{", "}", "[", "\\", "\n", "\t", "#", "<<EOF\n", "<<'", "|", ": ", "- ", "&a", "*a", "f'{", "é"]
@@ -27,7 +27,7 @@ fn holds_call(line: str) -> bool { line.starts_with("wget") || line.trim() == "c
 
 test "only calls beyond those the base had are new, however the lines moved" {
     provide { std.sys.Host } {
-        let limits = Limits.new()?
+        let limits = Limits.new(std.crypto.SipKey.from_bytes([7; 16]))?
         verify.property(seed: 32, trials: 1_500) { mut t =>
             let before = [LINES[t.pick(LINES.len())].clone() for _ in 0..t.pick(8)]
             let now = [LINES[t.pick(LINES.len())].clone() for _ in 0..t.pick(8)]

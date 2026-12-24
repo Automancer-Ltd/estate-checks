@@ -133,8 +133,8 @@ fn work(file: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Random } {
     let w = try {
         std.json.decode<Work>(std.sys.Fs.read_text(file)?)?
     } catch { std.sys.IoError { .. } => { return 2 }, std.Malformed { .. } => { return 2 }, std.json.Bad { .. } => { return 2 } }
-    let limits = calls.Limits.new() catch { regex.Refused { .. } => { return 3 } }
     let key = std.crypto.SipKey.random() catch { std.os.Errno { .. } => { return 4 } }
+    let limits = calls.Limits.new(key) catch { regex.Refused { .. } => { return 3 } }
     provide { InRepository(w.place.root.clone()) } {
         for i in 0..w.jobs.len() {
             say("reading")

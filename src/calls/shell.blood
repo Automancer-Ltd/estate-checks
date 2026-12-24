@@ -1,13 +1,14 @@
 namespace calls
 
 /// What counts as a time limit on a `curl` or `wget` command.
-pub struct Limits { priv curl: regex.Matcher, priv wget: regex.Matcher }
+pub struct Limits { priv curl: regex.Matcher, priv wget: regex.Matcher, priv key: std.crypto.SipKey }
 
 /// A variable whose name says it holds a limit: `$TIMEOUT`, `"${CURL_TIMEOUT[@]}"`.
 const LIMIT_VARIABLE: str = "\\$[A-Za-z0-9_{]*[Tt][Ii][Mm][Ee][Oo][Uu][Tt]"
 
-pub fn Limits.new() -> Limits fails { regex.Refused } {
+pub fn Limits.new(key: std.crypto.SipKey) -> Limits fails { regex.Refused } {
     Limits {
+        key,
         curl: regex.Matcher.compile("(?:--max-time(?:\\s+|=)|-m\\s*)\\S+|$LIMIT_VARIABLE", regex.CompileOptions {})?,
         wget: regex.Matcher.compile("(?:--timeout(?:\\s+|=)|-T\\s*)\\S+|$LIMIT_VARIABLE", regex.CompileOptions {})?,
     }

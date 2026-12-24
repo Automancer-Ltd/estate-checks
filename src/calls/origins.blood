@@ -1,0 +1,82 @@
+// What a name in a script stands for when it is not the library's own: an import under another name, an alias, or the same function made to
+// return a promise. Only what the file itself says is followed, and only where one declaration says it.
+namespace calls
+
+/// How many names may stand for one another before nobody follows them.
+const MAX_HOPS: u64 = 8
+
+/// The module a text names, as the rules call it.
+fn known_module(t: script.Tree, id: script.Id) -> Option<str> {
+    for m in ["axios", "got", "http", "https", "child_process", "util"] {
+        if t.says(id, m) || t.says(id, "node:$m") { return .Some(m.clone()) }
+    }
+    .None
+}
+
+/// Whether a file loads a module that these rules know. Only then is it worth working out its names.
+fn loads_known(t: script.Tree) -> bool {
+    let n = t.following(script.NONE, script.NONE)
+    while n.is_some() {
+        if (t.kind(n) == .Import && known_module(t, t.child(n, .Source)).is_some()) || loaded(t, n).is_some() { return true }
+        n = t.following(n, script.NONE)
+    }
+    false
+}
+
+/// The module that `require("m")`, `import("m")` or `await import("m")` gives.
+fn loaded(t: script.Tree, id: script.Id) -> Option<str> {
+    let n = plain(t, id)
+    if t.kind(n) == .Await && t.kind(plain(t, t.child(n, .Value))) == .ImportCall { n = plain(t, t.child(n, .Value)) }
+    if t.kind(n) == .ImportCall || (t.kind(n) == .Call && t.is(t.child(n, .Callee), "require")) { known_module(t, t.child(n, .Param)) } else { .None }
+}
+
+/// `child_process.exec` for whatever stands for it, or "".
+fn origin(t: script.Tree, names: script.Names, id: script.Id, hops: u64) -> str {
+    if hops > MAX_HOPS || !id.is_some() { return "" }
+    let n = plain(t, id)
+    if loaded(t, n) is .Some(module) { return module }
+    match t.kind(n) {
+        .Dot => member(origin(t, names, t.child(n, .Value), hops + 1), t.text(t.child(n, .Key))),
+        .Call => same_function(t, names, n, hops),
+        .Name => declared_as(t, names, n, hops),
+        _ => "",
+    }
+}
+/// A module's own default is the module.
+fn member(from: str, name: str) -> str { if from.is_empty() || name == "default" { from.clone() } else { "$from.$name" } }
+
+/// Calls that give back the function they are given, to be called with the same options: `promisify(exec)` and `exec.bind(null)`.
+fn same_function(t: script.Tree, names: script.Names, call: script.Id, hops: u64) -> str {
+    let callee = plain(t, t.child(call, .Callee))
+    let given = t.children(call, .Param)
+    if given.len() != 1 { return "" }
+    if t.kind(callee) == .Dot && t.is(t.child(callee, .Key), "bind") { return origin(t, names, t.child(callee, .Value), hops + 1) }
+    // Other libraries have a `promisify` that does the same.
+    let written = dotted(t, callee)
+    if written != "promisify" && !written.ends_with(".promisify") && origin(t, names, callee, hops + 1) != "util.promisify" { return "" }
+    let of = origin(t, names, given[0], hops + 1)
+    if of == "child_process.exec" || of == "child_process.execFile" { of } else { "" }
+}
+
+fn declared_as(t: script.Tree, names: script.Names, name: script.Id, hops: u64) -> str {
+    let .Some(v) = names.variable(name) else { return "" }
+    let all = names.variables[v]
+    // A name that gets another value later stands for nothing certain.
+    if all.definitions.len() != 1 || all.writes > 0 { return "" }
+    let d = all.definitions[0]
+    if d.means == .Import {
+        let module = known_module(t, t.child(t.parent(d.node), .Source)) ?? return ""
+        return if t.kind(d.node) == .ImportName { member(module, t.text(t.child(d.node, .Key))) } else { module }
+    }
+    if d.means != .Variable { return "" }
+    let from = origin(t, names, t.child(d.node, .Value), hops + 1)
+    let pattern = t.child(d.node, .Name)
+    if from.is_empty() || t.kind(pattern) == .Name { return from }
+    // `const { exec: run } = require("child_process")`, one level deep.
+    for p in t.children(pattern, .Item) {
+        let k = t.child(p, .Key)
+        let made = if t.node(p).flags.shorthand { k } else { t.child(t.child(p, .Value), .Name) }
+        if t.kind(p) == .Property && !t.node(p).flags.computed && made == d.name { return member(from, t.text(k)) }
+    }
+    ""
+}

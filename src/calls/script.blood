@@ -81,6 +81,7 @@ fn imported_names(t: script.Tree) -> Map<str, str> {
             let p = t.child(n, .Name)
             if t.kind(p) == .Name { out.insert(t.text(p), module.clone()) }
             for i in t.children(p, .Item) {
+                if t.node(i).flags.computed { continue }
                 let k = t.child(i, .Key)
                 // `{ exec }`, or `{ exec: run }`, which makes `run`.
                 let made = if t.node(i).flags.shorthand { k } else { t.child(t.child(i, .Value), .Name) }
@@ -91,14 +92,11 @@ fn imported_names(t: script.Tree) -> Map<str, str> {
     }
     out
 }
-fn known_module(t: script.Tree, id: script.Id) -> Option<str> {
-    for m in ["axios", "got", "http", "https"] { if t.says(id, m) { return .Some(m.clone()) } }
-    if t.says(id, "child_process") || t.says(id, "node:child_process") { .Some("child_process") } else { .None }
-}
 
-fn in_script(t: script.Tree) -> Vec<Call> {
+fn in_script(t: script.Tree, key: std.crypto.SipKey) -> Vec<Call> {
     let out: Vec<Call> = []
     let names = imported_names(t)
+    let scopes: Option<script.Names> = if loads_known(t) { .Some(t.names(key)) } else { .None }
     let n = t.following(script.NONE, script.NONE)
     while n.is_some() {
         let k = t.kind(n)
@@ -106,6 +104,8 @@ fn in_script(t: script.Tree) -> Vec<Call> {
             let written = dotted(t, t.child(n, .Callee))
             let dot = written.find(".") ?? written.len()
             let path = if names.get_view(written[0..dot].clone()) is .Some(m) { "$m${written[dot..written.len()]}" } else { written.clone() }
+            // Not by its own name: then by what the file says it stands for.
+            if client(path).is_none() { if scopes is .Some(s) { path = origin(t, s, t.child(n, .Callee), 0) } }
             if client(path) is .Some((rule, options)) && !is_bounded(t, n, rule, options) {
                 out.push(Call { rule, at: t.start(n), end: t.node(n).end })
             }

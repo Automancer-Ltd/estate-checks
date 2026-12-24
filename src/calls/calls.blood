@@ -39,7 +39,7 @@ pub fn unbounded(move bytes: Vec<u8>, language: Language, limits: Limits) -> Vec
     let found = match language {
         .Script { jsx } => {
             let t = script.read(move bytes, jsx) catch { script.Syntax { at, want } => fail Unreadable { at, why: "expected $want" }, _ => ? }
-            in_script(t)
+            in_script(t, limits.key)
         },
         .Python => in_python(bytes)?,
         .Shell => in_shell(bytes, limits)?,

@@ -17,7 +17,7 @@ fn marks(text: str) -> Vec<(u64, str)> {
 
 test "every marked call is found, and nothing else is" {
     provide { std.sys.Host } {
-        let limits = Limits.new()?
+        let limits = Limits.new(std.crypto.SipKey.from_bytes([7; 16]))?
         let seen: Set<str> = Set.new()
         for name in ["calls.js", "calls.ts", "calls.py", "calls.sh", "calls.yaml"] {
             let bytes = std.sys.Fs.read("contract/calls/$name")?
@@ -52,7 +52,7 @@ struct Shape { ending: str, text: str, semgrep: Vec<str>, ours: Option<Vec<str>>
 
 test "shapes that no repository of ours holds are answered as Semgrep answered them, but where we say why not" {
     provide { std.sys.Host } {
-        let limits = Limits.new()?
+        let limits = Limits.new(std.crypto.SipKey.from_bytes([7; 16]))?
         let all = std.json.decode<Vec<Shape>>(std.sys.Fs.read_text("contract/calls/shapes.json")?)?
         assert all.len() > 2_000
         let wrong: Vec<str> = []
