@@ -12,7 +12,9 @@ pub struct Named { priv tests: Vec<str> }
 pub fn Named.list(n: Named) -> Vec<str> { n.tests.clone() }
 
 /// Why no testing is needed at all.
+@derive(Copy)
 pub struct NoneNeeded { priv because: Because }
+@derive(Copy)
 priv enum Because {
     /// Every changed file is a document, and the whole repository was searched for code that reads one.
     OnlyDocuments
@@ -21,8 +23,6 @@ priv enum Because {
 }
 
 pub fn Tier.name(t: Tier) -> str { match t { .Standard => "standard", .Core { .. } => "core", .None { .. } => "none" } }
-/// How much is run, so that two answers can be compared.
-pub fn Tier.weight(t: Tier) -> u64 { match t { .Standard => 2, .Core { .. } => 1, .None { .. } => 0 } }
 
 @derive(Copy, Eq, std.Json, Show)
 pub enum Status { Kept, Removed, Renamed }

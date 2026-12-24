@@ -1,0 +1,101 @@
+// The steps with programs that misbehave: engines, readers and git that lie, stop half way or never end.
+namespace checks
+
+/// Programs that say what the test says: the first line of `says` whose program and first argument match.
+layer Says(move says: Vec<(str, Ran)>): Programs {
+    fn run(c: Call) -> Ran fails { NoStart } {
+        // Git's own settings come before what it is asked.
+        let first: u64 = if c.program == "git" { 6 } else { 0 }
+        for (who, r) in says { if "${paths.file_name(c.program)} ${c.args[first]}".starts_with(who) { return r.clone() } }
+        fail NoStart { why: "${paths.file_name(c.program)} could not be started" }
+    }
+}
+fn ran(out: str) -> Ran { Ran { end: .Code { code: 0 }, out: std.bytes.of_str(out) } }
+const SOME: Engine = Engine { name: "oxlint", version: "1", url: "https://a.example", size: 3, archive: "", sum: "", member: "" }
+
+test "an engine past a limit, stopped, or with its own error gives no findings but a reason" {
+    let ends: Vec<(End, str, str)> = [(.TimeOut, "", "over 60 seconds"), (.Killed, "", "was stopped"), (.Code { code: 2 }, "bad settings", "exited 2: bad settings"), (.Code { code: 137 }, "", "exited 137"), (.Code { code: 101 }, "{\"message\":\"it fell\"}", "exited 101: it fell")]
+    for (end, out, why) in ends {
+        let r = provide { Says([("oxlint", Ran { end, out: std.bytes.of_str(out) })]) } { try ask(SOME, "/x/oxlint", "/", ["-c"]) }
+        assert r is .Err(e) && e.why.contains(why)
+    }
+    for code in [0u8, 1u8] { assert provide { Says([("oxlint", Ran { end: .Code { code }, out: [1] })]) } { ask(SOME, "/x/oxlint", "/", ["-c"])? } == [1] }
+    assert provide { Says([]) } { try ask(SOME, "/x/oxlint", "/", ["-c"]) }.is_err()
+}
+
+test "git that stops in the middle of an answer has failed, and is not a short list" {
+    let whole = "aaaa blob 3\nabc\nbbbb blob 2\nde\nname missing\n"
+    let asked: Vec<str> = ["a", "b", "c"]
+    let all = provide { Says([("git cat-file", ran(whole))]) } { at_base("/", "base", asked)? }
+    assert all[0] == Option<Vec<u8>>.Some(std.bytes.of_str("abc")) && all[1] == Option<Vec<u8>>.Some(std.bytes.of_str("de")) && all[2].is_none()
+    // Cut anywhere before the last line, it is refused.
+    for n in 0..whole.len() - 13 { assert provide { Says([("git cat-file", ran(whole[0..n].clone()))]) } { try at_base("/", "base", asked) }.is_err() }
+    assert provide { Says([("git diff", ran("R100\0old\0"))]) } { try touched("/", "base") }.is_err()
+    assert provide { Says([("git diff", Ran { end: .TimeOut, out: [] })]) } { try touched("/", "base") } is .Err(e) && e.why.contains("over 60 seconds")
+}
+
+test "added lines are read from a patch, also when code in it looks like a patch" {
+    let patch = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,3 @@\n--- a/not\n-old\n+++ b/not\n+@@ -9 +9,9 @@\n+c\n@@ -9 +20 @@\n-d\n+e\ndiff --git \"a/q\\\"\\303\\251\\n\" \"b/q\"\n--- a/q\n+++ \"b/q\\\"\\303\\251\\n\"\n@@ -0,0 +1 @@\n+f\ndiff --git a/s p b/s p\n+++ b/s p\t\n@@ -4,0 +5,2 @@\n+g\n+h\n"
+    let g = provide { Says([("git diff", ran(patch))]) } { gained("/", "base")? }
+    assert [x.path.clone() for x in g] == ["x", "q\"é\n", "s p"]
+    assert g[0].has(1) && g[0].has(3) && !g[0].has(4) && !g[0].has(9) && g[0].has(20) && !g[0].has(21)
+    assert g[2].has(6) && !g[2].has(4)
+    assert provide { Says([("git diff", ran("+++ somewhere\n@@ -1 +1 @@\n+a\n"))]) } { try gained("/", "base") }.is_err()
+}
+
+/// Reads four files with one reader that says `out`, then ends so.
+fn read_four(says: Vec<Ran>) -> Readings {
+    let jobs = [Job { asks: .Calls, path: "f$i" } for i in 0..4u64]
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, InTurn(says.clone()) } { read_all(Place { root: "/" }, jobs, 1) }
+}
+/// One answer for each run, in turn, and none after the last.
+layer InTurn(move says: Vec<Ran>): Programs {
+    let turn: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+    fn run(c: Call) -> Ran fails { NoStart } {
+        let i = turn.with({ n => n.fetch_add(1, .SeqCst) })
+        if i < says.len() { says[i].clone() } else { fail NoStart { why: "no more readers" } }
+    }
+}
+fn told(job: u64) -> str { "reading\n${std.json.encode(Told { job, found: [Found { rule: "r", path: "p$job", line: 1, message: "" }] })}\n" }
+
+test "a reader that dies is started again after the file that killed it, and that file is named" {
+    let died = Ran { end: .Killed, out: std.bytes.of_str("${told(0)}reading\n") }
+    let r = read_four([died, ran("${told(0)}${told(1)}")])
+    assert [f.path.clone() for f in r.found] == ["p0", "p0", "p1"]
+    assert r.unread.len() == 1 && r.unread[0].0 == "f1" && r.unread[0].1 == "the reader stopped at it"
+    // One that never starts, or says nothing, loses no file from sight.
+    assert read_four([]).unread.len() == 4
+    assert read_four([ran(""), ran(""), ran(""), ran("")]).unread.len() == 4
+    // Half a line is not an answer.
+    let half = told(1)
+    let cut = read_four([Ran { end: .Killed, out: std.bytes.of_str("${told(0)}${half[0..half.len() - 9]}") }])
+    assert cut.found.len() == 1 && cut.unread.len() == 3
+    let slow = read_four([Ran { end: .TimeOut, out: std.bytes.of_str("reading\n") }])
+    assert slow.unread[0].1 == "reading it took over 120 seconds"
+}
+
+test "no text can leave its place in the log, an output or a table" {
+    let bits: [str; 14] = ["\n", "\r", "::error::", "%0A", "%", ",", ":", "|", "`", "<img>", "\\", "=", "a", "&lt;"]
+    verify.property(seed: 41, trials: 3_000) { mut t =>
+        let s = std.text.join([bits[t.pick(bits.len())].clone() for _ in 0..t.pick(12)], "")
+        let (a, b, c, d) = (escaped(s), escaped_setting(s), cell(s), code_cell(s))
+        let flat = !"$a$b$c$d".contains("\n") && !"$a$b$c$d".contains("\r")
+        // The runner's own way back gives the same text.
+        let back = b.replace("%2C", ",").replace("%3A", ":").replace("%0A", "\n").replace("%0D", "\r").replace("%25", "%")
+        flat && !b.contains(",") && !b.contains(":") && back == s && !c.contains("<") && !d[1..d.len() - 1].contains("`") && c.split("|").len() == c.split("\\|").len()
+    }
+}
+
+test "the kind of file system is that of the device" {
+    let mounts = "36 35 98:0 / /mnt rw shared:1 - ext4 /dev/a rw\n37 35 0:42 / /lazy rw - fuse.lazy lazy rw\ngarbage\n38 1 x:y - z\n"
+    assert file_system(mounts, std.os.linux_makedev(0, 42)) == "fuse.lazy"
+    assert file_system(mounts, std.os.linux_makedev(98, 0)) == "ext4"
+    assert file_system(mounts, std.os.linux_makedev(98, 1)) == ""
+}
+
+test "an answer from GitHub counts only when it says 200" {
+    let page = answer_in("HTTP/2 200\r\nlink: <x>; rel=\"next\", <y>; rel=\"last\"\r\n\r\n[1]")?
+    assert page.more && page.body == "[1]"
+    assert !answer_in("HTTP/1.1 200 OK\r\nx-link: rel=\"next\"\r\n\r\n[]")?.more
+    for bad in ["", "HTTP/2 403\r\n\r\n{}", "HTTP/2 200\r\n", "HTTP/2 301\r\n\r\n[]", "200\r\n\r\n[]", "HTTP/2 2000\r\n\r\n[]"] { assert (try answer_in(bad)).is_err() }
+}

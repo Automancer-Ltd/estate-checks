@@ -76,12 +76,12 @@ fn Linter.report_tag(mut l: Linter, id: script.Id, tag: script.Id, switches: boo
         l.report("anti-slop-effect/no-manual-effect-error-tag", id, if reason { "This broad Effect catch handler discriminates a tagged `reason` by hand. A manual check leaves the handled reason in the error channel type. Fix: use `Effect.catchReason` or `Effect.catchReasons`." } else { "This broad Effect catch handler discriminates a tagged error by hand. A manual `_tag` check leaves the handled error in the error channel type. Fix: use `Effect.catchTag` or `Effect.catchTags`." })
     }
 }
-fn Linter.compared_tag(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+fn Linter.compared_tag(mut l: Linter, id: script.Id) {
     if !is_equality(l.t, id) { return }
     let (a, b) = (l.t.child(id, .Left), l.t.child(id, .Right))
     if is_tag(l.t, a) && l.t.kind(b) == .Text { l.report_tag(id, a, false) } else if is_tag(l.t, b) && l.t.kind(a) == .Text { l.report_tag(id, b, false) }
 }
-fn Linter.switched_tag(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+fn Linter.switched_tag(mut l: Linter, id: script.Id) {
     let on = l.t.child(id, .Test)
     if is_tag(l.t, on) { l.report_tag(id, on, true) }
 }
@@ -104,7 +104,7 @@ fn Linter.declared_tag(mut l: Linter, id: script.Id) {
     if l.t.is(k, "_tag") || l.t.says(k, "_tag") { l.report("anti-slop-effect/no-manual-tagged-type", id, "This type declares `_tag` by hand. A separate tag declaration can drift from its constructor. Fix: define a tagged Schema or Data constructor and derive the type with `typeof X.Type`.") }
 }
 
-fn Linter.tagged_predicate(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+fn Linter.tagged_predicate(mut l: Linter, id: script.Id) {
     let given = l.t.children(id, .Param)
     let c = l.t.child(id, .Callee)
     let direct = is_member(l.t, c, "Predicate", "isTagged") && l.t.kind(c) == .Dot && given.len() == 2

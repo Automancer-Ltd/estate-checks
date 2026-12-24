@@ -98,7 +98,7 @@ fn in_script(t: script.Tree) -> Vec<Call> {
         if k == .Call || k == .Tagged {
             let written = dotted(t, t.child(n, .Callee))
             let dot = written.find(".") ?? written.len()
-            let path = if names.get_cloned(written[0..dot].clone()) is .Some(m) { "$m${written[dot..written.len()]}" } else { written.clone() }
+            let path = if names.get_view(written[0..dot].clone()) is .Some(m) { "$m${written[dot..written.len()]}" } else { written.clone() }
             if client(path) is .Some((rule, options)) && !is_bounded(t, n, rule, options) { out.push(Call { rule, at: t.start(n), end: t.node(n).end }) }
         }
         n = t.following(n, script.NONE)

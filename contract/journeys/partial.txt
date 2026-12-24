@@ -18,7 +18,7 @@ install-timeout-count: 0
 --- log
 ## Prepare pull request baseline
 ::add-mask::eC1hY2Nlc3MtdG9rZW46bWFkZS11cC10b2tlbg==
-Fetched 1 old file(s) that this partial clone left out.
+Fetched the old files that this partial clone left out.
 ## Run Unbounded Calls Check
 Running differential scan against baseline commit: e61ec54fddfb5dfbbb601bfd1a0835d548ea6a68
 ::warning file=ops/call.sh,line=2,title=Unbounded outside call (shell-curl-no-timeout)::Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.

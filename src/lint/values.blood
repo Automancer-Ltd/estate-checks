@@ -9,7 +9,7 @@ fn ternary_depth(t: script.Tree, id: script.Id) -> u64 {
     most + 1
 }
 
-fn Linter.deep_ternary(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+fn Linter.deep_ternary(mut l: Linter, id: script.Id) {
     let up = l.t.parent(id)
     loop { match l.t.kind(up) { .As | .Satisfies | .Assertion | .NonNull => up = l.t.parent(up), _ => break } }
     if l.t.kind(up) == .Cond { return }
@@ -225,7 +225,7 @@ fn Linter.reducer_copies(mut l: Linter, id: script.Id) fails { source.TooMuch } 
     if copies { l.report("anti-slop/no-reduce-accumulator-copy", id, "This reducer copies its accumulator on every iteration. Growing copies make the reduce quadratic. Fix: mutate a fresh, locally owned accumulator and return it, or use an iterator pipeline or `flatMap`.") }
 }
 
-fn Linter.reflection(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+fn Linter.reflection(mut l: Linter, id: script.Id) {
     let callee = l.t.child(id, .Callee)
     let .Some(name) = member(l.t, callee) else { return }
     let o = l.t.child(callee, .Value)

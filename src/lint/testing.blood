@@ -122,7 +122,7 @@ fn is_callback(t: script.Tree, id: script.Id) -> bool { is_function_value(t, id)
 
 // Mocks and doubles
 
-fn Linter.module_mocks(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+fn Linter.module_mocks(mut l: Linter, id: script.Id) {
     let c = l.t.child(id, .Callee)
     let method = member(l.t, c) ?? ""
     if method != "mock" && method != "doMock" && method != "unstable_mockModule" { return }
@@ -227,13 +227,13 @@ fn Linter.test_doubles(mut l: Linter, id: script.Id) fails { source.TooMuch } {
         }
     }
 }
-fn Linter.replaced_global(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+fn Linter.replaced_global(mut l: Linter, id: script.Id) {
     if !l.tests.is_test { return }
     let left = l.t.child(id, .Left)
     if l.t.kind(left) == .Name { if is_guarded_global(l.t.text(left)) && l.n.variable(left).is_none() { l.report_double(id) }; return }
     if member(l.t, left) is .Some(name) { if l.replaces(l.t.child(left, .Value), name) { l.report_double(id) } }
 }
-fn Linter.deleted_global(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+fn Linter.deleted_global(mut l: Linter, id: script.Id) {
     if !l.tests.is_test || !l.t.op(id, "delete") { return }
     let what = l.t.child(id, .Value)
     if !is_optional(l.t, what) && member(l.t, what) is .Some(name) { if l.replaces(l.t.child(what, .Value), name) { l.report_double(id) } }
@@ -335,7 +335,7 @@ fn Linter.report_timeout(mut l: Linter, id: script.Id) {
 }
 
 /// Looks for retries and limits among the options of a test, or of a test runner's config.
-fn Linter.masks_in(mut l: Linter, options: script.Id, config: bool, retries: bool) {
+priv fn Linter.masks_in(mut l: Linter, options: script.Id, config: bool, retries: bool) {
     let o = l.inline(options)
     if l.t.kind(o) != .Object { return }
     for p in l.t.children(o, .Item) {

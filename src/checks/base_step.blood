@@ -28,14 +28,14 @@ fn base_step(r: Run, token: str) -> u8 needs { Programs, std.sys.Env, std.sys.Fs
     if !is_partial(r.root) || !has_commit(r.root, r.base) { return 0 }
     // fallow writes out the whole base. The others only read the files that changed.
     let whole = is_on("INPUT_CHECK_FALLOW") && (std.sys.Fs.exists("${r.root}/$FALLOW_CONFIG") ?? false)
-    let missing = missing_files(r, whole) ?? []
+    let missing = missing_files(r, whole) catch { GitFailed { why } => { say("Could not see which old files this partial clone left out: ${escaped(why)}"); return 0 } }
     if missing.is_empty() { return 0 }
     for way in ways {
         // One request for all of them. Left to itself, git would ask for each on its own.
         fetch(r.root, ["origin", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "--filter=blob:none", "--stdin"], "${std.text.join(missing, "\n")}\n", way)
-        if (missing_files(r, whole) ?? missing).is_empty() { say("Fetched ${missing.len()} old file(s) that this partial clone left out."); return 0 }
+        if (missing_files(r, whole) ?? missing).is_empty() { say("Fetched the old files that this partial clone left out."); return 0 }
     }
-    say("Could not fetch ${missing.len()} old file(s) that this partial clone left out.")
+    say("Could not fetch all the old files that this partial clone left out.")
     0
 }
 
@@ -49,7 +49,7 @@ fn fetch(folder: str, args: Vec<str>, input: str, way: Vec<str>) needs { Program
 }
 
 fn is_partial(folder: str) -> bool needs { Programs } {
-    let said = git(folder, ["config", "--get", "remote.origin.promisor"], "") catch { _ => { return false } }
+    let said = git(folder, ["config", "--get", "remote.origin.promisor"], "") catch { GitFailed { .. } => { return false } }
     source.text(said, 0, said.len()).trim() == "true"
 }
 
@@ -61,7 +61,7 @@ fn missing_files(r: Run, whole: bool) -> Vec<str> needs { Programs } fails { Git
         let args: Vec<str> = ["diff", "--raw", "--no-renames", "--no-abbrev", "--no-ext-diff", "--ignore-submodules", "-z"]
         for x in range { args.push(x.clone()) }
         // With no history in common the second one has no answer, and the checks that want it say so.
-        for f in fields(git(r.root, args, "") catch { _ => { continue } }) {
+        for f in fields(git(r.root, args, "") catch { GitFailed { .. } => { continue } }) {
             // `:<mode> <mode> <id> <id> M`, then the path
             let parts = f.split(" ")
             if !f.starts_with(":") || parts.len() != 5 { continue }
@@ -81,7 +81,9 @@ fn missing_files(r: Run, whole: bool) -> Vec<str> needs { Programs } fails { Git
     let from: u64 = 0
     while from < ids.len() {
         let to = std.num.min(from + IDS_AT_ONCE, ids.len())
-        let said = git(r.root, ["cat-file", "--batch-check=%(objectname)"], "${std.text.join([ids[i].clone() for i in from..to], "\n")}\n")?
+        let asked = [ids[i].clone() for i in from..to]
+        // Git before 2.45 stops at the first file it lacks instead of naming it. Then all of these are fetched: too much, but never too little.
+        let said = git(r.root, ["cat-file", "--batch-check=%(objectname)"], "${std.text.join(asked, "\n")}\n") catch { GitFailed { .. } => { for id in asked { out.push(id.clone()) }; from = to; continue } }
         for line in source.text(said, 0, said.len()).lines() { if line.ends_with(" missing") { out.push(line.split(" ")[0].clone()) } }
         from = to
     }

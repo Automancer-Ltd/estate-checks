@@ -30,7 +30,7 @@ fn decide(r: Rules, o: Occasion, routes: Vec<Route>, files: Option<Vec<Kept>>) -
             .Decided { d } => d,
             .Search { p } => provide { Holds(files.clone()) } { finish(r, std.json.decode<Pending>(std.json.encode(p))?)? },
         }
-    } catch { _ => standard("unsure") }
+    } catch { NoAnswer { .. } => standard("unsure"), Lost { .. } => standard("unsure"), std.json.Bad { .. } => standard("unsure") }
 }
 
 test "decisions are those of the version before" {

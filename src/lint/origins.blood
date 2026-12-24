@@ -259,7 +259,7 @@ fn Linter.sleeping_loop(mut l: Linter, id: script.Id) fails { source.TooMuch } {
 
 /// Whether a call is `x.name(..)`.
 fn is_method(t: script.Tree, id: script.Id, name: str) -> bool { t.kind(id) == .Call && (static_member(t, barer(t, t.child(id, .Callee))) ?? "") == name }
-fn Linter.rolled_hex(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+fn Linter.rolled_hex(mut l: Linter, id: script.Id) {
     let given = l.t.children(id, .Param)
     if !is_runtime_path(l.path) || !is_method(l.t, id, "padStart") || given.len() < 2 || !l.t.is(given[0], "2") || !l.t.says(given[1], "0") { return }
     let digits = barer(l.t, l.t.child(barer(l.t, l.t.child(id, .Callee)), .Value))
@@ -296,7 +296,7 @@ fn member_through(t: script.Tree, id: script.Id, spaces: Vec<str>, direct: Vec<(
     if t.kind(o) == .Name && spaces.any({ s => t.is(o, s) }) { static_member(t, c) ?? "" } else { "" }
 }
 
-fn Linter.untyped_try(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+fn Linter.untyped_try(mut l: Linter, id: script.Id) {
     let c = barer(l.t, l.t.child(id, .Callee))
     // Most calls are neither: ask the cheap question first.
     let last = if l.t.kind(c) == .Name { "" } else { static_member(l.t, c) ?? "" }

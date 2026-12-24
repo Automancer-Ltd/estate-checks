@@ -80,7 +80,7 @@ fn read_share(place: Place, jobs: Vec<Job>, share: Vec<u64>, me: str, scratch: s
         let announced: u64 = 0
         for line in ran.text().lines() {
             if line == "reading" { announced += 1; continue }
-            let t = std.json.decode<Told>(line) catch { _ => { continue } }
+            let t = std.json.decode<Told>(line) catch { std.json.Bad { .. } => { continue } }
             if t.job != told { break }
             out.push(Told { job: share[from + told], found: t.found, unread: t.unread })
             told += 1
@@ -102,18 +102,18 @@ layer InRepository(move root: str): workflows.Scripts needs { std.sys.Fs } {
     fn text(path: str) -> Option<str> {
         let real = std.path.normalize(path)
         if real.starts_with("..") || real.starts_with("/") { return .None }
-        let s = std.sys.Fs.stat("$root/$real") catch { _ => { return .None } }
+        let s = std.sys.Fs.stat("$root/$real") catch { std.sys.IoError { .. } => { return .None } }
         if s.kind != .File || s.len > MAX_BYTES { return .None }
-        let b = std.sys.Fs.read("$root/$real") catch { _ => { return .None } }
+        let b = std.sys.Fs.read("$root/$real") catch { std.sys.IoError { .. } => { return .None } }
         .Some(std.text.from_utf8_lossy(b))
     }
 }
 
 /// Does the work in a file, and says so line by line. Runs in a process of its own.
 fn work(file: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Random } {
-    let w = try { std.json.decode<Work>(std.sys.Fs.read_text(file)?)? } catch { _ => { return 2 } }
-    let limits = calls.Limits.new() catch { _ => { return 3 } }
-    let key = std.crypto.SipKey.random() catch { _ => { return 4 } }
+    let w = try { std.json.decode<Work>(std.sys.Fs.read_text(file)?)? } catch { std.sys.IoError { .. } => { return 2 }, std.Malformed { .. } => { return 2 }, std.json.Bad { .. } => { return 2 } }
+    let limits = calls.Limits.new() catch { regex.Refused { .. } => { return 3 } }
+    let key = std.crypto.SipKey.random() catch { std.os.Errno { .. } => { return 4 } }
     provide { InRepository(w.place.root.clone()) } {
         for i in 0..w.jobs.len() {
             say("reading")
@@ -146,7 +146,7 @@ fn look(place: Place, j: Job, limits: calls.Limits, key: std.crypto.SipKey) -> V
         },
         .Workflow => [Found { rule: f.rule.clone(), path: j.path.clone(), line: f.line, message: f.message.clone() } for f in workflows.check(move bytes, where_)],
         .Installs => {
-            let allowed = workflows.allowlist(place.allowlist) catch { _ => [] }
+            let allowed = workflows.allowlist(place.allowlist) catch { workflows.Damaged { .. } => [] }
             [Found { rule: f.rule.clone(), path: j.path.clone(), line: f.line, message: f.message.clone() } for f in workflows.installs(move bytes, j.path, where_, allowed)]
         },
     }

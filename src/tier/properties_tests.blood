@@ -1,6 +1,9 @@
 // What must hold for any repository, any change and any answer from GitHub.
 namespace tier
 
+/// How much is run, so that two answers can be compared.
+fn Tier.weight(t: Tier) -> u64 { match t { .Standard => 2, .Core { .. } => 1, .None { .. } => 0 } }
+
 /// A made-up repository. Each test names some of the sources, and each tool opens some of the documents.
 @derive(Show)
 struct World { sources: u64, documents: u64, tests: Vec<Vec<u64>>, tools: Vec<Vec<u64>> }
@@ -50,7 +53,7 @@ fn tier_of(w: World, changes: Vec<Changed>, broken: str) -> Decision {
             .Full { why } => standard(why),
             _ => provide { Made(w.files(), broken.clone()) } { finish(r, Pending { files: changes.clone(), labels: [], tested_tree: "" })? },
         }
-    } catch { _ => standard("unsure") }
+    } catch { BadInput { .. } => standard("unsure"), Lost { .. } => standard("unsure") }
 }
 
 test "one more changed file never makes the tier cheaper" {
@@ -110,6 +113,7 @@ test "one file that cannot be read never makes the tier cheaper, and one that wa
 // Using an earlier pass again
 
 /// A push, and what GitHub knows of the pull request it came from. Each number says what is wrong; 0 is nothing.
+@derive(Copy)
 struct Past { tree: u64, head: u64, event: u64, conclusion: u64, owner: u64, job: u64, note: u64, page: u64 }
 
 layer Knows(move p: Past, move broken: str): GitHub {
@@ -125,7 +129,7 @@ layer Knows(move p: Past, move broken: str): GitHub {
 
 fn after_push(p: Past, broken: str) -> u64 {
     let o = Occasion { event_name: "push", event: "{\"ref\":\"refs/heads/main\",\"repository\":{\"default_branch\":\"main\"}}", repository: "o/r", sha: "pushed", ci_full: "" }
-    try { let r = Rules.of(Inputs {})?; match provide { Knows(p.clone(), broken.clone()) } { plan(r, o)? } { .Decided { d } => d.tier.weight(), .Search { .. } => 9 } } catch { _ => 2 }
+    try { let r = Rules.of(Inputs {})?; match provide { Knows(p, broken.clone()) } { plan(r, o)? } { .Decided { d } => d.tier.weight(), .Search { .. } => 9 } } catch { BadInput { .. } => 2, NoAnswer { .. } => 2 }
 }
 
 test "a pass is used again only for the same tree, repository, event and result" {
@@ -159,7 +163,7 @@ fn first_look(names: Vec<str>, counted: u64, lost: u64) -> Plan fails { NoAnswer
     provide { Lists(names.clone(), counted, lost) } { plan(Rules.of(Inputs {})?, Occasion { event_name: "pull_request", event, repository: "o/r", sha: "m", ci_full: "" })? }
 }
 
-fn is_unsure(names: Vec<str>, counted: u64, lost: u64) -> bool { try { first_look(names, counted, lost)?; false } catch { _ => true } }
+fn is_unsure(names: Vec<str>, counted: u64, lost: u64) -> bool { try { first_look(names, counted, lost)?; false } catch { NoAnswer { .. } => true, BadInput { .. } => true } }
 
 test "every page of a pull request counts" {
     // 250 documents, and one source on the last page.

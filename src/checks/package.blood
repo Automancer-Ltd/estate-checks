@@ -7,4 +7,5 @@ Package {
         Dep { name: "workflows" }, Dep { name: "tier" }, Dep { name: "paths" }
         Dep { name: "tar", source: .Blood }
     ]
+    test_deps: [Dep { name: "verify", source: .Blood }]
 }

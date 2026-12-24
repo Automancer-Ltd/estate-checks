@@ -2,6 +2,7 @@
 namespace checks
 
 /// What a program may see of this one's environment. It never sees a token there: see `inherited`.
+@derive(Copy)
 enum Sees {
     /// All but the tokens: only for `git`, which needs the runner's own settings.
     Everything
@@ -82,11 +83,11 @@ fn fed_run(move command: std.sys.Command, input: str, seconds: u64) -> Ran needs
     let limit = std.sys.Clock.now() + seconds * 1_000_000_000
     let child = std.sys.spawn_io(command, std.sys.SpawnOptions.piped())?
     let out = std.bytes.Bytes.new()
-    let fed = try { child.write_all(std.bytes.of_str(input))?; child.close_stdin(); true } catch { _ => false }
+    let fed = try { child.write_all(std.bytes.of_str(input))?; child.close_stdin(); true } catch { std.sys.IoError { .. } => false }
     loop {
         let now = std.sys.Clock.now()
         if now >= limit || out.len() > MAX_OUTPUT { std.sys.IoChild.abort(move child); return Ran { end: if now >= limit { .TimeOut } else { .Killed }, out: out.into_vec() } }
-        let got = child.read_stdout_within(mut out, limit - now) catch { _ => { continue } }
+        let got = child.read_stdout_within(mut out, limit - now) catch { std.sys.IoError { kind, .. } => { if kind == .TimedOut { continue }; std.sys.IoChild.abort(move child); return Ran { end: .Killed, out: out.into_vec() } } }
         if got == 0 { break }
     }
     let exit = std.sys.IoChild.close_exit(move child)?

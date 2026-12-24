@@ -118,7 +118,7 @@ test "no name or text in a repository can give the runner an order" {
 
 test "with no program every step says so, and only the gate fails the job" {
     provide { std.sys.Host } {
-        let ways: Vec<(str, str)> = [("no-program", "rm bin/*"), ("source-only", "rm -r bin"), ("dead-program", "for f in bin/*; do printf '#!/bin/sh\\nkill -SEGV $$$$\\n' > $$f; done"), ("not-a-program", "for f in bin/*; do head -c 100000 $$f > x; cat x > $$f; done; rm x")]
+        let ways: Vec<(str, str)> = [("no-program", "rm bin/*"), ("source-only", "rm -r bin"), ("dead-program", "for f in bin/*; do printf '#!/bin/sh\\nkill -KILL $$$$\\n' > $$f; done"), ("not-a-program", "for f in bin/*; do head -c 100000 $$f > x; cat x > $$f; done; rm x")]
         for (name, how) in ways {
             let w = World.new(name, spotless(), [], "")?
             w.spoil(how)?
@@ -162,6 +162,15 @@ test "git that fails is a check that could not run" {
             let s = World.new(name, spotless(), [("src/a.ts", "fetch(\"https://example.invalid\")\n")], "")?
             assert s.run(Caller { event: s.pull(), fakes: [("git", git)], inputs: [("fail-on-findings", "true")] })?.failed
         }
+    }
+}
+
+test "a summary that cannot be written is said, and the findings are still shown" {
+    provide { std.sys.Host } {
+        let w = World.new("no-summary", spotless(), [("ops/call.sh", "curl https://example.invalid\n")], "")?
+        let o = w.run(Caller { event: w.pull(), env: ["GITHUB_STEP_SUMMARY=/nowhere/summary"] })?
+        assert !o.failed && o.output("findings-count") == "1" && o.log.contains("Unbounded outside call (shell-curl-no-timeout)")
+        assert o.log.contains("GITHUB_STEP_SUMMARY could not be written")
     }
 }
 

@@ -70,7 +70,7 @@ pub fn added(now: [u8], calls: Vec<Call>, before: [u8], old: Vec<Call>) -> Vec<C
     for c in calls {
         let lines = lines_of(now, c)
         let i = left.find_index({ x => x.0 == c.rule && x.1 == lines }) ?? left.len()
-        if i < left.len() { let _ = try left.swap_remove(i) } else { out.push(Call { rule: c.rule.clone(), at: c.at, end: c.end }) }
+        if (try left.swap_remove(i)).is_err() { out.push(Call { rule: c.rule.clone(), at: c.at, end: c.end }) }
     }
     out
 }

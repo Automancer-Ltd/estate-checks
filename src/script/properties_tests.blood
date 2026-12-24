@@ -7,11 +7,11 @@ const PIECES: [str; 58] = ["a", "b", " ", "\n", "(", ")", "{", "}", "[", "]", "<
 /// Reads it, and says whether the answer makes sense: every node inside the text, and not before its start.
 fn is_sound(text: str) -> bool {
     let size = text.len()
-    let t = read(std.bytes.of_str(text), true) catch { _ => { return true } }
+    let t = read(std.bytes.of_str(text), true) catch { Syntax { .. } => { return true }, source.TooMuch { .. } => { return true } }
     t.nodes.len() > 0 && t.nodes.all({ n => n.start <= n.end && n.end <= size })
 }
 
-fn is_read(text: str) -> bool { try { let _ = read(std.bytes.of_str(text), true)?; true } catch { _ => false } }
+fn is_read(text: str) -> bool { try { let _ = read(std.bytes.of_str(text), true)?; true } catch { Syntax { .. } => false, source.TooMuch { .. } => false } }
 
 test "random pieces are read or refused, and never crash the reader" {
     verify.property(seed: 21, trials: 6_000) { mut t =>

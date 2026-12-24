@@ -40,6 +40,13 @@ fn tracked(folder: str) -> Vec<Tracked> needs { Programs } fails { GitFailed } {
     out
 }
 
+/// How large a file is, or `.None` when this checkout does not hold it, or holds a folder or a link there. One that cannot be looked at counts
+/// as empty here, so that its reader names it.
+fn size_of(path: str) -> Option<u64> needs { std.sys.Fs } {
+    let s = std.sys.Fs.lstat(path) catch { std.sys.IoError { kind, .. } => { return if kind == .NotFound || kind == .NotDir { .None } else { .Some(0) } } }
+    if s.kind == .File { .Some(s.len) } else { .None }
+}
+
 fn has_commit(folder: str, name: str) -> bool needs { Programs } { !name.is_empty() && !name.starts_with("-") && (try git(folder, ["rev-parse", "--verify", "--quiet", "$name^{commit}"], "")).is_ok() }
 
 /// A file that a change adds or edits, and its path before.
@@ -85,7 +92,7 @@ fn at_base(folder: str, base: str, files: Vec<str>) -> Vec<Option<Vec<u8>>> need
             let words = head.split(" ")
             if head.ends_with(" missing") || head.ends_with(" ambiguous") { out.push(.None); continue }
             if words.len() != 3 { fail GitFailed { why: "git cat-file gave an answer nobody can read" } }
-            let size = std.num.parse_u64(words[2]) catch { _ => fail GitFailed { why: "git cat-file gave no size" } }
+            let size = std.num.parse_u64(words[2]) catch { std.Malformed | std.Overflow => fail GitFailed { why: "git cat-file gave no size" } }
             if i + size > answer.len() { fail GitFailed { why: "git cat-file stopped short" } }
             // A name with a line break cannot be asked for this way, so it has no base.
             out.push(if words[1] == "blob" && !files[k].contains("\n") { .Some(answer[i..i + size].to_vec()) } else { .None })

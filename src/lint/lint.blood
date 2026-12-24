@@ -44,38 +44,38 @@ fn Linter.visit(mut l: Linter, id: script.Id) fails { source.TooMuch } {
         .Call => {
             l.array_pairs(id)?
             l.reducer_copies(id)?
-            l.reflection(id)?
-            l.module_mocks(id)?
+            l.reflection(id)
+            l.module_mocks(id)
             l.predicate_argument(id)?
-            l.tagged_predicate(id)?
+            l.tagged_predicate(id)
             l.lost_cause(id)?
             l.manual_runtime(id)
             l.test_doubles(id)?
             l.effect_sleep(id)?
             l.flake_masks(id)?
             l.unsignaled_poll(id)?
-            l.untyped_try(id)?
+            l.untyped_try(id)
             l.message_only_error(id)?
             l.eager_acquire(id)?
             l.shared_cache(id)?
             l.shared_waiter(id)?
             l.bare_retain(id)?
             l.sleeping_loop(id)?
-            l.rolled_hex(id)?
+            l.rolled_hex(id)
             l.compiled_schema(id)?
         },
-        .Cond => { l.deep_ternary(id)?; l.literal_ternary(id)? },
+        .Cond => { l.deep_ternary(id); l.literal_ternary(id)? },
         .As | .Assertion => { l.unexplained_assertion(id)?; l.assertion_chain(id)?; l.widen_then_assert(id)?; l.widening_assertion(id)? },
-        .Unary => { l.runtime_typeof(id); l.deleted_global(id)? },
+        .Unary => { l.runtime_typeof(id); l.deleted_global(id) },
         .Spread => l.conditional_spread(id),
-        .Binary => l.compared_tag(id)?,
-        .Switch => l.switched_tag(id)?,
+        .Binary => l.compared_tag(id),
+        .Switch => l.switched_tag(id),
         .Object => l.written_tag(id),
         .PropertySignature => l.declared_tag(id),
         .Import => l.constructor_import(id),
         .Class => l.unnamed_operations(id)?,
         .Await => l.fixed_sleep(id)?,
-        .Assign => { l.replaced_global(id)?; l.widening_assignment(id)? },
+        .Assign => { l.replaced_global(id); l.widening_assignment(id)? },
         .Var => l.module_state(id),
         .Declarator | .Field => l.widening_declaration(id)?,
         .Return => l.widening_return(id)?,

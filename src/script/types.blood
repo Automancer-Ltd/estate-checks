@@ -134,7 +134,7 @@ priv fn Reader.prefixed_type(mut r: Reader) -> Id fails { Syntax, source.TooMuch
 }
 
 /// `infer U extends string`, unless a `?` shows that `extends` belongs to the conditional outside.
-priv fn Reader.infer_limit(mut r: Reader, n: Id) fails { Syntax, source.TooMuch } {
+priv fn Reader.infer_limit(mut r: Reader, n: Id) fails { source.TooMuch } {
     if !r.is("extends") { return }
     let m = r.mark()
     let c: Option<Id> = try { r.step()?; let t = r.joined("|")?; if r.is("?") { .None } else { .Some(t) } } catch { Syntax { .. } => .None, _ => ? }

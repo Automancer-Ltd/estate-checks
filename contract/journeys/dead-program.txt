@@ -17,34 +17,34 @@ install-timeout-count:
 
 --- log
 ## Prepare pull request baseline
-::warning title=Estate check could not run::the program stopped before it had an answer (exit 139)
+::warning title=Estate check could not run::the program stopped before it had an answer (exit 137)
 ## Run Unbounded Calls Check
-::warning title=Estate check could not run::the program stopped before it had an answer (exit 139)
+::warning title=Estate check could not run::the program stopped before it had an answer (exit 137)
 ## Run Workflow Standards Check
-::warning title=Workflow could not be checked::the program stopped before it had an answer (exit 139)
+::warning title=Workflow could not be checked::the program stopped before it had an answer (exit 137)
 ## Run Shared Lint
-::warning title=Shared lint could not run::the program stopped before it had an answer (exit 139)
+::warning title=Shared lint could not run::the program stopped before it had an answer (exit 137)
 ## Run Fallow
-::warning title=Fallow could not run::the program stopped before it had an answer (exit 139)
+::warning title=Fallow could not run::the program stopped before it had an answer (exit 137)
 ## Run Install Timeout Check
-::error title=Install timeout check could not run::the program stopped before it had an answer (exit 139)
+::error title=Install timeout check could not run::the program stopped before it had an answer (exit 137)
 
 --- summary
 ## Estate check could not run
 
-:warning: **The check could not run:** the program stopped before it had an answer (exit 139)
+:warning: **The check could not run:** the program stopped before it had an answer (exit 137)
 ## Estate check could not run
 
-:warning: **The check could not run:** the program stopped before it had an answer (exit 139)
+:warning: **The check could not run:** the program stopped before it had an answer (exit 137)
 ## Workflow could not be checked
 
-:warning: **The check could not run:** the program stopped before it had an answer (exit 139)
+:warning: **The check could not run:** the program stopped before it had an answer (exit 137)
 ## Shared lint could not run
 
-:warning: **The check could not run:** the program stopped before it had an answer (exit 139)
+:warning: **The check could not run:** the program stopped before it had an answer (exit 137)
 ## Fallow could not run
 
-:warning: **The check could not run:** the program stopped before it had an answer (exit 139)
+:warning: **The check could not run:** the program stopped before it had an answer (exit 137)
 ## Install timeout check could not run
 
-:warning: **The check could not run:** the program stopped before it had an answer (exit 139)
+:warning: **The check could not run:** the program stopped before it had an answer (exit 137)

@@ -21,7 +21,7 @@ struct Refused { status: str }
 fn answer_in(said: str) -> tier.Page fails { Refused } {
     let split = said.find("\r\n\r\n") ?? said.len()
     let head = said[0..split].clone()
-    let words = head.lines()[0].split(" ")
+    let words = head.split("\r\n")[0].split(" ")
     let status = if words.len() > 1 { words[1].trim().clone() } else { "nothing" }
     if status != "200" || split == said.len() { fail Refused { status } }
     let more = head.lines().any({ l => is_link(l) && l.contains("rel=\"next\"") })
@@ -37,10 +37,10 @@ layer InFolder(move root: str): tier.Checkout needs { Programs, std.sys.Fs } {
     fn tracked() -> Vec<str> fails { tier.Lost } { fields(git(root, ["ls-files", "-z"], "") catch { GitFailed { why } => fail tier.Lost { why } }) }
     fn read(path: str) -> Result<Vec<u8>, tier.Unread> fails { tier.Lost } {
         // A link may lead anywhere, even to a file with no end.
-        let s = std.sys.Fs.lstat("$root/$path") catch { _ => { return .Err(.Missing) } }
+        let s = std.sys.Fs.lstat("$root/$path") catch { std.sys.IoError { .. } => { return .Err(.Missing) } }
         if s.kind != .File { return .Err(.Missing) }
         if s.len > MAX_SEARCHED { return .Err(.TooLarge) }
-        .Ok(std.sys.Fs.read("$root/$path") catch { _ => fail tier.Lost { why: "$path could not be read" } })
+        .Ok(std.sys.Fs.read("$root/$path") catch { std.sys.IoError { .. } => fail tier.Lost { why: "$path could not be read" } })
     }
 }
 

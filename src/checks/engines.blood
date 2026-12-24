@@ -33,7 +33,7 @@ fn fallow(arch: str) -> Option<Engine> {
 /// What the runner calls this processor; off a runner, what the system calls it.
 fn processor() -> str needs { Programs, std.sys.Env } {
     if std.sys.Env.var_non_empty("RUNNER_ARCH") is .Some(a) { return a }
-    let r = Programs.run(Call { program: "uname", args: ["-m"], folder: "/", sees: .Nothing, seconds: 5 }) catch { _ => { return "" } }
+    let r = Programs.run(Call { program: "uname", args: ["-m"], folder: "/", sees: .Nothing, seconds: 5 }) catch { NoStart { .. } => { return "" } }
     match r.text().trim() { "x86_64" => "X64", "aarch64" | "arm64" => "ARM64", _ => "" }
 }
 
@@ -109,4 +109,4 @@ fn ask(e: Engine, program: str, folder: str, args: Vec<str>) -> Vec<u8> needs { 
     }
 }
 /// What an engine complains of: the message when it answers in JSON, or all it said.
-fn complaint(said: str) -> str { let v = std.json.Value.parse(said) catch { _ => { return said.clone() } }; let m = words(v, "message"); if m.is_empty() { said.clone() } else { m } }
+fn complaint(said: str) -> str { let v = std.json.Value.parse(said) catch { std.json.Bad { .. } => { return said.clone() } }; let m = words(v, "message"); if m.is_empty() { said.clone() } else { m } }

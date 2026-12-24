@@ -1,0 +1,48 @@
+// The readers under damaged files, and which calls are new.
+namespace calls
+
+const FILES: [str; 6] = ["calls.js", "calls.ts", "calls.py", "calls.sh", "calls.yaml", "calls.blood.txt"]
+fn read_or_refused(text: str, l: Language, limits: Limits) -> Option<Vec<Call>> { .Some(unbounded(std.bytes.of_str(text), l, limits) catch { Unreadable { .. } => { return .None }, source.TooMuch { .. } => { return .None } }) }
+
+test "a file with a cut, a double or a stray mark is read or refused, and every call is inside it" {
+    provide { std.sys.Host } {
+        let limits = Limits.new()?
+        let whole: Vec<(str, Language)> = []
+        for name in FILES { whole.push((std.sys.Fs.read_text("contract/calls/$name")?, language(name.replace(".txt", ""), false, "") ?? .Shell)) }
+        let marks: [str; 24] = ["'", "\"", "`", "\"\"\"", "$$(", "$${", ")", "(", "{", "}", "[", "\\", "\n", "\t", "#", "<<EOF\n", "<<'", "|", ": ", "- ", "&a", "*a", "f'{", "é"]
+        verify.property(seed: 31, trials: 4_000) { mut t =>
+            let k = t.pick(whole.len())
+            let s = whole[k].0.clone()
+            let a = s.floor_char_boundary(t.pick(s.len()))
+            let b = s.floor_char_boundary(std.num.min(a + t.pick(60), s.len()))
+            let text = match t.pick(3) { 0 => "${s[0..a]}${s[b..s.len()]}", 1 => "${s[0..b]}${s[a..s.len()]}", _ => "${s[0..a]}${marks[t.pick(marks.len())]}${s[a..s.len()]}" }
+            match read_or_refused(text, whole[k].1, limits) { .Some(found) => found.all({ c => c.at < c.end && c.end <= text.len() }), .None => true }
+        }
+    }
+}
+
+/// Lines a file can be made of, each whole in itself. The first three hold a call.
+const LINES: [str; 7] = ["curl https://a.example", "  curl https://a.example", "wget https://b.example", "echo done", "curl --max-time 5 https://a.example", "curl https://a.example  # nosemgrep", ""]
+fn holds_call(line: str) -> bool { line.starts_with("wget") || line.trim() == "curl https://a.example" }
+
+test "only calls beyond those the base had are new, however the lines moved" {
+    provide { std.sys.Host } {
+        let limits = Limits.new()?
+        verify.property(seed: 32, trials: 1_500) { mut t =>
+            let before = [LINES[t.pick(LINES.len())].clone() for _ in 0..t.pick(8)]
+            let now = [LINES[t.pick(LINES.len())].clone() for _ in 0..t.pick(8)]
+            let (a, b) = (std.text.join(before, "\n"), std.text.join(now, "\n"))
+            let old = read_or_refused(a, .Shell, limits) ?? []
+            let found = read_or_refused(b, .Shell, limits) ?? []
+            let new = added(std.bytes.of_str(b), found, std.bytes.of_str(a), old)
+            // Counted by hand: for each kind of call, how many more there are than before.
+            let more: u64 = 0
+            for kind in ["curl https://a.example", "wget https://b.example"] {
+                let had = [l.clone() for l in before if holds_call(l) && l.trim() == kind].len()
+                let has = [l.clone() for l in now if holds_call(l) && l.trim() == kind].len()
+                more += has - std.num.min(had, has)
+            }
+            new.len() == more
+        }
+    }
+}

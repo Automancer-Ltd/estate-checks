@@ -12,92 +12,48 @@ permissions:
   contents: read
 
 jobs:
+  # The one required check. It always reports, and nothing in it can be skipped without saying so.
   check:
     name: check
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 20
+    env:
+      # What is kept between runs must work on whichever processor the next run gets.
+      BLOOD_CPU: generic
     steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The published one: this checkout holds no program yet.
+      - uses: Automancer-Ltd/estate-checks/disk-ready@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          # No later step needs git credentials: npm, uv and Semgrep install here (t41533).
           persist-credentials: false
-
-      - name: Run disk-ready (a no-op unless this is a boat VM)
-        uses: ./disk-ready
-
-      - name: Test the disk-ready wait
-        run: bash disk-ready/test-wait.sh
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Install check tools
-        run: |
-          set -euo pipefail
-          uv sync --locked
-          # The consumer's own install path: every package checked against requirements/semgrep.txt.
-          bash scripts/install-semgrep.sh 1.179.0
-          mkdir -p "$HOME/.local/bin"
-          # actionlint by digest, not by running a script fetched from a movable tag (t41533).
-          curl --fail --silent --show-error --location --max-time 60 --retry 2 \
-            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
-            -o "$RUNNER_TEMP/actionlint.tar.gz"
-          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check --quiet
-          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$HOME/.local/bin" actionlint
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Install gitleaks
+      - name: Fetch actionlint and gitleaks
         timeout-minutes: 3
-        env:
-          GITLEAKS_VERSION: 8.30.1
         run: |
-          set -euo pipefail
-          # Bounded per attempt, digest-pinned and retried, so a stalled or truncated transfer
-          # retries here instead of reddening Check (19 Oct 2026, gdp-maia run 39339817582
-          # stalled at 3.7 MB of 8.2 MB, and the scan then read a truncated archive).
-          scripts/fetch-gitleaks.sh "$GITLEAKS_VERSION" "$RUNNER_TEMP"
-          "$RUNNER_TEMP/gitleaks" version
-      - name: Scan commit for secrets
-        run: |
-          set -euo pipefail
-          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts=HEAD
-      - name: Lint, typecheck and script tests
-        run: scripts/check scripts/test-validation.py scripts/test-workflow-standards.py scripts/test-install-timeouts.py tier/test_classify.py
-
-      - name: Shared lint bundles are fresh and the rules run
-        timeout-minutes: 5
-        run: |
-          set -euo pipefail
-          # dist/ is generated from lint/vendor by lint/build.mjs; a stale bundle fails here.
-          (cd lint && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && npm run build --silent)
-          git diff --exit-code -- lint/dist
-          python3 scripts/test-shared-lint.py
-
-      - name: Shared fallow check
-        timeout-minutes: 5
-        run: python3 scripts/test-shared-fallow.py
-
-      - name: Bounded Semgrep install test
-        run: scripts/test-install-semgrep.sh
-
-      # An invalid rule file passes `semgrep --test` (exit 0) but fails every scan the
-      # next step drives (exit 7), so a separate `semgrep --validate` (~5 s) adds nothing.
-      - name: Semgrep rule fixtures
-        run: semgrep --test --legacy rules/
-
-      - name: Verify real action journeys
-        run: uv run --frozen python scripts/verify-estate-checks.py --evidence .audit/ci-proof
-
-      - name: Retain action proof
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          mkdir "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          get() { # <address> <sum> <program>
+            curl --fail --silent --show-error --location --max-time 40 --retry 3 --retry-all-errors -o "$3.tar.gz" "https://github.com/$1"
+            echo "$2  $3.tar.gz" | sha256sum --check --quiet
+            tar -xzf "$3.tar.gz" "$3"
+          }
+          get rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 actionlint
+          get gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb gitleaks
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Scan every commit for secrets
+        run: gitleaks git --redact --no-banner --log-opts=HEAD
+      - uses: anomalyco/blood/.github/actions/setup-blood@aca318dd3399d2e5fd63f1c4ac201eb34419c615 # v0.0.20
+      # What Blood has built and proved before. It runs a proof again when the code under it changed, and says "cached" when not.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: action-proof
-          path: .audit/ci-proof
-          include-hidden-files: true
-          retention-days: 14
-
-      - name: Run local action
-        uses: ./
+          path: .blood
+          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('workspace.blood', 'package.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('workspace.blood', 'package.lock') }}-
+      - name: Every proof
+        run: blood pkg fetch && tools/check trial-release
+      # The real runner, with the trial release that was just proved, on this repository.
+      - uses: ./trial-release
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() }}
+        with:
+          path: .blood
+          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('workspace.blood', 'package.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}

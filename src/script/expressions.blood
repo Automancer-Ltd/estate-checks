@@ -60,7 +60,7 @@ priv fn Reader.may_be_arrow(mut r: Reader) -> bool fails { Syntax, source.TooMuc
     r.token_is(after, ",") || r.token_is(after, ":") || r.token_is(after, "=") || r.token_is(after, "?") || r.token_is(after, ")")
 }
 
-priv fn Reader.try_arrow(mut r: Reader, start: u64, waits: bool) -> Option<Id> fails { Syntax, source.TooMuch } {
+priv fn Reader.try_arrow(mut r: Reader, start: u64, waits: bool) -> Option<Id> fails { source.TooMuch } {
     let m = r.mark()
     let (head, middle) = (r.head, r.middle)
     let a: Option<Id> = try { if waits { r.step()? }; .Some(r.arrow(start)?) } catch { Syntax { .. } => .None, _ => ? }
@@ -226,7 +226,7 @@ fn Reader.postfix(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
 }
 
 /// Type arguments, or `.None` when `<` turns out to compare.
-priv fn Reader.try_type_args(mut r: Reader) -> Option<Id> fails { Syntax, source.TooMuch } {
+priv fn Reader.try_type_args(mut r: Reader) -> Option<Id> fails { source.TooMuch } {
     let m = r.mark()
     let g: Option<Id> = try { .Some(r.type_args()?) } catch { Syntax { .. } => .None, _ => ? }
     if g.is_none() { r.back(m) }

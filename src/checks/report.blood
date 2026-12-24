@@ -9,6 +9,7 @@ const SHOWN: u64 = 10
 /// GitHub refuses a summary over 1 MiB for a step.
 const MAX_ROWS: u64 = 1_000
 
+/// With nowhere to write there is nobody to tell either: only a gate's exit code is left, and it does not depend on this.
 fn say(line: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out(std.bytes.of_str("$line\n")) }
 
 /// Text that stays one line and cannot start a command of its own.
@@ -25,22 +26,22 @@ fn annotate(level: Level, file: str, line: u64, title: str, message: str) needs 
 fn warn(title: str, message: str) needs { std.sys.Stdio } { annotate(.Warning, "", 0, title, message) }
 
 /// Adds to the file a variable names, when the runner gave one.
-fn add_to(variable: str, text: str) needs { std.sys.Env, std.sys.Fs } {
+fn add_to(variable: str, text: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let .Some(path) = std.sys.Env.var_non_empty(variable) else { return }
-    let _ = try {
+    try {
         let f = std.sys.Fs.open(path, .Append)?
         defer std.sys.Fs.close_quiet(move f)
         std.sys.Fs.write_all(f, text)?
-    }
+    } catch { std.sys.IoError { .. } => warn("Estate checks", "$variable could not be written, so an output or the summary is missing") }
 }
 /// Sets an output. A line break would start another, so none is let through.
-fn output(name: str, value: str) needs { std.sys.Env, std.sys.Fs } { add_to("GITHUB_OUTPUT", "$name=${value.replace("\r", " ").replace("\n", " ")}\n") }
+fn output(name: str, value: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { add_to("GITHUB_OUTPUT", "$name=${value.replace("\r", " ").replace("\n", " ")}\n") }
 
 /// Markdown for the job's summary.
 struct Page { lines: Vec<str> }
 fn Page.titled(title: str) -> Page { let p = Page { lines: [] }; p.line("## $title"); p.line(""); p }
 fn Page.line(mut p: Page, text: str) { p.lines.push(text.clone()) }
-fn Page.publish(p: Page) needs { std.sys.Env, std.sys.Fs } { add_to("GITHUB_STEP_SUMMARY", "${std.text.join(p.lines, "\n")}\n") }
+fn Page.publish(p: Page) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { add_to("GITHUB_STEP_SUMMARY", "${std.text.join(p.lines, "\n")}\n") }
 
 /// A table cell that cannot end early, or bring markup of its own.
 fn cell(text: str) -> str { text.replace("\r", " ").replace("\n", " ").replace("&", "&amp;").replace("<", "&lt;").replace("|", "\\|") }

@@ -27,11 +27,13 @@ test "workflow findings are those of the version before" {
     assert all.len() > 60
     for c in move all {
         let got: Vec<Place> = []
-        for f in c.files {
-            if !f.path.starts_with(".github/workflows/") { continue }
-            let setting = Setting { owner: c.owner.clone(), default_branch: c.branch.clone(), repository: "" }
-            let found = provide { Held(c.files.clone()) } { check(std.bytes.of_str(f.text), setting) }
-            got.append_move(placed(f.path, found))
+        // Every workflow may read the scripts beside it.
+        provide { Held(c.files.clone()) } {
+            for f in c.files {
+                if !f.path.starts_with(".github/workflows/") { continue }
+                let setting = Setting { owner: c.owner.clone(), default_branch: c.branch.clone(), repository: "" }
+                got.append_move(placed(f.path, check(std.bytes.of_str(f.text), setting)))
+            }
         }
         assert told(c.name, got) == told(c.name, c.found)
     }

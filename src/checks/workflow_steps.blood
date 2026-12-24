@@ -18,7 +18,7 @@ fn workflows_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.s
     if !is_on("INPUT_CHECK_WORKFLOWS") { output("warnings_count", "0"); say("Workflow standards check skipped (check-workflows: false)."); return 0 }
     // Only a comparison that shows no change to them may skip the workflows. With no history they are all checked.
     if r.is_pull() && !r.base.is_empty() && (try git(r.root, ["diff", "--quiet", "--no-ext-diff", "${r.base}...HEAD", "--", "$WORKFLOWS/"], "")).is_ok() { output("warnings_count", "0"); return 0 }
-    let jobs = workflow_jobs(r, .Workflow) catch { _ => { output("warnings_count", "0"); could_not_run(WORKFLOWS_TITLE, "Workflow standards", "$WORKFLOWS could not be read"); return 0 } }
+    let jobs = workflow_jobs(r, .Workflow) catch { std.sys.IoError { .. } => { output("warnings_count", "0"); could_not_run(WORKFLOWS_TITLE, "Workflow standards", "$WORKFLOWS could not be read"); return 0 } }
     let read = read_all(r.place(), jobs, 1)
     let found = read.found.len()
     for f in read.found { annotate(.Warning, f.path, f.line, workflows.title(f.rule), f.message) }
@@ -43,9 +43,9 @@ const INSTALLS_TITLE: str = "Install timeout check could not run"
 fn installs_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
     if !is_on("INPUT_CHECK_INSTALLS") { output("count", "0"); say("Install timeout check skipped (check-installs: false)."); return 0 }
     let blocked: Vec<str> = []
-    let allowlist = std.sys.Fs.read_text("${r.home}/install-timeout-allowlist.tsv") catch { _ => { blocked.push("the allowlist could not be read"); "" } }
+    let allowlist = std.sys.Fs.read_text("${r.home}/install-timeout-allowlist.tsv") catch { std.sys.IoError { .. } => { blocked.push("the allowlist could not be read"); "" }, std.Malformed { .. } => { blocked.push("the allowlist is not UTF-8 text"); "" } }
     if (try workflows.allowlist(allowlist)) is .Err(e) { blocked.push(e.why.clone()) }
-    let jobs = workflow_jobs(r, .Installs) catch { _ => { blocked.push("$WORKFLOWS could not be read"); [] } }
+    let jobs = workflow_jobs(r, .Installs) catch { std.sys.IoError { .. } => { blocked.push("$WORKFLOWS could not be read"); [] } }
     let read = read_all(Place { allowlist, ..r.place() }, jobs, 1)
     let found = read.found.len()
     for why in blocked { annotate(.Error, "", 0, INSTALLS_TITLE, why) }

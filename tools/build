@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# tools/build <new folder> [X64|ARM64|both]: everything a release holds, made from this checkout.
-# The programs are static, for any processor of their kind. The C library is one exact version, and the compiler's store starts empty
-# every time: a used one gives a program that works the same but has other bytes.
+# tools/build <new folder> [release|trial]: everything a release holds, made from this checkout.
+#
+# release (the default): both programs, static, for any processor of their kind. The same commit gives the same bytes on every machine:
+#   the C library and GCC's small helpers are exact versions, LLVM is the one version named below, and the compiler's store starts empty.
+#   A used store gives a program that works the same but may have other bytes, so nothing here ever uses one.
+# trial: one program for this machine, quickly, with the store of everyday work. For tests, never for a release.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="$1"
-kinds="${2:-both}"
-[ "$kinds" = both ] && kinds="X64 ARM64"
 [ ! -e "$out" ] || { echo "tools/build: $out is already there" >&2; exit 1; }
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -15,27 +16,43 @@ trap 'rm -rf "$work"' EXIT
 umask 022
 plain="action.yml tier/action.yml disk-ready/action.yml disk-ready/wait.sh fallow/action.yml fallow/base.json lint/oxlint.json install-timeout-allowlist.tsv run.sh README.md"
 mkdir -p "$out/bin"
+out="$(cd "$out" && pwd)"
 for f in $plain; do mkdir -p "$out/$(dirname "$f")"; cp -p "$f" "$out/$f"; done
 echo "${SOURCE_COMMIT:-$(git rev-parse HEAD)}" > "$out/SOURCE"
 
-musl() { # <deb arch> <sha256>: unpacks the C library
-  curl --fail --silent --show-error --location --max-time 60 --retry 2 -o "$work/$1.deb" \
-    "https://launchpad.net/ubuntu/+archive/primary/+files/musl-dev_1.2.5-3build1_$1.deb"
-  echo "$2  $work/$1.deb" | sha256sum --check --quiet
-  dpkg-deb -x "$work/$1.deb" "$work/$1"
+if [ "${2:-release}" = trial ]; then
+  kind=X64
+  [ "$(uname -m)" = x86_64 ] || kind=ARM64
+  blood build src/checks --release -o "$out/bin/Linux-$kind"
+  exit 0
+fi
+
+LLVM=21.1.8
+clang="$(command -v clang-21 || command -v clang)"
+lld="$(command -v ld.lld-21 || command -v ld.lld)"
+{ "$clang" --version | grep -q "clang version $LLVM" && "$lld" --version | grep -q "LLD $LLVM"; } || { echo "tools/build: a release needs LLVM $LLVM, whose bytes others can make again" >&2; exit 1; }
+
+fetch() { # <package> <version> <kind> <sha256>: unpacks one Ubuntu package into $work/<kind>
+  curl --fail --silent --show-error --location --max-time 60 --retry 2 -o "$work/$1-$3.deb" "https://launchpad.net/ubuntu/+archive/primary/+files/$1_$2_$3.deb"
+  echo "$4  $work/$1-$3.deb" | sha256sum --check --quiet
+  dpkg-deb -x "$work/$1-$3.deb" "$work/$3"
 }
-build() { # <kind> <deb arch> <target> <sha256>
-  musl "$2" "$4"
-  BLOOD_CPU=generic BLOOD_OBJ_CACHE=0 BLOOD_MUSL_SYSROOT="$work/$2" \
-    blood build src/checks --opt z --target "$3-unknown-linux-musl" --db "$work/store-$1" -o "$out/bin/Linux-$1"
+build() { # <runner's name> <Ubuntu's> <LLVM's> <sum of musl> <sum of libgcc>
+  fetch musl-dev 1.2.5-3build1 "$2" "$4"
+  fetch libgcc-13-dev 13.3.0-6ubuntu2~24.04.1 "$2" "$5"
+  printf '#!/bin/sh\nexec "%s" -Wno-unused-command-line-argument --ld-path="%s" --gcc-install-dir="%s" "$@"\n' "$clang" "$lld" "$work/$2/usr/lib/gcc/$3-linux-gnu/13" > "$work/cc-$2"
+  chmod +x "$work/cc-$2"
+  BLOOD_CC="$work/cc-$2" BLOOD_CPU=generic BLOOD_OBJ_CACHE=0 BLOOD_MUSL_SYSROOT="$work/$2" \
+    blood build src/checks --opt z --target "$3-unknown-linux-musl" --db "$work/store-$2" -o "$out/bin/Linux-$1"
 }
-for kind in $kinds; do
-  case "$kind" in
-    X64) build X64 amd64 x86_64 6a254be70caa3515b04e5b1abd048bc158ad6cd58a5c61a907d3deb744104dc1 ;;
-    ARM64) build ARM64 arm64 aarch64 8436abdaef50769edf60aee735d6f191372edbdc7b8fbb0458b2dd1fc86df5cd ;;
-  esac
-done
+# Side by side: neither shares anything with the other.
+build X64 amd64 x86_64 6a254be70caa3515b04e5b1abd048bc158ad6cd58a5c61a907d3deb744104dc1 cd689db2691edaa10f37329307292796bb599e722e0505c79e14caaa1fe9a93a &
+build ARM64 arm64 aarch64 8436abdaef50769edf60aee735d6f191372edbdc7b8fbb0458b2dd1fc86df5cd 609a9410d9a1f25a1cb7847de92ee9f438336a0a3a82d282c3686f52ddd61526 &
+wait %1
+wait %2
 
 echo "What every job that uses this downloads:"
 (cd "$out" && find . -type f -printf '%10s  %P\n' | sort -rn)
-echo "$(tar -C "$out" -cz . | wc -c) bytes compressed"
+size="$(tar -C "$out" -cz . | wc -c)"
+echo "$size bytes compressed"
+[ "$size" -lt 3000000 ] || { echo "tools/build: that is over the 3 MB that this repository allows itself" >&2; exit 1; }

@@ -63,7 +63,7 @@ fn is_kept(name: str, o: Outcome) -> bool needs { std.sys.Fs, std.sys.Env, std.s
     let file = "contract/journeys/$name.txt"
     let now = o.show()
     if std.sys.Env.var("JOURNEYS_KEEP").is_some() { std.sys.write_text(file, now)?; return true }
-    let kept = std.sys.Fs.read_text(file) catch { _ => "" }
+    let kept = if std.sys.Fs.exists(file)? { std.text.from_utf8_lossy(std.sys.Fs.read(file)?) } else { "" }
     if kept == now { return true }
     // The first line that is not the same says most.
     let (a, b) = (kept.lines(), now.lines())
