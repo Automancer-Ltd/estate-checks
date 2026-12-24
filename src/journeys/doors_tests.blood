@@ -97,6 +97,13 @@ test "each workflow rule is found through the action, and none in the same repos
         doors.push(Door { rule: rule.clone(), says: says.clone(), path: CI, wrong: GOOD_WORKFLOW.replace(from, to), right: GOOD_WORKFLOW.clone(), inputs: if rule == "workflow-unparsable" { [("check-installs", "false")] } else { [] } })
     }
     doors.push(Door { rule: "pr-target-checks-out-head", says: "Privileged pull_request_target job checks out the PR's code", path: CI, wrong: of_target.replace("ref: main", "ref: $${{ github.head_ref }}"), right: of_target })
+    // A job that keeps itself off pull requests is not one of them, also when it does so with the words `pull_request`.
+    let many_jobs = GOOD_WORKFLOW.replace("      - run: echo ok\n", "      - run: echo ok\n$more_jobs")
+    for condition in ["github.event_name != 'pull_request'", "github.event_name == 'push'"] {
+        let kept_off = many_jobs.replace("  more1:\n", "  more1:\n    if: $condition\n")
+        assert kept_off != many_jobs
+        doors.push(Door { rule: "pr-job-fanout", says: "More than 3 PR-eligible jobs in one workflow", path: CI, wrong: many_jobs.clone(), right: kept_off })
+    }
     // The gate. A job with no limit is also a warning of its own, which is off here.
     doors.push(Door { rule: "install-unbounded", says: "Step installs packages with no timeout", path: CI, wrong: GOOD_WORKFLOW.replace("    timeout-minutes: 20\n", "").replace("echo ok", "npm ci"), right: GOOD_WORKFLOW.replace("echo ok", "npm ci"), fails: true, inputs: [("check-workflows", "false")] })
     provide { std.sys.Host } { assert opens(doors)? }
