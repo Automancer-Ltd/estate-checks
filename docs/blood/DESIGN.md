@@ -301,6 +301,8 @@ Nothing they write, and no name they read. [BESIDE-TODAY.md](BESIDE-TODAY.md) ha
   program must say the same, except where a listed change says otherwise.
 - **The token.** Two journeys use real HTTPS, with a made-up server and certificate: git and `curl` bring the token to the server that the
   caller trusts, and tell one that nobody vouches for nothing at all.
+- **Programs set for git.** A journey sets a hook, a file watcher, a filter, a diff program and a text converter in the checkout, sees each of them
+  start when git is asked plainly, and then runs every step: none starts. The token's own test tries addresses that only look like the server.
 - **Runs at once.** Every command is started twice at the same moment in one temporary folder, on the same repository and on two, and must
   say what it says alone. Two runs also fetch one base into one shallow checkout: git turns one away, which asks again.
 - **Whole answers.** `contract/journeys/` holds the log, summary, outputs, steps and result of all four actions on made-up repositories, word

@@ -158,7 +158,7 @@ For a package that must stay as it came, the reason stands in `workspace.blood`:
 tests from the [Rat Stack](https://github.com/joelhooks/rat-stack), which this program runs itself. [docs/blood/RULES.md](docs/blood/RULES.md)
 lists the 44, and [licences/README.md](licences/README.md) says whose they were. On a pull request only added lines count. Your own lint
 settings are not used here, and `oxlint-disable` and `eslint-disable` comments work as usual. A script that is not UTF-8 text gets our 44 rules or
-none, and is named.
+none, and is named. Bundles named `.min.` are passed over.
 
 ### Dead code, duplication and complexity
 
