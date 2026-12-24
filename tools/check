@@ -6,7 +6,9 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-export JOURNEYS_RELEASE="${1:-$work/release}"
+# The whole path: each step of a journey stands in a folder of its own.
+JOURNEYS_RELEASE="$(realpath -m "${1:-$work/release}")"
+export JOURNEYS_RELEASE
 # oxlint and fallow, kept with Blood's own store, so they are fetched once and not by every journey.
 export JOURNEYS_TOOLS="${JOURNEYS_TOOLS:-$PWD/.blood/engines}"
 
