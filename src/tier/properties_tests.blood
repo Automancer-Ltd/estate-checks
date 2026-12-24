@@ -389,6 +389,13 @@ test "each changed file needs somebody to vouch for it, whatever kind it is" {
     ] { assert "$changed: ${small(all, [c.clone() for c in changed.split(" ")])?}" == "$changed: $want" }
 }
 
+test "a longer name that ends in a document's is another file, in any alphabet" {
+    for (document, text, want) in [
+        ("docs/guide.md", "open('old-guide.md')", "none"), ("docs/guide.md", "open('old/guide.md')", "standard"), ("docs/guide.md", "open('guide.md')", "standard"),
+        ("docs/é.md", "open('né.md')", "none"), ("docs/é.md", "open('né.md'); open('é.md')", "standard"),
+    ] { assert "$text ${small([(document.clone(), ""), ("a.py", "$text\n")], [document.clone()])?}" == "$text $want" }
+}
+
 test "what is only seen or heard needs no test until code names it" {
     for ending in [".png", ".SVGZ", ".woff2", ".otf", ".mp3", ".webm", ".pdf", ".svg", ".wasm"] {
         let alone = ending != ".SVGZ" && ending != ".svg" && ending != ".wasm"
@@ -398,7 +405,7 @@ test "what is only seen or heard needs no test until code names it" {
 }
 
 test "a file that holds a zero byte was not searched, unless its kind only holds data" {
-    for (path, want) in [("a.py", "standard"), ("a.cpp", "standard"), ("tool", "standard"), ("a.sqlite", "none"), ("a.json", "none"), ("package.json", "standard"), ("a.png", "none")] {
+    for (path, want) in [("a.py", "standard"), ("a.cpp", "standard"), ("tool", "standard"), ("a.sqlite", "none"), ("a.zip", "none"), ("a.xlsx", "none"), ("a.json", "none"), ("package.json", "standard"), ("a.png", "none")] {
         assert "$path ${small([("docs/a.md", ""), (path.clone(), "x\0")], ["docs/a.md"])?}" == "$path $want"
     }
 }

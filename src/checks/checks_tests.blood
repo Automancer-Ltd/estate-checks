@@ -52,7 +52,7 @@ test "added lines are read from a patch, also when code in it looks like a patch
     assert g[2].has(6) && !g[2].has(4)
     assert provide { Says([("git diff", ran("+++ somewhere\n@@ -1 +1 @@\n+a\n"))]) } { try gained("/", "base", [".ts"]) }.is_err()
     assert provide { Says([("git diff", ran("@@ -1 +1 @@\n+a\n"))]) } { gained("/", "base", [".ts"])? }.is_empty()
-    for (shown, name) in [("\"\\303\\251\"", "é"), ("a\"", "a\""), ("\"a", "\"a"), ("\"", "\""), ("\"\\t\\x\"", "\tx")] { assert unquoted(shown) == name }
+    for (shown, name) in [("\"\\303\\251\"", "é"), ("a\"", "a\""), ("\"a", "\"a"), ("\"", "\""), ("\"\\t\\x\"", "\tx"), ("\"\\30\"", "30")] { assert unquoted(shown) == name }
     for mark in ["@@ -1", "@@ -1 ", "@@ -1 +x @@", "@@ -1 +1,x @@", "@@ -1 + @@", "@@ -99999999999999999999 +1 @@"] { assert provide { Says([("git diff", ran("+++ b/x\n$mark\n+a\n"))]) } { try gained("/", "base", [".ts"]) }.is_err() }
 }
 
@@ -458,6 +458,19 @@ test "a script that is not here, or that nobody can read, may run the tests" {
         std.sys.write_text("/r/here.sh", "cd pkg/a && blood test\n")?
         let (said, unseen) = orders(Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }, files)
         assert unseen == 2 && said.len() == 1 && said[0].tests("pkg/a") && !said[0].tests("pkg/b")
+    }
+}
+
+test "a workflow is a YAML file right in its folder, and one that git cannot list is not said to be fine" {
+    let rows = "100644 a 0\t.github/workflows/README.md\0100644 a 0\t.github/workflows/a.yml\0120000 a 0\t.github/workflows/b.yaml\0160000 a 0\t.github/workflows/c.yml\0100644 a 0\t.github/workflows/old/d.yml\0"
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, Paper, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/r/.github/workflows/old")?
+        for f in ["README.md", "a.yml", "b.yaml", "old/d.yml"] { std.sys.write_text("/r/.github/workflows/$f", "")? }
+        let all = provide { Says([("git ls-files", ran(rows))]) } { workflows_of(in_folder("/r"))? }
+        assert all.here == [".github/workflows/a.yml", ".github/workflows/b.yaml"] && all.absent == 0 && all.unknown.is_empty()
+        for path in ["a.yaml", "a.yml", ".github/a.yaml", ".github/workflows/old/a.yaml", ".github/workflows/a.json"] { assert !is_workflow(path) }
+        assert provide { Says([]) } { workflows_step(in_folder("/r\0")) } == 0
+        assert std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()).contains(".github/workflows could not be read")
     }
 }
 
