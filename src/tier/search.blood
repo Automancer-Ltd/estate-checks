@@ -222,7 +222,7 @@ fn is_runner_config(path: str) -> bool {
     if name == "package.json" { return true }
     match paths.ending(name) { ".js" | ".ts" | ".mjs" | ".cjs" | ".mts" | ".cts" => {}, _ => return false }
     let rest = paths.without_ending(name)
-    (rest.ends_with(".config") && rest.len() > 7) || rest == "vitest.workspace"
+    rest.ends_with(".config") || rest == "vitest.workspace"
 }
 
 /// Changed files that a test runner's config runs before every test.

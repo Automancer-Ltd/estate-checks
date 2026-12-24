@@ -458,6 +458,14 @@ test "a script that is not here, or that nobody can read, may run the tests" {
         std.sys.write_text("/r/here.sh", "cd pkg/a && blood test\n")?
         let (said, unseen) = orders(Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }, files)
         assert unseen == 2 && said.len() == 1 && said[0].tests("pkg/a") && !said[0].tests("pkg/b")
+        // Then the doubt is said, and not that nothing runs them.
+        let r = Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }
+        let all = blood_rules.project([("workspace.blood", blood_rules.Manifest {}), ("lone/package.blood", blood_rules.Manifest { name: "lone" })])
+        let tests: Vec<(str, u64)> = [("lone/x_tests.blood", 3)]
+        let (found, unknown) = never_run(r, all, tests, files, [])
+        assert found.is_empty() && unknown.len() == 1 && unknown[0].contains("the 3 test(s) of lone: 2 script(s)")
+        let (found, unknown) = never_run(r, all, tests, [Tracked { path: "here.sh", runs: false }], [])
+        assert found.len() == 1 && found[0].path == "lone/package.blood" && unknown.is_empty()
     }
 }
 

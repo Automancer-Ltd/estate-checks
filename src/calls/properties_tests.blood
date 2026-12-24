@@ -46,3 +46,20 @@ test "only calls beyond those the base had are new, however the lines moved" {
         }
     }
 }
+
+test "a call that only moves to the right is not new, also with an empty line in it" {
+    provide { std.sys.Host } {
+        let limits = Limits.new(std.crypto.SipKey.from_bytes([7; 16]))?
+        let call = ["requests.get(", "    \"https://a.example\",", "", "    headers=h,", ")"].to_vec()
+        let moved = [if l.is_empty() { "" } else { "    $l" } for l in call]
+        let old = read_or_refused("import requests\n${std.text.join(call, "\n")}\n", .Python, limits) ?? []
+        let now = read_or_refused("import requests\nif x:\n${std.text.join(moved, "\n")}\n", .Python, limits) ?? []
+        assert old.len() == 1 && now.len() == 1 && added(now, old).is_empty() && added(now, []).len() == 1
+    }
+}
+
+test "a file with no ending is a script when it can run and its first line names a program" {
+    assert language("tool", true, "#!/usr/bin/env -S node --flag") is .Some(.Script { jsx: true })
+    assert language("tool", true, "#!/bin/bash") is .Some(.Shell) && language("tool", true, "#!/usr/bin/python3") is .Some(.Python)
+    assert language("tool", false, "#!/bin/bash").is_none() && language("tool", true, "bash is a shell").is_none() && language("tool", true, "#!/bin/awk").is_none()
+}

@@ -9,7 +9,7 @@ pub struct Package {
     /// Which of the project's groups it is in.
     group: u64
     /// False when there is a workspace above it that does not name it.
-    pub run: bool = true
+    pub run: bool
 }
 
 /// All packages, and where to find each. Made once from the manifests; every reader of a file looks things up in it.
