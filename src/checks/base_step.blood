@@ -5,7 +5,7 @@ const TOKEN_USER: str = "x-access-token"
 
 /// Fetches the base commit when a shallow checkout lacks it, and the old files that a partial clone left out. It never fails a job:
 /// each check says for itself what it could not compare.
-fn base_step(r: Run, token: str) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+fn base_step(r: Run, token: str) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     if !r.is_pull() || r.base.is_empty() || r.base.starts_with("-") { return 0 }
     // First as the checkout is set up, then with the token.
     let ways: Vec<Vec<str>> = [[]]
@@ -37,14 +37,21 @@ fn base_step(r: Run, token: str) -> u8 needs { Programs, std.sys.Env, std.sys.Fs
     0
 }
 
-fn fetch(folder: str, args: Vec<str>, input: str, way: Vec<str>) needs { Programs } {
+fn fetch(folder: str, args: Vec<str>, input: str, way: Vec<str>) needs { Programs, std.sys.Clock } {
     // Asking for files by id needs no talk about which commits this clone has.
     let all: Vec<str> = if input.is_empty() { ["fetch"] } else { ["-c", "fetch.negotiationAlgorithm=noop", "fetch"] }
     for a in args { all.push(a.clone()) }
-    let with: Vec<str> = ["GIT_TERMINAL_PROMPT=0"]
+    let with: Vec<str> = ["GIT_TERMINAL_PROMPT=0", "LC_ALL=C"]
     for w in way { with.push(w.clone()) }
-    let _ = try Programs.run(Call { program: "git", args: all, folder: folder.clone(), input: input.clone(), with, seconds: GIT_SECONDS })
+    for _ in 0..LOCK_TRIES {
+        let r = Programs.run(Call { program: "git", args: all.clone(), folder: folder.clone(), input: input.clone(), with: with.clone(), seconds: GIT_SECONDS }) catch { NoStart { .. } => { return } }
+        if r.is_ok() || !r.err.contains(".lock': File exists") { return }
+        std.sys.Clock.sleep(LOCK_PAUSE)
+    }
 }
+/// Another git may be fetching into this checkout at the same moment. It turns this one away until it is done, so this asks again for five seconds.
+const LOCK_TRIES: u64 = 50
+const LOCK_PAUSE: std.time.Duration = std.time.Duration { ns: 100_000_000 }
 
 fn is_partial(folder: str) -> bool needs { Programs } {
     let said = git(folder, ["config", "--get", "remote.origin.promisor"], "") catch { GitFailed { .. } => { return false } }

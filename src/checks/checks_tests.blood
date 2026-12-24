@@ -409,7 +409,7 @@ test "a Blood package says which compiler it needs only when no workspace above 
 test "the token's other form is hidden before git is given it, and nothing is said of a token that is not there" {
     let r = Run { root: "/r", event: "pull_request", base: "base", home: "", owner: "", branch: "", repository: "" }
     for (token, github, want) in [("secret", "true", "::add-mask::eC1hY2Nlc3MtdG9rZW46c2VjcmV0"), ("secret", "", ""), ("", "true", "")] {
-        let said = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, Says([]) } {
+        let said = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, Says([]) } {
             std.sys.Env.Test.set("GITHUB_ACTIONS", github)
             assert base_step(r, token) == 0
             std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
@@ -437,7 +437,7 @@ test "fallow that cannot see the repository could not run, and is not skipped or
 
 test "a partial clone whose changes git cannot list says so" {
     let r = Run { root: "/r", event: "pull_request", base: "base", home: "", owner: "", branch: "", repository: "" }
-    let said = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, Says([("git rev-parse", ran("base\n")), ("git config", ran("true\n")), ("git diff", Ran { end: .Killed, out: [] })]) } {
+    let said = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, Says([("git rev-parse", ran("base\n")), ("git config", ran("true\n")), ("git diff", Ran { end: .Killed, out: [] })]) } {
         let _ = base_step(r, "")
         std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
     }
