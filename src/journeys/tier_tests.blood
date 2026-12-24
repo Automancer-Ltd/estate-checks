@@ -47,7 +47,7 @@ test "a tier for each kind of change, whole" {
 test "every input reaches the rule it is for" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let cases: Vec<(str, str, str, str)> = [
-            ("docs/guide.md", "docs-exclude", "docs/**", "core"), ("notes/a.txt", "docs-paths", "notes/**", "none"), ("src/cost.ts", "full-paths", "src/**", "standard"),
+            ("docs/guide.md", "docs-exclude", "docs/**", "standard"), ("notes/a.txt", "docs-paths", "notes/**", "none"), ("src/cost.ts", "full-paths", "src/**", "standard"),
             ("src/cost.ts", "small-max-files", "0", "standard"), ("src/cost.ts", "small-max-lines", "0", "standard"), ("src/cost.ts", "core-max-tests", "0", "standard"),
             ("src/cost.ts", "test-globs", "elsewhere/**", "standard"), ("docs/guide.md", "ci-full", "yes", "standard"), (".agents/skills/a/SKILL.md", "docs-include", ".agents/skills/a/**", "none"),
         ]
@@ -172,7 +172,11 @@ test "each reason for the full suite is reached through the action, and without 
             Ask { name: "a-test-left-out", checkout: "$CHECKOUT; rm tests/cost.test.ts" },
             Ask { name: "a-config-left-out", files: [("jest.config.js", config.clone())], checkout: "$CHECKOUT; rm jest.config.js" },
             Ask { name: "a-reader-left-out", files: reader.clone(), changed: ["docs/guide.md"], checkout: "$CHECKOUT; rm tools/show.py" },
-            Ask { name: "document-read-by-code", files: reader.clone(), changed: ["docs/guide.md"], lighter: "core" },
+            Ask { name: "document-read-by-untested-code", files: reader.clone(), changed: ["docs/guide.md"] },
+            Ask { name: "document-read-by-tested-code", files: [("tools/show.py", "open(\"docs/guide.md\")\n"), ("tests/show.test.ts", "run('tools/show.py')\n")], changed: ["docs/guide.md"], lighter: "core" },
+            Ask { name: "source-of-another-language", files: [("src/total.cpp", "int total;\n")], changed: ["src/total.cpp"] },
+            Ask { name: "source-nobody-knows", files: [("src/total.made-up", "total\n")], changed: ["src/total.made-up"] },
+            Ask { name: "one-of-two-covered", files: [("src/total.cpp", "int total;\n")], changed: ["src/cost.ts", "src/total.cpp"] },
             Ask { name: "document-unread", changed: ["docs/guide.md"], lighter: "none" },
             Ask { name: "ci-full-input", inputs: [("ci-full", "1")] }, Ask { name: "ci-full-variable", env: ["CI_FULL=1"] },
             Ask { name: "another-event", event_name: "schedule" },
@@ -189,6 +193,31 @@ test "each reason for the full suite is reached through the action, and without 
             seen = "$seen${a.name}: ${o.output("tier")}: ${o.output("reason")}\n"
         }
         assert is_kept("tier-reasons", Outcome { failed: false, ran: [], outputs: [], log: seen, summary: "" })?
+    }
+}
+
+test "the limits of a small change are the same left out, empty and written, and a caller's own count instead" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        // Each input, its default, and one more than nothing for a caller's own.
+        for (input, limit, own) in [("small-max-files", tier.SMALL_FILES, 1u64), ("small-max-lines", tier.SMALL_LINES, 2u64), ("core-max-tests", tier.CORE_TESTS, 1u64)] {
+            for (given, most) in [(Option<str>.None, limit), (.Some(""), limit), (.Some(" "), limit), (.Some("$limit"), limit), (.Some("$own"), own), (.Some("${limit + 1}"), limit + 1)] {
+                for n in [most - 1, most, most + 1] {
+                    if n == 0 { continue }
+                    let (files, tests, lines) = match input { "small-max-files" => (n, 1u64, 1u64), "small-max-lines" => (1u64, 1u64, n), _ => (1u64, n, 1u64) }
+                    let all: Vec<(str, str)> = [("src/f$i.ts", CODE) for i in 0..files]
+                    for k in 0..tests { all.push(("tests/t$k.test.ts", std.text.join(["import \"../src/f$i\";\n" for i in 0..files], ""))) }
+                    let w = World.new("tier-limits", all, [], "")?
+                    let answers = changing(["src/f$i.ts" for i in 0..files])
+                    answers[0].body = answers[0].body.replace("\"additions\":1", "\"additions\":$lines")
+                    let o = w.tier(answers, Caller { event: w.pull(), checkout: CHECKOUT, inputs: if given is .Some(v) { [(input.clone(), v.clone())] } else { [] } })?
+                    assert "$input ${given ?? "left out"}, $n: ${o.output("tier")}" == "$input ${given ?? "left out"}, $n: ${if n <= most { "core" } else { "standard" }}"
+                }
+            }
+        }
+        // The manifest and the README name the same numbers as the program.
+        let (manifest, readme) = (std.sys.Fs.read_text("tier/action.yml")?, std.sys.Fs.read_text("tier/README.md")?)
+        for n in [tier.SMALL_FILES, tier.SMALL_LINES, tier.CORE_TESTS] { assert manifest.contains("Empty means $n.") }
+        assert readme.contains("The limits of `core`: ${tier.SMALL_FILES}, ${tier.SMALL_LINES} and ${tier.CORE_TESTS}")
     }
 }
 

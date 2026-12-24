@@ -4,17 +4,20 @@ namespace tier
 /// How much is run, so that two answers can be compared.
 fn Tier.weight(t: Tier) -> u64 { match t { .Standard => 2, .Core { .. } => 1, .None { .. } => 0 } }
 
-/// A made-up repository. Each test names some of the sources, and each tool opens some of the documents.
+/// A made-up repository. Each test names some of the sources and, in `checks`, of the tools. Each tool opens some of the documents.
 @derive(Show)
-struct World { sources: u64, documents: u64, tests: Vec<Vec<u64>>, tools: Vec<Vec<u64>> }
+struct World { sources: u64, documents: u64, tests: Vec<Vec<u64>>, tools: Vec<Vec<u64>>, checks: Vec<Vec<u64>> }
 
 fn World.any(mut t: std.Tape) -> World {
     let (sources, documents) = (1 + t.pick(5), 1 + t.pick(4))
-    World { sources, documents, tests: subsets(mut t, 6, sources), tools: subsets(mut t, 3, documents) }
+    let (tests, tools) = (subsets(mut t, 6, sources), subsets(mut t, 3, documents))
+    let checks = [[i for i in 0..tools.len() if t.pick(3) == 2] for _ in 0..tests.len()]
+    World { sources, documents, tests, tools, checks }
 }
 fn subsets(mut t: std.Tape, most: u64, of: u64) -> Vec<Vec<u64>> { [[i for i in 0..of if t.pick(3) == 2] for _ in 0..t.pick(most + 1)] }
 
-fn source_path(i: u64) -> str { "src/part$i/thing$i.ts" }
+/// Sources of kinds that everybody knows, that few know, and that nobody does.
+fn source_path(i: u64) -> str { "src/part$i/thing$i${match i % 6 { 0 => ".ts", 1 => ".cpp", 2 => ".json", 3 => ".made-up", 4 => ".css", _ => "" }}" }
 fn test_path(i: u64) -> str { "checks/case$i.test.ts" }
 fn document_path(i: u64) -> str { "docs/guide$i.md" }
 fn tool_path(i: u64) -> str { "bin/tool$i.py" }
@@ -23,7 +26,7 @@ fn World.files(w: World) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = [("notes/other.ts", "export {};\n")]
     for i in 0..w.sources { out.push((source_path(i), "export const a = $i;\n")) }
     for i in 0..w.documents { out.push((document_path(i), "text\n")) }
-    for i in 0..w.tests.len() { out.push((test_path(i), std.text.join(["import { a } from '@app/part$s/thing$s';\n" for s in w.tests[i]], ""))) }
+    for i in 0..w.tests.len() { out.push((test_path(i), "${std.text.join(["import { a } from '@app/part$s/thing$s';\n" for s in w.tests[i]], "")}${std.text.join(["run('bin/tool$k')\n" for k in w.checks[i]], "")}")) }
     for i in 0..w.tools.len() { out.push((tool_path(i), std.text.join(["open('${document_path(d)}')\n" for d in w.tools[i]], ""))) }
     out
 }
@@ -77,11 +80,18 @@ test "a quick run lists every test that names a changed source, and every change
         if d.tier is .Core { .. } {
             let listed = d.tests()
             for i in 0..w.tests.len() {
-                let wanted = changes.any({ c => c.path == test_path(i) || w.tests[i].any({ s => c.path == source_path(s) }) })
+                let wanted = changes.any({ c => c.path == test_path(i) || w.tests[i].any({ s => c.path == source_path(s) }) || w.checks[i].any({ k => c.path == tool_path(k) || w.tools[k].any({ d => c.path == document_path(d) }) }) })
                 if wanted && !listed.contains(test_path(i)) { ok = false }
             }
             // A source that no test names is not for a quick run.
             for s in 0..w.sources { if changes.any({ c => c.path == source_path(s) }) && !w.tests.any({ names => names.contains(s) }) { ok = false } }
+            // Nor is a program that no test names, whether it changed itself or reads a document that did.
+            for k in 0..w.tools.len() {
+                let moved = changes.any({ c => c.path == tool_path(k) || w.tools[k].any({ d => c.path == document_path(d) }) })
+                if moved && !w.checks.any({ names => names.contains(k) }) { ok = false }
+            }
+            // There are no media here, so somebody vouches for each.
+            if listed.is_empty() { ok = false }
         }
         ok
     }
@@ -289,10 +299,10 @@ test "a deleted or renamed source, and every kind of file on the full list, runs
     for path in ["src/a.blood", "package.lock", "a/package.blood", "workspace.blood", "blood-lint.json"] { assert ("$path", r.lead([Changed { path: path.clone(), lines: 1 }], [], []) is .Full { .. }) == ("$path", true) }
 }
 
-test "each read document is named once, with the first file that reads it" {
+test "each read document is named once, with every file that reads it" {
     let files: Vec<(str, str)> = [("a.sh", "cat runbook.md\n"), ("b.sh", "cat runbook.md\ncat other-guide.md\n"), ("c.sh", "cat other-guide.md\n")]
     let found = provide { Made(files, "") } { document_readers(["docs/runbook.md", "docs/other-guide.md"], ["a.sh", "b.sh", "c.sh"])? }.found
-    assert found == [("docs/other-guide.md", "b.sh"), ("docs/runbook.md", "a.sh")]
+    assert found == [("docs/other-guide.md", ["b.sh", "c.sh"].to_vec()), ("docs/runbook.md", ["a.sh", "b.sh"].to_vec())]
 }
 
 test "a module that stands for its folder is imported by the folder's name" {
@@ -342,7 +352,7 @@ layer Without(move files: Vec<str>, why: Unread): Checkout {
 test "a program that could not be searched may read any document, and data does not" {
     let a = Pending { files: [Changed { path: "docs/a.md", lines: 1 }], labels: [], tested_tree: "" }
     let r = Rules.of(Inputs {})?
-    for (path, missing, large, link) in [("a.sh", 2u64, 2u64, 0u64), ("a.py", 2u64, 2u64, 0u64), ("Makefile", 2u64, 2u64, 0u64), (".github/workflows/a.yml", 2u64, 2u64, 0u64), ("a.blood", 2u64, 2u64, 0u64), ("package.json", 2u64, 2u64, 0u64), ("a.json", 2u64, 0u64, 0u64), ("a.txt", 2u64, 0u64, 0u64), ("a.png", 0u64, 0u64, 0u64), ("b.md", 0u64, 0u64, 0u64), ("a.csv", 0u64, 0u64, 0u64)] {
+    for (path, missing, large, link) in [("a.sh", 2u64, 2u64, 0u64), ("a.py", 2u64, 2u64, 0u64), ("Makefile", 2u64, 2u64, 0u64), (".github/workflows/a.yml", 2u64, 2u64, 0u64), ("a.blood", 2u64, 2u64, 0u64), ("package.json", 2u64, 2u64, 0u64), ("a.json", 2u64, 0u64, 0u64), ("a.txt", 2u64, 0u64, 0u64), ("a.cpp", 2u64, 2u64, 0u64), ("a.made-up", 2u64, 2u64, 0u64), ("tool", 2u64, 2u64, 0u64), ("a.sqlite", 0u64, 0u64, 0u64), ("a.png", 0u64, 0u64, 0u64), ("b.md", 0u64, 0u64, 0u64), ("a.csv", 0u64, 0u64, 0u64)] {
         for (why, want) in [(Unread.Missing, missing), (Unread.TooLarge, large), (Unread.NoFile, link)] {
             let d = provide { Without([path.clone(), "docs/a.md"], why) } { finish(r, a)? }
             assert "$path ${d.tier.weight()}" == "$path $want"
@@ -351,4 +361,36 @@ test "a program that could not be searched may read any document, and data does 
 }
 test "a runner's config that could not be searched may name any file as setup" {
     for (why, want) in [(Unread.Missing, true), (Unread.TooLarge, true), (Unread.NoFile, false)] { assert (provide { Without(["jest.config.js"], why) } { setup_changes([], ["jest.config.js"])? }.len() == 1) == want }
+}
+
+/// What a small change to these files comes to in a repository that holds them all.
+fn small(files: Vec<(str, str)>, changed: Vec<str>) -> str fails { Lost, BadInput } {
+    let d = provide { Made(files.clone(), "") } { finish(Rules.of(Inputs {})?, Pending { files: [Changed { path: c.clone(), lines: 1 } for c in changed], labels: [], tested_tree: "" })? }
+    "${d.tier.name()} ${std.text.join(d.tests(), " ")}".trim().clone()
+}
+
+test "each changed file needs somebody to vouch for it, whatever kind it is" {
+    let test_ = ("tests/total.test.ts", "import '../src/total'\n// lib/known run('bin/show')\n")
+    let all: Vec<(str, str)> = [
+        test_, ("src/total.ts", ""), ("src/total.cpp", ""), ("lib/known.zig", ""), ("lib/lone.cpp", ""), ("lib/lone.made-up", ""), ("lib/lone.json", "{}"), ("lib/lone.css", ""), ("lib/lone", ""),
+        ("docs/shown.md", ""), ("bin/show.py", "open('docs/shown.md')\n"), ("docs/both.md", ""), ("bin/show.sh", "cat docs/both.md\n"), ("bin/print.sh", "cat docs/both.md\n"), ("docs/tested.md", ""), ("tests/doc.test.ts", "read('docs/tested.md')\n"),
+        ("img/logo.png", ""), ("img/used.PNG", ""), ("web/page.html", "<img src=\"img/used.PNG\">\n"), ("tests/fixtures/shot.png", ""), ("docs/free.md", ""),
+    ]
+    for (changed, want) in [
+        ("src/total.ts", "core tests/total.test.ts"), ("src/total.cpp", "core tests/total.test.ts"), ("lib/known.zig", "core tests/total.test.ts"),
+        ("lib/lone.cpp", "standard"), ("lib/lone.made-up", "standard"), ("lib/lone.json", "standard"), ("lib/lone.css", "standard"), ("lib/lone", "standard"),
+        // One covered and one not.
+        ("src/total.ts lib/lone.cpp", "standard"), ("lib/known.zig lib/lone.json", "standard"),
+        // A document by its own test, by a test of its one reader, and with a second reader that nobody tests.
+        ("docs/tested.md", "core tests/doc.test.ts"), ("docs/shown.md", "core tests/total.test.ts"), ("docs/both.md", "standard"), ("docs/tested.md docs/both.md", "standard"),
+        // Media that no code names; that a page names; and that serves tests.
+        ("img/logo.png", "core"), ("img/used.PNG", "standard"), ("tests/fixtures/shot.png", "standard"), ("img/logo.png lib/lone.cpp", "standard"),
+        ("docs/free.md", "none"), ("docs/free.md src/total.ts", "core tests/total.test.ts"), ("docs/free.md lib/lone.cpp", "standard"),
+    ] { assert "$changed: ${small(all, [c.clone() for c in changed.split(" ")])?}" == "$changed: $want" }
+}
+
+test "a file that holds a zero byte was not searched, unless its kind only holds data" {
+    for (path, want) in [("a.py", "standard"), ("a.cpp", "standard"), ("tool", "standard"), ("a.sqlite", "none"), ("a.json", "none"), ("package.json", "standard"), ("a.png", "none")] {
+        assert "$path ${small([("docs/a.md", ""), (path.clone(), "x\0")], ["docs/a.md"])?}" == "$path $want"
+    }
 }

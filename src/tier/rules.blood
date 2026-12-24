@@ -30,6 +30,11 @@ const DATABASE_TESTS: [str; 21] = [
 
 const TESTS: [str; 5] = ["**/*.test.*", "**/*.spec.*", "**/*_test.*", "**/test_*.py", "**/__tests__/**"]
 
+/// The limits of a small change when a caller names none. They stand here only: the action's manifest hands over an empty text.
+pub const SMALL_FILES: u64 = 3
+pub const SMALL_LINES: u64 = 50
+pub const CORE_TESTS: u64 = 30
+
 /// What a caller asked for, as text.
 pub struct Inputs {
     pub docs: str = ""
@@ -91,9 +96,9 @@ pub fn Rules.of(i: Inputs) -> Rules fails { BadInput } {
         full
         databases: globs(DATABASE_TESTS)?
         tests: if tests.is_empty() { globs(TESTS)? } else { globs(tests)? }
-        small_files: number(i.small_files, 3, "small-max-files")?
-        small_lines: number(i.small_lines, 50, "small-max-lines")?
-        core_tests: number(i.core_tests, 30, "core-max-tests")?
+        small_files: number(i.small_files, SMALL_FILES, "small-max-files")?
+        small_lines: number(i.small_lines, SMALL_LINES, "small-max-lines")?
+        core_tests: number(i.core_tests, CORE_TESTS, "core-max-tests")?
     }
 }
 

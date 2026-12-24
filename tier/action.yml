@@ -26,17 +26,17 @@ inputs:
     required: false
     default: ''
   small-max-files:
-    description: 'A change of at most this many non-doc files (and small-max-lines) runs the core tier.'
+    description: 'A change of at most this many non-doc files (and small-max-lines) runs the core tier. Empty means 3.'
     required: false
-    default: '3'
+    default: ''
   small-max-lines:
-    description: 'A change of at most this many changed non-doc lines (and small-max-files) runs the core tier.'
+    description: 'A change of at most this many changed non-doc lines (and small-max-files) runs the core tier. Empty means 50.'
     required: false
-    default: '50'
+    default: ''
   core-max-tests:
-    description: 'A small change whose code is named by more than this many test files runs the full suite instead of the quick job.'
+    description: 'A small change whose code is named by more than this many test files runs the full suite instead of the quick job. Empty means 30.'
     required: false
-    default: '30'
+    default: ''
   test-globs:
     description: 'Optional. Globs that identify test files, replacing the default (*.test.*, *.spec.*, *_test.*, test_*.py, __tests__/). Braces expand: tests/**/*.test.{ts,tsx} matches both suffixes.'
     required: false

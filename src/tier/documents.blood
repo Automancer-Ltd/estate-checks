@@ -34,44 +34,47 @@ fn mentions(document: str) -> Vec<Mention> {
 
 /// What a search for the readers of some documents came to.
 struct Readers {
-    /// Each document that some tracked file reads, with one such file.
-    found: Vec<(str, str)>
-    /// The programs and settings that could not be searched. Any of them may read any document.
+    /// Each document that some tracked file reads, with all such files.
+    found: Vec<(str, Vec<str>)>
+    /// The files that could not be searched, but those that only hold data. Any of them may read any document.
     unsearched: Vec<str>
 }
 
-/// Whether a file may do something with a document: a program, a workflow or a setting. What is left is data.
-fn may_act(path: str) -> bool {
-    if is_code(path) || !paths.file_name(path).contains(".") { return true }
-    match paths.ending(path) { ".sh" | ".bash" | ".zsh" | ".fish" | ".ps1" | ".bat" | ".cmd" | ".pl" | ".lua" | ".blood" | ".yml" | ".yaml" | ".toml" | ".mk" => true, _ => is_runner_config(path) }
+/// Whether a file only holds data, by a list of the kinds that do. Any other may read a document: a program, a setting, or what nobody here knows.
+fn is_data(path: str) -> bool {
+    if is_media(path) { return true }
+    match source.lower(paths.ending(path)) {
+        ".zip" | ".gz" | ".tgz" | ".xz" | ".bz2" | ".zst" | ".tar" | ".br" | ".7z" => true,
+        ".docx" | ".xlsx" | ".pptx" | ".epub" | ".svg" | ".gltf" | ".riv" | ".hdr" | ".ktx2" | ".map" | ".snap" | ".lock" => true,
+        ".db" | ".sqlite" | ".sqlite3" | ".parquet" | ".arrow" | ".npy" | ".onnx" | ".safetensors" | ".gguf" | ".bin" | ".dat" | ".wasm" | ".pb" => true,
+        _ => false,
+    }
 }
 /// Whether a file may list documents, but only by their whole path.
 fn is_list(path: str) -> bool { path.ends_with(".json") || path.ends_with(".txt") }
 
 fn document_readers(documents: Vec<str>, tracked: Vec<str>) -> Readers needs { Checkout } fails { Lost } {
-    let out: Vec<(str, str)> = []
+    let out: Vec<(str, Vec<str>)> = [(d.clone(), []) for d in documents]
     let unsearched: Vec<str> = []
-    if documents.is_empty() { return Readers { found: out, unsearched } }
+    if documents.is_empty() { return Readers { found: [], unsearched } }
     let wanted = [mentions(d) for d in documents]
     for path in tracked {
-        if out.len() == documents.len() { break }
         if is_record(path) { continue }
-        let bytes = match Checkout.read(path)? { .Ok(b) => b, .Err(why) => { if why != .NoFile && (may_act(path) || (why == .Missing && is_list(path))) { unsearched.push(path.clone()) }; continue } }
-        if bytes.contains(0) { continue }
+        let bytes = match Checkout.read(path)? { .Ok(b) => b, .Err(why) => { if why != .NoFile && !is_data(path) && (why == .Missing || !is_list(path) || is_runner_config(path)) { unsearched.push(path.clone()) }; continue } }
+        // A zero byte is no text anybody can search. In a list it only means that it lists nothing.
+        if bytes.contains(0) { if !is_data(path) && (!is_list(path) || is_runner_config(path)) { unsearched.push(path.clone()) }; continue }
         let text = std.text.from_utf8_lossy(bytes)
         let code = working_text(text)
         let bare = has_bare_paths(path, text)
         for i in 0..documents.len() {
-            if out.any({ found => found.0 == documents[i] }) { continue }
             for k in 0..(if is_list(path) { 1u64 } else { wanted[i].len() }) {
-                if is_mentioned(code, wanted[i][k], bare) { out.push((documents[i].clone(), path.clone())); break }
+                if is_mentioned(code, wanted[i][k], bare) { out[i].1.push(path.clone()); break }
             }
         }
     }
-    out.sort_by({ a, b => a.0.cmp(b.0) })
-    // Once every document has a reader, what is left to search cannot change the answer.
-    if out.len() == documents.len() { unsearched.clear() }
-    Readers { found: out, unsearched }
+    let found = [o.clone() for o in out if o.1.len() > 0]
+    found.sort_by({ a, b => a.0.cmp(b.0) })
+    Readers { found, unsearched }
 }
 
 /// The lines that do something: not comments, not `Documentation=` links, and without the arguments that make a tool skip a file.

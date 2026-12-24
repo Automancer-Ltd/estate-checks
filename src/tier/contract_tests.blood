@@ -8,7 +8,10 @@ struct Kept { path: str, text: Option<str> = .None }
 @derive(std.Json)
 struct Asked { test_globs: str = "", docs_include: str = "", core_max_tests: str = "", ci_full: str = "" }
 @derive(std.Json)
-struct Case { name: str, event_name: str, event: str, routes: Vec<Route>, files: Option<Vec<Kept>> = .None, inputs: Asked = Asked {}, tier: str, reason: str, changed: Vec<str>, touched: Vec<str>, tests: Vec<str> }
+struct Case { name: str, event_name: str, event: str, routes: Vec<Route>, files: Option<Vec<Kept>> = .None, inputs: Asked = Asked {}, tier: str, reason: str, changed: Vec<str>, touched: Vec<str>, tests: Vec<str>, ours: Option<Ours> = .None }
+/// Where this version answers otherwise on purpose, and why.
+@derive(std.Json)
+struct Ours { tier: str, reason: str, why: str }
 
 /// GitHub with an answer for each path that starts so.
 layer Answers(move routes: Vec<Route>): GitHub {
@@ -48,13 +51,16 @@ test "a file reads a document exactly when the version before said so" {
 test "decisions are those of the version before" {
     let all = provide { std.sys.Host } { std.json.decode<Vec<Case>>(std.sys.Fs.read_text("contract/tier.json")?)? }
     assert all.len() > 60
+    let wrong: Vec<str> = []
     for c in all {
         let r = Rules.of(Inputs { tests: c.inputs.test_globs.clone(), docs_include: c.inputs.docs_include.clone(), core_tests: c.inputs.core_max_tests.clone() })?
         let d = decide(r, Occasion { event_name: c.event_name.clone(), event: c.event.clone(), repository: "o/r", sha: "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm", ci_full: c.inputs.ci_full.clone(), workflow: OURS }, c.routes, c.files)
         // Where the old one could not decide, its reason was the text of a Python error.
         let reason = if c.reason.starts_with("could not classify") { "unsure" } else { c.reason.clone() }
-        assert "${c.name}: ${d.tier.name()}, ${plain(d.reason)}" == "${c.name}: ${c.tier}, $reason"
-        if reason == "unsure" { continue }
+        let (tier, reason) = if c.ours is .Some(o) { assert !o.why.is_empty() && o.tier != c.tier; (o.tier.clone(), o.reason.clone()) } else { (c.tier.clone(), reason) }
+        if "${d.tier.name()}, ${plain(d.reason)}" != "$tier, $reason" { wrong.push("${c.name}\t${d.tier.name()}\t${plain(d.reason)}\t${c.reason}"); continue }
+        if reason == "unsure" || c.ours.is_some() { continue }
         assert "${c.name}: ${std.json.encode(d.changed())} ${std.json.encode(d.touched())} ${std.json.encode(d.tests())}" == "${c.name}: ${std.json.encode(c.changed)} ${std.json.encode(c.touched)} ${std.json.encode(c.tests)}"
     }
+    assert std.text.join(wrong, "\n") == ""
 }
