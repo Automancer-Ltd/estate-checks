@@ -278,8 +278,11 @@ estate aims at, so its design is checked by a machine instead of remembered from
 - It needs Node 20.19+ on the runner. It installs the pinned `oxlint` from `lint/package-lock.json` (about one second).
   Missing Node, an unresolved base commit or an oxlint failure is a "could not run" warning, never a failure.
   A pull request needs `actions/checkout` with `fetch-depth: 0`, as the unbounded-call scan already does.
-- Each repository's own lint config is ignored here (`--disable-nested-config`), so this adds to a repository's lint
-  rather than replacing it.
+- Each repository's own lint config is ignored here (`--disable-nested-config`), and a repository's
+  `.eslintignore` hides nothing either (`--ignore-path=/dev/null`): files listed for this check are checked
+  under the estate config's own `ignorePatterns` only. What a pull request adds cannot be hidden by what else
+  it adds — the added-line diff is read with `git diff --text`, so a `*.ts -diff` line in `.gitattributes`
+  or a zero byte in a file does not hide new lines either (t44616).
 
 ### What is in it
 
@@ -364,6 +367,9 @@ dependencies, duplicated code, import cycles and overly complex functions.
   Only `.fallowrc.json` is read; other config names are ignored here.
 - **Cost:** it installs the pinned fallow from `fallow/package-lock.json` (`npm ci --ignore-scripts`, bounded and retried, about
   two seconds) and runs in one to three seconds. Fallow's telemetry is off and the step sets `FALLOW_TELEMETRY=off`.
+  The cache is kept outside the checkout (`FALLOW_CACHE_DIR` under the step's scratch folder, which wins over
+  a repository's `cache.dir`), so a run leaves no `.fallow/` in the caller's checkout and a `.fallow/` a
+  pull request brings along is neither read nor written (t44616).
   It needs Node 22+; missing Node, an unresolved base or a fallow failure is a "could not run" warning, never a failure.
   On the booking pilot it gave the same results with or without `node_modules`.
 - **Tuning a repository:** write its `.fallowrc.json` (`entry` points, `ignorePatterns`, `ignoreDependencies`, framework

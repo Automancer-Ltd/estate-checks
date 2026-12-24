@@ -75,8 +75,13 @@ def tracked_sources(root: Path, patterns: list[str]) -> list[str]:
 
 
 def added_lines(root: Path, base: str, patterns: list[str]) -> dict[str, set[int]]:
-    """Lines each changed source file adds relative to the merge base with `base`."""
-    diff = git(root, "diff", "--no-color", "--no-ext-diff", "-U0", "--diff-filter=ACMR", f"{base}...HEAD")
+    """Lines each changed source file adds relative to the merge base with `base`.
+
+    `--text` (and no textconv): a `*.ts -diff` line in the pull request's own
+    `.gitattributes`, or a zero byte in a file, would otherwise make git call the
+    file binary and show no added lines at all, hiding its findings (t44616).
+    """
+    diff = git(root, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "-U0", "--diff-filter=ACMR", f"{base}...HEAD")
     lines: dict[str, set[int]] = {}
     current = ""
     for row in diff.splitlines():
@@ -120,8 +125,11 @@ def lint(root: Path, oxlint: Path, config: Path, files: list[str]) -> tuple[list
     sources: dict[str, str] = {}
     for i in range(0, len(files), CHUNK):
         # Read the exit code directly; never through a pipe, which would hide a failure.
+        # `--ignore-path=/dev/null`: the caller's `.eslintignore` must not hide files
+        # from this check (t44616). An empty ignore file, so no repository file hides
+        # a file explicitly listed here; the estate config's own ignorePatterns stand.
         proc = subprocess.run(
-            [str(oxlint), "-c", str(config), "--disable-nested-config", "-f", "json", *files[i : i + CHUNK]],
+            [str(oxlint), "-c", str(config), "--ignore-path=/dev/null", "--disable-nested-config", "-f", "json", "--", *files[i : i + CHUNK]],
             cwd=root, capture_output=True, text=True, timeout=300, check=False,
         )
         if proc.returncode not in (0, 1):

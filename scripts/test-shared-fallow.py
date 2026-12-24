@@ -138,6 +138,67 @@ class SharedFallow(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("| `complexity` | 1 |", summary)
 
+    def test_cache_stays_outside_the_checkout_and_a_forged_one_is_not_believed(self):
+        """t44616: no `.fallow/` is left behind, and one brought along is untouched."""
+        import hashlib
+
+        def checkout(root):
+            seen = []
+            for dirpath, dirnames, filenames in os.walk(root):
+                if ".git" in dirpath.split(os.sep) or ".fallow-work" in dirpath.split(os.sep):
+                    continue
+                dirnames[:] = [d for d in dirnames if d not in (".git", ".fallow-work")]
+                for name in sorted(filenames):
+                    if name in (".summary.md", ".output"):
+                        continue
+                    path = os.path.join(dirpath, name)
+                    with open(path, "rb") as handle:
+                        seen.append((os.path.relpath(path, root), hashlib.sha256(handle.read()).hexdigest()))
+            return seen
+
+        # Plain run: the checkout is unchanged and no `.fallow/` appears.
+        root = self.repo({"package.json": PACKAGE, "src/index.ts": INDEX, "src/a.ts": A, ".fallowrc.json": "{}\n"})
+        base = git(root, "rev-parse", "HEAD")
+        self.change(root, {"src/dead.ts": "export const dead = 1\n"})
+        before = checkout(root)
+        proc, summary = self.run_check(root, base)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("1 finding(s) this pull request introduces", summary)
+        self.assertEqual(checkout(root), before)
+        self.assertFalse(os.path.exists(os.path.join(root, ".fallow")))
+        # The cache really was written, under the work folder.
+        self.assertTrue(os.path.exists(os.path.join(root, ".fallow-work", "cache", "cache.bin")))
+
+        # Forged cache brought along by the pull request: same findings, nothing touched,
+        # and a `cache.dir` in the repository config does not pull it back in.
+        forged = {".fallow/cache.bin": "forged", ".fallow/graph-cache.bin": "forged",
+                  ".fallowrc.json": '{"cache":{"dir":".fallow"}}\n'}
+        root = self.repo({"package.json": PACKAGE, "src/index.ts": INDEX, "src/a.ts": A, **forged})
+        base = git(root, "rev-parse", "HEAD")
+        self.change(root, {"src/dead.ts": "export const dead = 1\n"})
+        before = checkout(root)
+        proc, summary = self.run_check(root, base)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        warnings = [line for line in proc.stdout.splitlines() if line.startswith("::warning ")]
+        self.assertEqual(len(warnings), 1, proc.stdout)
+        self.assertIn("file=src/dead.ts,line=1,", warnings[0])
+        self.assertEqual(checkout(root), before)
+        # `git status --porcelain --ignored`: no new ignored entry appears in the checkout.
+        status = subprocess.run(["git", "status", "--porcelain", "--ignored"], cwd=root,
+                                capture_output=True, text=True, check=True).stdout
+        new = [l for l in status.splitlines() if l.startswith("!!") and ".fallow-work" not in l
+               and ".summary" not in l and ".output" not in l]
+        self.assertEqual(new, [], status)
+
+        # Full run likewise leaves the checkout clean.
+        root = self.repo({"package.json": PACKAGE, "src/index.ts": INDEX, "src/a.ts": A,
+                          "src/dead.ts": "export const d = 1\n"})
+        before = checkout(root)
+        proc, _ = self.run_check(root)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(checkout(root), before)
+        self.assertFalse(os.path.exists(os.path.join(root, ".fallow")))
+
     def test_no_package_json_skips_cleanly(self):
         root = self.repo({"main.py": "print(1)\n"})
         proc, summary = self.run_check(root)
