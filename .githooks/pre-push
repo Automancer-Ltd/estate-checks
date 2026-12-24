@@ -126,8 +126,11 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   opts="-m ${local_sha}"
   boundary=$(grep '^-' <<<"$walk" | cut -c2- | paste -sd' ' -) || true
   [[ -z "$boundary" ]] || opts+=" --not ${boundary}"
+  # The range is the commits this push adds. gitleaks exits 0 having read
+  # none of them when the range is not there, so the shared step requires it
+  # to report commits scanned. A finding keeps the exit code 99.
   status=0
-  output=$(gitleaks git --redact --config .gitleaks.toml --no-banner --exit-code 99 --log-opts="$opts" 2>&1) || status=$?
+  output=$(NO_COLOR=1 scripts/scan-secrets.sh git --redact --config .gitleaks.toml --no-banner --exit-code 99 --log-opts="$opts" 2>&1) || status=$?
   if [[ $status -eq 99 ]]; then
     echo -e "${red}✗ Push blocked:${nc} gitleaks found potential secrets in the commits pushed to ${remote_ref}."
     echo "  (Findings are deliberately not printed. To see redacted detail: gitleaks git --redact --config .gitleaks.toml --log-opts=\"${opts}\")"

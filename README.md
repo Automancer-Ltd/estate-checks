@@ -429,6 +429,45 @@ By default, test directories and test files (`*.test.*`, `*_test.py`, `tests/**`
 
 ---
 
+## Secret scan that read nothing (t44655)
+
+`scripts/scan-secrets.sh` runs gitleaks and fails unless the output says it scanned
+at least one commit. gitleaks 8.30.1 exits 0 and prints "no leaks found" when Git
+failed and it read nothing: a commit or range that is not there, a folder Git
+refuses ("dubious ownership", which is what a container sees when the checkout
+belongs to another user), or no repository at all. It prints "0 commits scanned."
+each time. A green step that read nothing is not a scan.
+
+Fetch the pin and the step, then call it with the same arguments the repository
+already gives gitleaks. With no arguments it scans this checkout's history.
+
+```yaml
+- name: Scan for secrets
+  timeout-minutes: 5
+  run: |
+    set -euo pipefail
+    curl -fsSL --max-time 60 -o "$RUNNER_TEMP/fetch-gitleaks.sh" \
+      https://raw.githubusercontent.com/Automancer-Ltd/estate-checks/v1/scripts/fetch-gitleaks.sh
+    curl -fsSL --max-time 60 -o "$RUNNER_TEMP/scan-secrets.sh" \
+      https://raw.githubusercontent.com/Automancer-Ltd/estate-checks/v1/scripts/scan-secrets.sh
+    bash "$RUNNER_TEMP/fetch-gitleaks.sh" 8.30.1 "$RUNNER_TEMP"
+    PATH="$RUNNER_TEMP:$PATH" bash "$RUNNER_TEMP/scan-secrets.sh" \
+      git --redact --no-banner --config .gitleaks.toml --log-opts=HEAD
+```
+
+A repository that scans a range passes that range through in place of
+`--log-opts=HEAD`. A finding fails with gitleaks's own exit code, so a hook that
+separates findings with `--exit-code 99` keeps doing so. A missing `gitleaks`
+fails the step rather than passing.
+
+`git --staged` is the one call this does not judge by the commit count: gitleaks
+reports "0 commits scanned" for it even when it read the index, so that mode
+fails only when the output carries an error line. `scripts/test-scan-secrets.sh`
+proves the refusal on a missing commit, a refused folder and no repository, and
+the pass on a clean history.
+
+---
+
 ## Adoption
 
 Repos adopt the check via the GitHub Actions composite action.

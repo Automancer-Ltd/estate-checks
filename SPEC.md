@@ -71,6 +71,13 @@ with oxlint's slash-normalised backslash spelling matched back (t44616). Warning
 - State: built
 - Shaped by: t43238 — assisted-lives-erp's CI uses only `tier@v1`, so the root action's fallow step never ran there (t41310 found the gap).
 
+### Secret scan (`scripts/scan-secrets.sh`, `scripts/fetch-gitleaks.sh`)
+
+- What it does: Runs the pinned gitleaks (8.30.1, fetched by `scripts/fetch-gitleaks.sh`) and fails unless the output says it scanned at least one commit. With no arguments it scans this checkout's history (`--log-opts=HEAD`); arguments are passed through, so a caller keeps its own range, config and exit code. A finding fails with gitleaks's own exit code. A missing `gitleaks` on `PATH` fails too. `git --staged` is the exception: it scans the index and reports "0 commits scanned" even when it read it, so that mode fails only on an error line.
+- Why: gitleaks 8.30.1 exits 0 and prints "no leaks found" when Git failed and it read nothing — a commit or range that is not there, a folder Git refuses ("dubious ownership", as in a container whose checkout belongs to another user), or no repository at all. It prints "0 commits scanned." each time, and an error line (` ERR `) when Git said why. A scan that also read some commits before Git failed is refused the same way: an error line means the read is not complete.
+- State: built
+- Shaped by: t44655. Measured on gitleaks 8.30.1 on 24 Dec 2026: all three failures exit 0. The Blood branch has the same idea as `tools/scan-secrets` (97fa48f); this is the copy repositories call, and that branch is unchanged. Pre-commit and pre-push hooks in this repository call it, because a hook that calls gitleaks directly has the same hole. A hook keeps `--exit-code 99` so a finding and a broken scan still say different things.
+
 ### Repository CI (`.github/workflows/ci.yml`)
 
 - What it does: One required `check` job that always reports. It runs `scripts/check` (the local quick verdict) on every script test, the Semgrep rule fixtures, the scripted path (`verify-estate-checks`, evidence uploaded), and the composite action on this repository. A disposable consumer PR proves hosted behaviour before a release.
