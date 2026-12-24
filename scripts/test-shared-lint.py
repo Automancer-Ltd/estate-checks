@@ -173,6 +173,49 @@ class SharedLint(unittest.TestCase):
         # and the estate ban still holds inside an app (next/link, 1); src/app.ts and apps' own import pass.
         self.assertIn("| `eslint/no-restricted-imports` | 5 |", summary)
 
+    def test_brought_along_files_cannot_hide_added_lines(self):
+        """t44616: `.gitattributes` (`-diff`), a zero byte and ignore files hide nothing."""
+        counts = []
+        for name, extra, zero in [
+            ("plain", {}, False),
+            ("gitattributes", {".gitattributes": "*.ts -diff\n"}, False),
+            ("zero-byte", {}, True),
+            ("eslintignore", {".eslintignore": "*\n"}, False),
+            ("oxlintignore", {".oxlintignore": "*\n"}, False),
+        ]:
+            with self.subTest(case=name):
+                start = "export const a = 1\n" + ("// \x00\n" if zero else "")
+                root = self.repo({"src/x.ts": start, **extra})
+                base = git(root, "rev-parse", "HEAD")
+                with open(os.path.join(root, "src/x.ts"), "a", encoding="utf-8") as out:
+                    out.write(ADDED)
+                git(root, "commit", "-qam", "change")
+                proc, _ = self.run_check(root, base)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                warnings = [line for line in proc.stdout.splitlines() if line.startswith("::warning ")]
+                found = [l for l in proc.stdout.splitlines() if l.startswith("shared-lint-count=")]
+                self.assertTrue(warnings, proc.stdout)
+                self.assertEqual(found, ["shared-lint-count=3"], proc.stdout)
+                counts.append(len(warnings))
+        self.assertEqual(len(set(counts)), 1)
+
+    def test_added_lines_in_oddly_named_files(self):
+        """t44616 item 4: git C-quotes `+++` names (backslash, quote, tab, non-ASCII) and
+        oxlint reports a backslash name with a slash; added lines must still match."""
+        for name in ("src/we\\ird.ts", 'src/we"ird.ts', "src/we ird.ts", "src/we\tird.ts", "src/caf\u00e9.ts"):
+            with self.subTest(file=name):
+                root = self.repo({name: "export const a = 1\n"})
+                base = git(root, "rev-parse", "HEAD")
+                with open(os.path.join(root, name), "a", encoding="utf-8") as out:
+                    out.write(ADDED)
+                git(root, "commit", "-qam", "change")
+                proc, _ = self.run_check(root, base)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                warnings = [line for line in proc.stdout.splitlines() if line.startswith("::warning ")]
+                self.assertTrue(warnings, proc.stdout)
+                self.assertTrue(all("no-chained-type-assertions" in w or "require-safety" in w for w in warnings), warnings)
+                self.assertIn("shared-lint-count=3", proc.stdout)
+
     def test_every_configured_rule_loads(self):
         with open(os.path.join(LINT, "oxlint.json"), encoding="utf-8") as handle:
             configured = len(json.load(handle)["rules"])

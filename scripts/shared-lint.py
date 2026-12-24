@@ -74,14 +74,53 @@ def tracked_sources(root: Path, patterns: list[str]) -> list[str]:
     return [f for f in files if SOURCE.search(f) and not excluded(f, patterns) and (root / f).is_file()]
 
 
+def unquote(name: str) -> str:
+    """A path as on disk. Git C-quotes a `+++` name holding a quote, backslash,
+    control character or non-ASCII byte (octal escapes); undo that, else a file
+    whose name holds a backslash loses its added lines entirely (t44616)."""
+    name = name.split("\t", 1)[0] if not name.startswith('"') else name  # git appends a tab after a name with a space
+    if len(name) < 2 or not name.startswith('"') or not name.endswith('"'):
+        return name
+    body = name[1:-1].encode("utf-8", errors="surrogatepass")
+    out = bytearray()
+    i = 0
+    while i < len(body):
+        if body[i] != 0x5C:  # backslash
+            out.append(body[i])
+            i += 1
+            continue
+        nxt = body[i + 1] if i + 1 < len(body) else 0
+        if 0x30 <= nxt <= 0x37 and i + 3 < len(body) and all(0x30 <= c <= 0x37 for c in body[i + 1 : i + 4]):
+            out.append(((nxt & 3) << 6) | ((body[i + 2] & 7) << 3) | (body[i + 3] & 7))
+            i += 4
+            continue
+        out.append({ord("a"): 7, ord("b"): 8, ord("t"): 9, ord("n"): 10, ord("v"): 11, ord("f"): 12, ord("r"): 13}.get(nxt, nxt))
+        i += 2
+    return bytes(out).decode("utf-8", errors="surrogateescape")
+
+
+def oxlint_name(path: str) -> str:
+    """The filename oxlint reports for `path`. It normalises a backslash to a
+    slash, so a file called `we\\ird.ts` comes back as `we/ird.ts`; matchings
+    must use this spelling or such a file loses its added lines (t44616)."""
+    return path.replace("\\", "/")
+
+
 def added_lines(root: Path, base: str, patterns: list[str]) -> dict[str, set[int]]:
-    """Lines each changed source file adds relative to the merge base with `base`."""
-    diff = git(root, "diff", "--no-color", "--no-ext-diff", "-U0", "--diff-filter=ACMR", f"{base}...HEAD")
+    """Lines each changed source file adds relative to the merge base with `base`.
+
+    `--text` (and no textconv): a `*.ts -diff` line in the pull request's own
+    `.gitattributes`, or a zero byte in a file, would otherwise make git call the
+    file binary and show no added lines at all, hiding its findings (t44616).
+    """
+    diff = git(root, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "-U0", "--diff-filter=ACMR", f"{base}...HEAD")
     lines: dict[str, set[int]] = {}
     current = ""
     for row in diff.splitlines():
+        # A diff line starting with `+` inside a hunk is content, not a header:
+        # `+++ ` there must not rename the file (the Blood version counts hunk lines).
         if row.startswith("+++ "):
-            name = row[4:]
+            name = unquote(row[4:])
             current = name[2:] if name.startswith("b/") else ""
             if current and (not SOURCE.search(current) or excluded(current, patterns)):
                 current = ""
@@ -120,8 +159,11 @@ def lint(root: Path, oxlint: Path, config: Path, files: list[str]) -> tuple[list
     sources: dict[str, str] = {}
     for i in range(0, len(files), CHUNK):
         # Read the exit code directly; never through a pipe, which would hide a failure.
+        # `--ignore-path=/dev/null`: the caller's `.eslintignore` must not hide files
+        # from this check (t44616). An empty ignore file, so no repository file hides
+        # a file explicitly listed here; the estate config's own ignorePatterns stand.
         proc = subprocess.run(
-            [str(oxlint), "-c", str(config), "--disable-nested-config", "-f", "json", *files[i : i + CHUNK]],
+            [str(oxlint), "-c", str(config), "--ignore-path=/dev/null", "--disable-nested-config", "-f", "json", "--", *files[i : i + CHUNK]],
             cwd=root, capture_output=True, text=True, timeout=300, check=False,
         )
         if proc.returncode not in (0, 1):
@@ -223,7 +265,21 @@ def main() -> int:
     head = ["## Estate Checks: Shared lint", "",
             "Automancer's shared rules, from the Rat Stack. **Warning only; this never blocks.**", ""]
     if args.base:
-        new = [f for f in findings if f["line"] in changed.get(f["path"], set())]
+        # Findings carry oxlint's normalised name; match added lines under that spelling,
+        # and put the real name back on the annotation where it is unambiguous (t44616).
+        by_oxlint: dict[str, set[int]] = {}
+        real_of: dict[str, str] = {}
+        ambiguous: set[str] = set()
+        for path, rows in changed.items():
+            normalised = oxlint_name(path)
+            by_oxlint.setdefault(normalised, set()).update(rows)
+            if normalised in real_of and real_of[normalised] != path:
+                ambiguous.add(normalised)
+            real_of.setdefault(normalised, path)
+        for finding in findings:
+            if finding["path"] not in ambiguous and finding["path"] in real_of:
+                finding["path"] = real_of[finding["path"]]
+        new = [f for f in findings if f["line"] in by_oxlint.get(oxlint_name(f["path"]), set())]
         annotate(new)
         counts = Counter(f["rule"] for f in new)
         detail = [f"{len(new)} finding(s) on lines this pull request adds, in {checked} changed file(s) checked."]

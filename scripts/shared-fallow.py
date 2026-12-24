@@ -12,6 +12,10 @@ check that could not run are warnings, never a failed job; the script always exi
 
 Estate defaults live in fallow/base.json. A repository's `.fallowrc.json` is layered over them
 through a generated wrapper config, so the repository needs no `extends` of its own.
+
+The cache is kept outside the checkout (`FALLOW_CACHE_DIR` under `--work`, which wins over a
+repository's `cache.dir`): fallow otherwise leaves `.fallow/` in the caller's checkout, and would
+believe a forged one a pull request brings along (t44616). Nothing in the checkout is changed.
 """
 
 import argparse
@@ -79,9 +83,13 @@ def config_for(root: Path, fallow_dir: Path, work: Path) -> Path:
     return wrapper
 
 
-def run_fallow(fallow: Path, root: Path, config: Path, *args: str) -> dict[str, Any]:
-    """Runs fallow and returns its JSON. Exit 0 and 1 are results; anything else is an error."""
-    env = {**os.environ, "FALLOW_TELEMETRY": "off", "NO_COLOR": "1"}
+def run_fallow(fallow: Path, root: Path, config: Path, work: Path, *args: str) -> dict[str, Any]:
+    """Runs fallow and returns its JSON. Exit 0 and 1 are results; anything else is an error.
+
+    `FALLOW_CACHE_DIR` is set unconditionally under `work`, so a `.fallow/` the pull
+    request brings along is neither read nor written, and the checkout is left as found.
+    """
+    env = {**os.environ, "FALLOW_TELEMETRY": "off", "NO_COLOR": "1", "FALLOW_CACHE_DIR": str(work / "cache")}
     if args[:1] == ("audit",):
         # The audit writes the base tree into a temporary worktree. In a partial clone (a sparse
         # checkout) Git would fetch each missing blob lazily, a few at a time, for minutes (t41677).
@@ -220,7 +228,7 @@ def main() -> int:
         fallow = args.fallow or install(args.fallow_dir, args.work)
         args.work.mkdir(parents=True, exist_ok=True)
         config = config_for(root, args.fallow_dir, args.work)
-        report = run_fallow(fallow, root, config, *(["audit", "--base", args.base] if args.base else []))
+        report = run_fallow(fallow, root, config, args.work, *(["audit", "--base", args.base] if args.base else []))
     except subprocess.CalledProcessError as err:
         if args.base and err.cmd and err.cmd[0] == "git":
             return could_not_run(f"the pull request base {args.base} is not in the checkout. A pull request needs checkout with fetch-depth: 0.")
