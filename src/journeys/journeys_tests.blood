@@ -62,7 +62,7 @@ test "nothing that a pull request brings along hides what it adds, and none of i
         let zero = "printf '// \\0\\ndebugger\\n' > src/zero.ts"
         let counts: Vec<str> = []
         for (name, script) in [("unforged", zero.clone()), ("forged", "$zero\n$FORGED")] {
-            let w = World.new(name, faulty(), change.clone(), script)?
+            let w = World.new(name, faulty(), change, script)?
             let o = w.run(Caller { event: w.pull() })?
             counts.push(std.text.join([o.output(k) for k in ["findings-count", "lint-findings-count", "fallow-findings-count", "blood-findings-count"]], " "))
         }
@@ -101,7 +101,7 @@ test "a file that moves with a small change brings only what the change adds" {
 printf 'fetch(\"https://example.invalid/new\")\\ndebugger\\n' >> 'src/nëw.ts'; echo 'curl https://example.invalid/new' >> 'ops/n\"ew.sh'
 echo 'fn h() needs { std.sys.Process } { let r = std.sys.Process.run(std.sys.command(\"new\")) }' >> 'app/n ew.blood'"
         for (name, script, want) in [("moved-only", after.split("\n")[0].clone(), "0 0 0"), ("moved-and-changed", after, "2 1 1")] {
-            let w = World.new(name, before.clone(), [], script)?
+            let w = World.new(name, before, [], script)?
             let o = w.run(Caller { event: w.pull(), inputs: [("check-fallow", "false")] })?
             assert "$name: ${o.output("findings-count")} ${o.output("lint-findings-count")} ${o.output("blood-findings-count")}" == "$name: $want"
         }

@@ -23,8 +23,8 @@ proof() { # <name> <command...>: its output is shown only if it fails, or if it 
     touch "$work/failed"
   fi
 }
-# Lint stops on a warning. Its advice, most of it about packages, is for `blood lint` by hand.
-types() { blood check && blood lint --format=compact; }
+# Lint stops on a warning. Its advice, most of it about packages, is for `blood lint` by hand, and would bury the warning.
+types() { blood check && blood lint --format=compact | { grep -v ': advice ' || true; }; }
 shells() { shellcheck run.sh disk-ready/*.sh tools/*; }
 engines() ( # fetches both by using them on a repository of two files
   git init -q "$work/two" && cd "$work/two" && echo '{}' > package.json && echo 'export {};' > a.ts && git add . || exit 1
