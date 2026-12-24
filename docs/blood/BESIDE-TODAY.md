@@ -11,9 +11,9 @@ any line says that something is missing or poorer.
 | Today | Ours | Missing or poorer | Better | Seen in |
 |---|---|---|---|---|
 | `estate-checks@v1`, `/tier`, `/fallow`, `/disk-ready` | the same | no | Nothing is installed first: no Semgrep, Python or Node. Also runs on Arm Linux | `push`, `tier-docs`, `fallow-push`, `disk-none` |
-| Root `baseline-commit` | the same | no |  | `no-base`, `push-from-nowhere` |
+| Root `baseline-commit` | the same | no | The workflow check uses it too | `no-base`, `push-from-nowhere`, `cover_tests.blood` |
 | Root `fail-on-findings`: `true` fails the job for hanging calls, or when that check could not run | the same | no | Also fails when a file could not be read, which used to pass | `strict`, `unread-strict` |
-| Root `exclude-paths`, `exclude-test-paths` | the same | no |  | `exclude` |
+| Root `exclude-paths`, `exclude-test-paths` | the same | no | What they leave out is counted every time | `exclude`, `fair_tests.blood` |
 | Root `check-workflows`, `check-installs`, `check-lint`, `check-fallow` | the same | no | The summary says that a check was switched off | `off` |
 | None | Root `check-blood` | no | New: checks Blood code | `off`, `blood` |
 | Root `token`: fetches the base | the same | no | Reaches Git alone, and is masked in the log. A server with an unknown certificate never gets it | `private`, `private-refused`, `private-unknown` |
@@ -32,10 +32,11 @@ any line says that something is missing or poorer.
 | Today | Ours | Missing or poorer | Better | Seen in |
 |---|---|---|---|---|
 | Hanging calls with `fail-on-findings: true`, or that check not running | the same | no | And a file that could not be read | `strict`, `unread-strict` |
-| An install with no time limit, a workflow that cannot be parsed, a damaged or missing allowlist | the same | no |  | `install`, `unread`, `install-damaged` |
+| An install with no time limit, a workflow that cannot be parsed, a damaged or missing allowlist | the same | no | A `timeout` counts only for the command it stands before, and `timeout-minutes` only when it is a number over 0. `apt-get -y install` is seen too | `install`, `unread`, `install-damaged`, `installs_tests.blood` |
 | `disk-ready` when the disk does not arrive in time: exit code 1 | the same | no | Says when the program that looks could not run | `disk-never` |
 | Semgrep that cannot be installed | Cannot happen | no | Broke the promise that findings only warn | `no-program` |
 | A step that fails ends the action: the checks after it do not run | Every check runs, and the job still fails | no | One failure no longer hides the others | `strict` |
+| A check that is switched off | the same | no | Also when the program is missing. A gate with nothing to guard fails nothing | `fair_tests.blood` |
 | None | Blood tests that nothing runs, and a Blood package that is used and not listed | no | New | `blood`, `blood-broken` |
 | `tier` never fails a job | the same | no |  | `tier-doubts`, `no-program` |
 
@@ -52,12 +53,14 @@ any line says that something is missing or poorer.
 | `python-httpx-no-timeout` | the same | no |  | `doors_tests.blood` |
 | `python-urllib-no-timeout` | the same | no |  | `doors_tests.blood` |
 | `python-subprocess-no-timeout` | the same | no |  | `doors_tests.blood` |
-| `shell-curl-no-timeout` | the same | no | `--max-time` on a continued line counts: 17 false alarms fewer in 84 repositories, with the workflow rule. Also scripts with no file ending, by their first line | `doors_tests.blood` |
+| `shell-curl-no-timeout` | the same | no | `--max-time` on a continued line counts: 17 false alarms fewer in 84 repositories, with the workflow rule. So does one in a list of options that `curl` is given. An option is read as `curl` reads it, so `my-module` in an address is no `-m`. Also scripts with no file ending, by their first line | `doors_tests.blood` |
 | `shell-wget-no-timeout` | the same | no |  | `doors_tests.blood` |
 | `workflow-curl-no-timeout` | the same | no | `--max-time` on a continued line counts | `doors_tests.blood` |
 | `workflow-wget-no-timeout` | the same | no |  | `doors_tests.blood` |
 | Files over 1 MB are skipped without a word | Every size is read | no | Nothing is passed over in silence | `kinds` |
 | A file Semgrep cannot parse is skipped, mostly without a word | It is named in the log and the summary | no |  | `unread`, `files` |
+| A call counts as new when the base has no such call where the branch left it | the same | no | fallow and the workflow check do the same, so nobody is told of what the base mended meanwhile | `fair_tests.blood` |
+| `timeout: 0`, or `undefined`, passes for a limit | It is none | no | To axios and Node, 0 means no limit | `origins_tests.blood` |
 | `exclude-paths hides server code` | the same | no |  | `exclude` |
 | Two calls of one rule on one line count as one finding | Each counts, with a row of its own | no | Mending one no longer hides the other | `limits_tests.blood` |
 
@@ -139,6 +142,8 @@ Each of our 44 rules is counted through the action against `contract/lint/expect
 | `X skipped (check-x: false).` in the log only | the same, and `X did not run` in the summary | no | A check that was off cannot be taken for one that passed | `off` |
 | `X could not run`: a warning and a line in the summary | the same | no | It names what went wrong | `fetch-fails`, `fetch-other`, `dead-program`, `git-list` |
 | A folder nobody may look into: not said | Named | no | New | `locked-folder` |
+| A program that somebody set for git, such as a hook, a file watcher, a filter or a diff program, is started by some checks | None is started | no | Neither the repository nor an earlier step can have its own program run here, or show it the token | `journeys_tests.blood`, `git_tests.blood` |
+| fallow leaves copies of the base's source in the temporary folder, and notes in the home folder | Nothing stays | no |  | `fair_tests.blood` |
 | Files that a sparse checkout left out: not said | Counted | no | New | `sparse`, `partial` |
 | A summary over 1 MB: GitHub drops all of it | Ends with the number of rows left out | no | The first rows are still shown | `checks_tests.blood` |
 
@@ -158,7 +163,7 @@ Full, core and none are the tiers `standard`, `core` and `none`.
 | Full: test setup; a helper of several tests or of none; no test names the file; a test that could not be read | the same | no |  | `tier-reasons` |
 | Core: `small change`, with the number of tests that name it | the same | no |  | `tier-reasons`, `tier-small` |
 | Core: `docs read by code: F (READER)` | the same | no | A reader that is not in the checkout means the full suite | `tier-reasons` |
-| None: only documents that no code reads | the same | no |  | `tier-reasons`, `tier-docs` |
+| None: only documents that no code reads | the same | no | A program that lists a folder, uses a pattern or fills a name into a path reads every document it could match. A list of what to leave out reads none | `tier-reasons`, `tier-docs`, `listings_tests.blood` |
 | None: a push whose tree passed as a pull request | the same | no |  | `tier-merged` |
 | Full: a push with no such pass, a tag, a dispatch, any other event | the same | no |  | `tier-push`, `tier-tag`, `tier-dispatch`, `tier-reasons` |
 | Full: `could not classify (PythonError: ...)` | `could not classify`, with the reason in words | no | Also when GitHub leaves out a page of files | `tier-doubts` |

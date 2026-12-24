@@ -58,6 +58,8 @@ fn Reach.take(mut r: Reach, word: str, joined: bool) {
     let left = std.text.join([parts[k].clone() for k in i..parts.len() if !parts[k].is_empty()], "/")
     if left.is_empty() { return }
     let any = with_any(left)
+    // Code between two quotes that do not belong together, as in a file squeezed into one line.
+    if any.contains(";") || any.contains("=") || any.contains("<") || any.contains("\n") { return }
     if any != left {
         // `docs/$${slug}.md` may be any of them. With no folder before what is filled in, it says nothing.
         let first = any.split("/")[0].clone()
