@@ -7,6 +7,7 @@ const NOT_YET: u8 = 3
 /// Whether a virtual machine's real disk has arrived: its marker is there, nothing is still being fetched, and the folder is not on the
 /// stand-in. The step's shell asks again until the time is up, so nothing here waits.
 fn disk_step(lazy: str, path: str, waited: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    // estate-checks-allow: blood-unreadable-taken-as-empty - what cannot be seen has not arrived, so the wait goes on
     if !(std.sys.Fs.exists("$lazy/hydration-done") ?? false) || (std.sys.Fs.exists("$lazy/active") ?? true) { return NOT_YET }
     let s = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => { return NOT_YET } }
     // A list that cannot be read may hide the stand-in. A device that is not on it does not: the kernel names every one.

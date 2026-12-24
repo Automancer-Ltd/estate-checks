@@ -29,7 +29,7 @@ fn perform_with(hub: GitHub, release: str, folder: str, move c: Caller) -> Outco
         }
         done.store(true, .SeqCst)
         // One last caller, so that the wait for a next one ends.
-        let _ = try { std.sys.Net.close_quiet(std.sys.Net.connect(.V4 { ip: LOCAL, port }, .None)?) }
+        let _ = try { std.sys.Net.close_quiet(std.sys.Net.connect(.V4 { ip: LOCAL, port }, .Some(5_000_000_000))?) }
         std.tasks.Task.join_ok(move serving)
         // The port is another one every time.
         let seen = out?
@@ -78,6 +78,7 @@ fn answer(hub: GitHub, request: [u8]) -> Vec<u8> needs { std.sys.Process, std.sy
     let c = std.sys.command("/bin/bash")
     for a in ["-c", "git http-backend < \"$$BODY\""] { std.sys.arg(mut c, a) }
     c.env = .Some(["PATH=/usr/bin:/bin:/usr/local/bin", "BODY=$body", "GIT_PROJECT_ROOT=${hub.repositories}", "GIT_HTTP_EXPORT_ALL=1", "REMOTE_ADDR=127.0.0.1", "PATH_INFO=${target[0]}", "QUERY_STRING=${if target.len() > 1 { target[1].clone() } else { "" }}", "REQUEST_METHOD=${words[0]}", "CONTENT_TYPE=${header(head, "content-type")}", "CONTENT_LENGTH=${request.len() - end - 4}", "HTTP_CONTENT_ENCODING=${header(head, "content-encoding")}", "GIT_PROTOCOL=${header(head, "git-protocol")}"])
+    std.sys.timeout(mut c, 60_000_000_000)
     let r = std.sys.run_bytes(c, 50_000_000)?
     let out = std.bytes.of_str("HTTP/1.1 200 OK\r\nConnection: close\r\n")
     out.append_move(r.stdout.clone())

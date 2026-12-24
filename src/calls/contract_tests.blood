@@ -19,7 +19,7 @@ test "every marked call is found, and nothing else is" {
     provide { std.sys.Host } {
         let limits = Limits.new()?
         let seen: Set<str> = Set.new()
-        for name in ["calls.js", "calls.ts", "calls.py", "calls.sh", "calls.yaml", "calls.blood.txt"] {
+        for name in ["calls.js", "calls.ts", "calls.py", "calls.sh", "calls.yaml"] {
             let bytes = std.sys.Fs.read("contract/calls/$name")?
             let lines = source.Lines.of(bytes)
             let wanted = ["$line $rule" for (line, rule) in marks(source.text(bytes, 0, bytes.len()))]
@@ -28,7 +28,7 @@ test "every marked call is found, and nothing else is" {
             for w in wanted { seen.insert(w.split(" ")[1].clone()) }
             assert told(name, got) == told(name, wanted)
         }
-        assert seen.len() == 16
+        assert seen.len() == 13
     }
 }
 fn told(name: str, move all: Vec<str>) -> str { all.sort(); "$name: ${std.text.join(all, ", ")}" }

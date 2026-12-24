@@ -85,6 +85,8 @@ pub fn faults(c: Code, path: str, home: Option<Package>) -> Vec<Fault> {
         }
     }
     out.append_move(provided_closures(c))
+    // `blood test` ends a test that hangs, and says so when a file is not there.
+    if !is_test_file(path) { out.append_move(endless_waits(c)); out.append_move(unreadable_as_empty(c)) }
     out
 }
 

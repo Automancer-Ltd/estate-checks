@@ -59,7 +59,6 @@ any line says that something is missing or poorer.
 | Files over 1 MB are skipped without a word | Every size is read | no | Nothing is passed over in silence | `kinds` |
 | A file Semgrep cannot parse is skipped, mostly without a word | It is named in the log and the summary | no |  | `unread`, `files` |
 | `exclude-paths hides server code` | the same | no |  | `exclude` |
-| None | `blood-process-no-timeout`, `blood-connect-no-timeout`, `blood-http-no-timeout` | no | New | `doors_tests.blood` |
 
 ## Rules: workflows
 
@@ -106,7 +105,7 @@ Each of our 44 rules is counted through the action against `contract/lint/expect
 | `rat-stack-patterns`: `acquire-release-constructs-in-acquire-body`, `effect-try-needs-catch`, `hoist-schema-compile`, `no-hand-rolled-hex`, `no-module-level-mutable-state`, `no-shared-pending-cache`, `no-sleep-in-loop`, `retain-needs-stage-policy`, `shared-waiters`, `tagged-error-no-message-only` | the same | no |  | `doors_tests.blood` |
 | 219 rules of oxlint's own | the same program and the same settings | no | 60 seconds and 4 GB at most | `doors_tests.blood`, `push`, `fetch-wrong` |
 | fallow: dead code, duplication, complexity | the same program and the same settings | no | 60 seconds and 4 GB at most | `doors_tests.blood`, `fallow-push` |
-| None | `blood-tests-never-run`, `blood-package-unlisted`, `blood-toolchain-unpinned`, `blood-closure-keeps-its-layer` | no | New | `doors_tests.blood` |
+| None | `blood-tests-never-run`, `blood-package-unlisted`, `blood-toolchain-unpinned`, `blood-closure-keeps-its-layer`, `blood-process-no-timeout`, `blood-process-late-timeout`, `blood-connect-no-timeout`, `blood-http-no-timeout`, `blood-unreadable-taken-as-empty` | no | New | `doors_tests.blood` |
 
 ## Log, annotations and summary
 

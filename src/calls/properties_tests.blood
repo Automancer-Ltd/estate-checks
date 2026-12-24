@@ -1,7 +1,7 @@
 // The readers under damaged files, and which calls are new.
 namespace calls
 
-const FILES: [str; 6] = ["calls.js", "calls.ts", "calls.py", "calls.sh", "calls.yaml", "calls.blood.txt"]
+const FILES: [str; 5] = ["calls.js", "calls.ts", "calls.py", "calls.sh", "calls.yaml"]
 fn read_or_refused(text: str, l: Language, limits: Limits) -> Option<Vec<Call>> { .Some(unbounded(std.bytes.of_str(text), l, limits) catch { Unreadable { .. } => { return .None }, source.TooMuch { .. } => { return .None } }) }
 
 test "a file with a cut, a double or a stray mark is read or refused, and every call is inside it" {

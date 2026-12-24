@@ -5,7 +5,7 @@ pub struct Call { pub rule: str, pub at: u64, pub end: u64 }
 
 /// The languages these rules read.
 @derive(Copy, Eq, Show)
-pub enum Language { Script { jsx: bool }, Python, Shell, Yaml, Blood }
+pub enum Language { Script { jsx: bool }, Python, Shell, Yaml }
 
 /// Which language a file is in: by its name, or by the first line of a program with no ending to its name.
 pub fn language(path: str, runs: bool, first_line: str) -> Option<Language> {
@@ -16,7 +16,6 @@ pub fn language(path: str, runs: bool, first_line: str) -> Option<Language> {
     if file.ends_with(".py") || file.ends_with(".pyi") { return .Some(.Python) }
     if file.ends_with(".sh") || file.ends_with(".bash") { return .Some(.Shell) }
     if file.ends_with(".yml") || file.ends_with(".yaml") { return .Some(.Yaml) }
-    if file.ends_with(".blood") { return .Some(.Blood) }
     if !runs || !first_line.starts_with("#!") { return .None }
     // `#!/usr/bin/env -S node --flag`, `#!/bin/bash`
     let program = first_line.replace("/", " ").replace("#!", " ")
@@ -42,7 +41,6 @@ pub fn unbounded(move bytes: Vec<u8>, language: Language, limits: Limits) -> Vec
         .Python => in_python(bytes)?,
         .Shell => in_shell(bytes, limits)?,
         .Yaml => { let f = flow.read(bytes) catch { flow.Broken { at, why, .. } => fail Unreadable { at, why } }; in_yaml(f, limits) },
-        .Blood => in_blood(bytes)?,
     }
     [c.clone() for c in found if !silenced(kept, c)]
 }
