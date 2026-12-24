@@ -59,7 +59,10 @@ as a check instead of as prose: it reads the caller repository's own `.github/wo
 annotates every breach, **warn-only** (Waseem, 2026-09-27) — a finding never fails the job,
 whatever `fail-on-findings` says for the unbounded-call scan.
 On pull requests, the action skips these warnings when the diff contains no changes under
-`.github/workflows/`. It checks all workflows on other runs or if the diff is unavailable.
+`.github/workflows/`. When the diff does change a workflow, it reports the warnings in the
+workflows that change and leaves the others alone: editing one workflow no longer reprints
+every warning already in the repository (t44672). It checks all workflows on other runs, or
+when the diff cannot be read.
 
 | Annotation | Rule | What is wrong |
 | --- | --- | --- |
@@ -421,7 +424,7 @@ In frontend client applications (e.g. React/Vite single-page apps, authoring can
 ```
 
 ### Warnings, not failures
-By default (Waseem, 2026-09-27) the check never fails a job. Each finding is an inline warning annotation on the PR diff, plus a row in the job summary. A check that could not run (Semgrep crashed, the baseline was missing, the scan result was invalid) is a loud "could not run" warning, never a silent pass. Address the warnings in the PR or a follow-up. A repo can opt into blocking with `fail-on-findings: 'true'`, which also makes "could not run" fail.
+By default (Waseem, 2026-09-27) the check never fails a job. Each finding is an inline warning annotation on the PR diff, plus a row in the job summary that says the findings are not blocking. A check that could not run (Semgrep crashed, the baseline was missing, the scan result was invalid) is a loud "could not run" warning, never a silent pass. Address the warnings in the PR or a follow-up. A repo can opt into blocking with `fail-on-findings: 'true'`, which also makes "could not run" fail; the summary then says the findings fail the job instead of calling them non-blocking (t44672).
 
 ### Exclusions must not hide server code
 When `exclude-paths` covers a file that is recognisably server-side (a Next.js `app/api/` or `pages/api/` route, a `route.ts` under `app/`, a file declaring `"use server"`, or a `convex/`, `server/`, `workers/` or `functions/` folder), the check raises a warning naming the file. Exclude browser-only code, never server code.

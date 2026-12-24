@@ -28,7 +28,9 @@ The notice names the reused PR run. Missing proof or an API error runs `standard
 **Unsure means full.** The quick job's test list comes from a name search, not the test runner's
 dependency graph. Where the search cannot place a change with confidence the tier is `standard`:
 any deleted or renamed code file; a test fixture, helper, mock or setup file (by folder or name) that
-not exactly one test file names; a changed code file that no test names; a test file the scan could not read.
+not exactly one test file names; a changed source file that no test names; a test file the scan could not read.
+Source is every programming-language ending, and a script with no ending whose first line is `#!` (t44672).
+A change of several source files must cover each of them: one covered file does not carry an uncovered one.
 
 **The `reason` output holds text that came from a pull request** (file names, labels, error text).
 The classifier cuts it to letters, digits, space and `. , : / # + = _ -` at the source, but a workflow must

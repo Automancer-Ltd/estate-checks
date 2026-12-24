@@ -49,6 +49,7 @@ import argparse
 import fnmatch
 import os
 import re
+import subprocess
 import sys
 from typing import TYPE_CHECKING
 
@@ -1017,6 +1018,46 @@ def scan(root: str, workflows_dir: str, owner: str, default_branch: str) -> list
     return workflow_yaml.scan(root, workflows_dir, lambda path, text: check_workflow(path, text, owner, default_branch, root))
 
 
+def added_lines(root: str, base: str) -> dict[str, set[int]] | None:
+    """Lines each workflow file adds against ``base``, or None when the diff cannot be read.
+
+    A pull request that edits one workflow used to report every warning already in the
+    repository, including workflows the change never touched (t44672). Only lines this change
+    adds are new. A missing base, or a diff git will not give, returns None so the caller
+    reports everything rather than hiding a warning it could not place.
+    """
+    try:
+        diff = subprocess.run(
+            ["git", "diff", "--no-color", "--no-ext-diff", "--text", "-U0", "--diff-filter=ACMRD",
+             f"{base}...HEAD", "--", ".github/workflows"],
+            cwd=root, capture_output=True, text=True, timeout=60, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    # A changed workflow is enough. The warning usually sits on a line the diff did not add
+    # (a timeout the edit removed, a concurrency block it never had), so the file's presence
+    # in the diff is what matters, not which of its lines are new.
+    changed: dict[str, set[int]] = {}
+    for row in diff.split("\n"):
+        if row.startswith("+++ "):
+            name = row[4:]
+            if name.startswith("b/"):
+                changed.setdefault(name[2:], {1})
+        elif row.startswith("--- ") and row[4:].startswith("a/"):
+            changed.setdefault(row[6:], {1})
+    return {path: rows for path, rows in changed.items() if os.path.isfile(os.path.join(root, path))}
+
+
+def findings_in_changed_workflows(findings: list[Finding], changed: dict[str, set[int]]) -> list[Finding]:
+    """Keep findings in a workflow this change edits or adds.
+
+    A workflow warning usually sits on a line the edit did not touch (a job with no timeout,
+    a missing concurrency block), so filtering by the changed line would hide the warning the
+    edit should surface. What it must not do is report the same warning in every other
+    workflow the change left alone (t44672).
+    """
+    return [finding for finding in findings if changed.get(finding.path)]
+
+
 def emit_annotations(findings: list[Finding]) -> None:
     for finding in findings:
         title = TITLES.get(finding.rule, finding.rule)
@@ -1060,10 +1101,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--owner", default=os.environ.get("GITHUB_REPOSITORY_OWNER", ""))
     parser.add_argument("--default-branch", default="")
     parser.add_argument("--summary", default=os.environ.get("GITHUB_STEP_SUMMARY"))
+    parser.add_argument("--base", default=os.environ.get("PR_BASE", ""),
+                        help="On a pull request, report only warnings on lines this change adds.")
     args = parser.parse_args(argv)
     root = os.path.abspath(args.root)
     workflows_dir = os.path.join(root, workflow_yaml.WORKFLOWS_DIR)
     findings = scan(root, workflows_dir, args.owner, args.default_branch)
+    if args.base:
+        changed = added_lines(root, args.base)
+        if changed is not None:
+            findings = findings_in_changed_workflows(findings, changed)
     emit_annotations(findings)
     emit_summary(findings, args.summary)
     print(
