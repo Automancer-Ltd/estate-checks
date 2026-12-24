@@ -94,8 +94,8 @@ test "the token goes to the server it is for and to no other, and a whole clone 
     let ours = ["https://github.com/o/r", "https://name@github.com/o/r", "https://GitHub.com/o/r.git", "https://a@b@github.com/o/r"].to_vec()
     let others = ["https://github.com.example.invalid/o/r", "https://example.invalid/https://github.com/o/r", "https://github.com@example.invalid/o/r", "https://a@github.com@example.invalid/o/r", "https://example.invalid?a@github.com/o/r", "https://example.invalid#a@github.com/o/r", "http://github.com/o/r", "git@github.com:o/r", "ssh://git@github.com/o/r", "ext::sh -c it", "/remote/made/up.git", ""].to_vec()
     for (urls, with_token) in [(ours, true), (others, false)] {
-        for url in urls {
-            for shallow in [true, false] {
+        for shallow in [true, false] {
+            for url in urls {
                 let said = provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, Origin(url.clone(), shallow) } {
                     let _ = base_step(r, "secret")
                     std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
