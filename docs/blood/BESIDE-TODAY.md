@@ -189,3 +189,5 @@ These are not in the tables above, because each is a decision and not an oversig
 | `semgrep` stays installed for the steps that come after | Not there | No workflow in the 84 uses it |
 | Hanging calls are also looked for in files that Git does not track | Tracked files only, as the other checks always did | In a job these are files that an earlier step made, and nobody can mend them |
 | `install-timeouts.py --json` | Not there | Only this repository's own tests used it |
+| An exclusion pattern that Semgrep cannot read, such as `[a`, stops its whole scan | Read as Git would: a bracket that never closes is only a bracket | One slip in a pattern should not switch the check off |
+| In an exclusion, `[!a]` in the middle of a name also matches a slash | It matches one character of a name, as in Git | An oddity of Semgrep's own. None of the 84 uses it |

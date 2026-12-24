@@ -53,31 +53,29 @@ So our 44 rules moved first, and the program compares the number of rules oxlint
 
 ## Same findings as Semgrep
 
-The same files went through both: every file Semgrep opened in 84 repositories.
+Both read the same 84 real repositories, whole.
 
 | | Call sites |
 |---|---:|
-| Found by both, same rule and line | 2,362 |
-| Found only by Semgrep | 2 |
-| Found only by the new reader | 25 |
+| Found by both, same rule and line | 2,352 |
+| Found only by Semgrep | 19 |
+| Found only by the new reader | 47 |
 
-Every difference has been read:
+Every difference has been read. [RULES.md](RULES.md) has them by rule:
 
 | Count | Why | Which is right |
 |---:|---|---|
-| 12 | Semgrep ran out of time on a large file | New |
-| 7 | Semgrep could not read all of the file | New for 4. The other 3 were errors in the trial: two calls whose limit is on the next line, and a function named `curl` |
-| 6 | `until curl ...` in a script: Semgrep does not look there | New. These loops can hang |
-| 1 | Semgrep took a local function for the imported one it shares a name with | New |
-| 1 | Another library imported under the name `httpx` | New |
+| 17 only Semgrep | `curl ... \` with `--max-time 10` on the next line | New: these calls have a limit |
+| 1 only Semgrep | It took a local function for the imported one it shares a name with | New |
+| 1 only Semgrep | Another library imported under the name `httpx` | New |
+| 34 only new | Semgrep ran out of time, or read only part of the file. Most are bundles | New |
+| 8 only new | `until curl ...` in a script: Semgrep does not look there | New. These loops can hang |
+| 5 only new | `.mts` files, which Semgrep skips | New |
 
-Two more differences are chosen, and not counted above:
+`exclude-paths` means what Semgrep's `--exclude` makes of it: 1,463 answers of Semgrep 1.179.0 itself are kept in `contract/paths.tsv`. A pattern
+that Semgrep cannot read stops its whole scan; here a bracket that never closes is only a bracket.
 
-- **A limit on a continued line counts.** Semgrep warns about `curl ... \` with `--max-time 10` on the next line. That is 17 of
-  its 163 `curl` findings, all false alarms.
-- **`.mts` and `.cts` files are read.** Semgrep skips them. Five new findings in 74 files.
-
-One JavaScript reader serves these rules and the 44 lint rules. The trial version is about 1,400 lines. It read all
+One JavaScript reader serves these rules and the 44 lint rules. The trial version read all
 42,303 files, 329 MB, in 4 to 9 s on one core of a busy server. `pkg/tree_sitter` was the other candidate: it
 needs a prepared table for each language and includes none, and has the scanner for JavaScript only. `pkg/syntax` colours
 lines and cannot see arguments.
