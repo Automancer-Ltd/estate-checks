@@ -1,0 +1,154 @@
+// Which scripts and workflows run `blood test`, and where. Only a command that runs it counts, never the words.
+namespace checks
+
+/// One script, or one step of a workflow, that runs `blood test`: the folder it stands in, and every word that says where.
+struct Order { own: str, places: Vec<str> }
+
+/// Whether it runs the tests of this folder: it stands there, or names the folder, or all folders beside it.
+fn Order.tests(o: Order, folder: str) -> bool {
+    o.own == folder || o.places.any({ p => names_folder(p, folder) || (folder.contains("/") && names_folder(p, "${paths.folder(folder)}/*")) })
+}
+
+/// All such orders, and how many files that may hold more are not in this checkout or cannot be read. A document runs nothing.
+fn orders(r: Run, files: Vec<Tracked>) -> (Vec<Order>, u64) needs { std.sys.Fs } {
+    let out: Vec<Order> = []
+    let unseen: u64 = 0
+    for t in files {
+        let .Some(form) = form_of(t) else { continue }
+        if size_of("${r.root}/${t.path}").is_none() { unseen += 1; continue }
+        let bytes = std.sys.Fs.read("${r.root}/${t.path}") catch { std.sys.IoError { .. } => { unseen += 1; continue } }
+        let text = source.text(bytes, 0, std.u64.MAX)
+        // `["blood", "test"]` has the two words apart.
+        if !text.contains("blood") || !text.contains("test") { continue }
+        let w = Where { own: paths.folder(t.path) }
+        try {
+            match if text.starts_with("#!") && form == .Code && is_shell_line(text) { Form.Shell } else { form } {
+                .Shell => w.shell(text, false)?,
+                .Yaml => { let f = flow.read(move bytes)?; for d in f.documents() { w.yaml(f, d, "", [])? } },
+                .Code => w.code(text)?,
+            }
+        } catch {
+            // What nobody can follow may run anything.
+            source.TooMuch { .. } => unseen += 1,
+            flow.Broken { .. } => unseen += 1,
+        }
+        w.close()
+        out.append_move(w.orders)
+    }
+    (out, unseen)
+}
+
+@derive(Copy, Eq)
+enum Form { Shell, Yaml, Code }
+fn form_of(t: Tracked) -> Option<Form> {
+    let name = paths.file_name(t.path)
+    if name.starts_with("Dockerfile") || name == "Makefile" || name == "justfile" || name == "Justfile" { return .Some(.Shell) }
+    match source.lower(paths.ending(t.path)) {
+        ".sh" | ".bash" | ".zsh" | ".ksh" | ".mk" | ".just" => .Some(.Shell),
+        ".yml" | ".yaml" => .Some(.Yaml),
+        ".json" | ".toml" | ".py" => .Some(.Code),
+        _ => if is_script(t.path) || t.runs { .Some(.Code) } else { .None },
+    }
+}
+fn is_shell_line(text: str) -> bool { calls.language("x", true, text[0..source.line_end(std.bytes.of_str(text), 0)]) == .Some(.Shell) }
+
+/// What one file says so far. `runs` is set when a command of the piece being read is `blood test`.
+struct Where { own: str, orders: Vec<Order> = [], runs: bool = false, places: Vec<str> = [] }
+/// Ends a piece whose words speak for each other: a file, or a step.
+fn Where.close(mut w: Where) {
+    let places = std.mem.take(mut w.places)
+    if w.runs { w.orders.push(Order { own: w.own.clone(), places }) }
+    w.runs = false
+}
+
+/// `sure`: the text may be no command at all, so its first word has to be the program.
+fn Where.shell(mut w: Where, text: str, sure: bool) fails { source.TooMuch } {
+    let bytes = std.bytes.of_str(text)
+    for c in shell.read(bytes, 0, bytes.len())? {
+        if !c.heard { continue }
+        let (first, _) = c.program()
+        let program = if first < c.words.len() { shell.program_name(c.words[first].text) } else { "" }
+        let is_test = if c.uses(["blood"]) is .Some(u) { (u.sure || !sure) && c.is_told(u.word + 1, ["test"]) } else { false }
+        if is_test { w.runs = true }
+        if is_test || (match program { "cd" | "pushd" | "for" | "COPY" | "ADD" | "WORKDIR" => true, _ => false }) { for x in c.words { w.places.push(x.text.clone()) } }
+    }
+    // `DIR=trials/one`, `PACKAGES=(one two)`
+    for line in text.lines() {
+        let equals = line.find("=") ?? 0
+        let name = line[0..equals].trim().replace("export ", "").replace("local ", "")
+        let named = !name.is_empty()
+        for i in 0..name.len() { if !source.is_word(name.byte(i)) { named = false } }
+        if named { w.places.push(line[equals + 1..line.len()].clone()) }
+    }
+}
+
+/// `around` holds the values that a step may use by name: its matrix and its variables.
+fn Where.yaml(mut w: Where, f: flow.File, id: yaml.NodeId, folder: str, around: Vec<str>) fails { source.TooMuch } {
+    if f.is_list(id) { for n in f.items(id) { w.yaml(f, n, folder, around)? }; return }
+    if !f.is_mapping(id) { return }
+    let here = folder.clone()
+    let known = around.clone()
+    for e in f.entries(id) {
+        match f.text(e.key) {
+            "defaults" => { if f.find(e.value, "run") is .Some(run) { let d = f.text_at(run.value, "working-directory"); if !d.is_empty() { here = d } } },
+            "working-directory" | "dir" => here = f.text(e.value),
+            "strategy" | "env" => known.append_move(f.every_text(e.value)),
+            _ => {},
+        }
+    }
+    for e in f.entries(id) {
+        match f.text(e.key) {
+            "run" | "script" | "command" | "cmd" | "cmds" | "before_script" | "commands" => {
+                for text in f.texts(e.value) { w.shell(text, false)? }
+                w.places.push(here.clone())
+                if w.places.any({ p => p.contains("$$") }) { for k in known { w.places.push(k.clone()) } }
+                w.close()
+            },
+            _ => {},
+        }
+        w.yaml(f, e.value, here, known)?
+    }
+}
+
+/// The texts in quotes of a program or a settings file. Each may be a command, and so may two beside each other: `run("blood", ["test", "a"])`.
+/// Where one is, every other text that is one word may say where.
+fn Where.code(mut w: Where, text: str) fails { source.TooMuch } {
+    let last = ""
+    for line in text.lines() {
+        let l = line.trim_start()
+        if l.starts_with("//") || l.starts_with("#") || l.starts_with("*") || l.starts_with("/*") { continue }
+        for q in texts_in_quotes(line) {
+            if last == "blood" && q == "test" { w.runs = true }
+            if q.contains(" ") { if q.contains("blood") || q.contains("cd ") { w.shell(q, true)? } } else { w.places.push(q.clone()) }
+            last = q.clone()
+        }
+    }
+}
+fn texts_in_quotes(line: str) -> Vec<str> {
+    let s = std.bytes.of_str(line)
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < s.len() {
+        if s[i] != '"' && s[i] != '\'' && s[i] != '`' { i += 1; continue }
+        let k = i + 1
+        while k < s.len() && s[k] != s[i] { k += if s[k] == '\\' { 2u64 } else { 1 } }
+        if k >= s.len() { i += 1; continue }
+        out.push(source.text(s, i + 1, k))
+        i = k + 1
+    }
+    out
+}
+
+fn is_in_name(c: u8) -> bool { source.is_word(c) || c == '-' || c == '.' }
+/// Whether a text has this path as a whole one: not `pkg/ab` for `pkg/a`, nor `my-pkg/a`.
+fn names_folder(line: str, folder: str) -> bool {
+    let from: u64 = 0
+    loop {
+        let rest = line[from..line.len()].clone()
+        let i = rest.find(folder) ?? rest.len()
+        if i == rest.len() { return false }
+        let (at, end) = (from + i, from + i + folder.len())
+        if (at == 0 || !is_in_name(line.byte(at - 1))) && (end == line.len() || !is_in_name(line.byte(end))) { return true }
+        from = end
+    }
+}

@@ -1,8 +1,8 @@
 // Calls with no time limit: the step that warns about them.
 namespace checks
 
-/// The files to read, and how many this checkout does not hold.
-struct Selection { jobs: Vec<Job>, absent: u64 = 0 }
+/// The files to read, how many this checkout does not hold, and how many the caller leaves out.
+struct Selection { jobs: Vec<Job>, absent: u64 = 0, left_out: u64 = 0 }
 
 /// Joins jobs with what the base had, by writing each old text to a file for the workers.
 fn with_old_texts(r: Run, move jobs: Vec<Job>) -> Vec<Job> needs { Programs, Desk } fails { GitFailed } {
@@ -52,15 +52,17 @@ fn calls_step(move r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs
         say("::warning::Baseline commit ${escaped(base)} could not be resolved in git history; scanning whole working tree.")
         base = ""
     }
-    let run = Run { base, ..r.clone() }
+    // What the base got since is no work of this change.
+    let from = if base.is_empty() { Parted { at: "", known: true } } else { parted(r) catch { GitFailed { .. } => Parted { at: base, known: false } } }
+    let run = Run { base: from.at.clone(), ..r.clone() }
     let excludes = paths.listed(variable("INPUT_EXCLUDE_PATHS"))
     let picked = try {
         let s = pick_calls(run, excludes)?
-        Selection { jobs: with_old_texts(run, s.jobs)?, absent: s.absent }
+        Selection { jobs: with_old_texts(run, s.jobs)?, absent: s.absent, left_out: s.left_out }
     } catch { GitFailed { why } => { return could_not_run(CALLS_TITLE, CALLS_HEADING, "$why. A pull request needs checkout with fetch-depth: 0.", strict) } }
     let read = read_all(run.place(), picked.jobs, std.tasks.Tasks.width())
     let count = read.found.len()
-    let cover = Cover { read: picked.jobs.len() - read.unread.len(), absent: picked.absent, unread: read.unread.clone() }
+    let cover = Cover { read: picked.jobs.len() - read.unread.len(), left_out: picked.left_out, absent: picked.absent, unread: read.unread.clone() }
     let v = verdict(strict && (count > 0 || cover.unread.len() > 0), count, cover)
     let what = if run.base.is_empty() { "$count call(s) without a time limit in what was read." } else { "this change adds $count call(s) without a time limit." }
     // GitHub shows the first ten of a step, so what was not read and how many there are come before the calls themselves.
@@ -70,7 +72,13 @@ fn calls_step(move r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs
     for f in read.found { annotate(.Warning, f.path, f.line, "Unbounded outside call (${f.rule})", f.message) }
     output("findings_count", "$count")
     let p = Page.titled(CALLS_HEADING)
-    p.verdict(v, "No unbounded network or subprocess calls detected.", if count > 0 { "$what${if run.base.is_empty() { "" } else { " It is compared with ${code_cell(run.base[0..std.num.min(run.base.len(), 8)])}." }}" } else { "${cover.unread.len()} file(s) could not be read." })
+    p.verdict(v, cover, "No unbounded network or subprocess calls detected.", if count > 0 { "$what${if run.base.is_empty() { "" } else { " It is compared with ${code_cell(run.base[0..std.num.min(run.base.len(), 8)])}." }}" } else { "${cover.unread.len()} file(s) could not be read." })
+    if count > 0 && !from.known {
+        let doubt = "This clone's history does not reach the point where the branches parted, so this is compared with the base itself. A call that the base got rid of since then counts as new here. With fetch-depth: 0 it would not."
+        say(doubt)
+        p.line("")
+        p.line(cell(doubt))
+    }
     if count > 0 {
         p.line("")
         p.of_all(count, others)
@@ -89,22 +97,35 @@ fn calls_step(move r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs
 
 /// Which files to read for calls: every tracked file in a language we know, or on a comparison those that changed.
 fn pick_calls(r: Run, excludes: Vec<str>) -> Selection needs { Programs, std.sys.Env, std.sys.Fs } fails { GitFailed } {
-    let hidden = [s.clone() for s in SKIPPED]
-    hidden.append_move(paths.listed(std.sys.Env.var("INPUT_EXCLUDE_TEST_PATHS") ?? TEST_FILES))
+    let skipped = [s.clone() for s in SKIPPED]
+    let hidden = paths.listed(std.sys.Env.var("INPUT_EXCLUDE_TEST_PATHS") ?? TEST_FILES)
     for e in excludes { hidden.push(e.clone()) }
     let changed = if r.base.is_empty() { [] } else { touched(r.root, r.base)? }
     let before: Map<str, str> = Map.new()
     for t in changed { before.insert(t.path.clone(), t.before.clone() ?? "") }
     let out = Selection { jobs: [] }
+    let doubtful: Vec<str> = []
     for t in tracked(r.root)? {
         if !r.base.is_empty() && !before.contains(t.path) { continue }
         let known = calls.language(t.path, false, "").is_some()
-        // Any other file that may be run is perhaps a script: its first line says.
-        if (!known && !t.runs) || paths.ignored(t.path, hidden) { continue }
-        if size_of("${r.root}/${t.path}").is_none() { if known { out.absent += 1 }; continue }
-        out.jobs.push(Job { asks: .Calls, path: t.path.clone(), runs: t.runs, before_path: before.get_cloned(t.path) ?? "" })
+        // Any other file that may be run, or has no ending to its name, is perhaps a script: its first line says.
+        let perhaps = !known && (t.runs || paths.ending(t.path).is_empty())
+        if (!known && !perhaps) || paths.ignored(t.path, skipped) { continue }
+        let gone = size_of("${r.root}/${t.path}").is_none()
+        if paths.ignored(t.path, hidden) { if known || t.runs { out.left_out += 1 }; continue }
+        if gone { if known { out.absent += 1 } else { doubtful.push(t.path.clone()) }; continue }
+        if perhaps && !t.runs && !starts_as_script("${r.root}/${t.path}") { continue }
+        out.jobs.push(Job { asks: .Calls, path: t.path.clone(), runs: t.runs || perhaps, before_path: before.get_cloned(t.path) ?? "" })
     }
+    // Git still has those that this checkout does not hold. One that it lacks as well may be a script.
+    for text in at_base(r.root, "", doubtful)? { if !(text is .Some(b)) || is_script_text(b) { out.absent += 1 } }
     out
+}
+fn is_script_text(b: [u8]) -> bool { calls.language("x", true, source.text(b, 0, source.line_end(b, 0))).is_some() }
+fn starts_as_script(path: str) -> bool needs { std.sys.Fs } {
+    // One that nobody may read is left for its reader, who says so.
+    let f = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => { return true } }
+    source.at(f, 0) == '#' && source.at(f, 1) == '!'
 }
 
 /// Whether a path is recognisably server code. Every mark must mean it: a wrong warning gets ignored.

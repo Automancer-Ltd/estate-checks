@@ -4,7 +4,7 @@ namespace checks
 /// Programs that say what the test says: the first line of `says` whose program and first argument match.
 layer Says(move says: Vec<(str, Ran)>): Programs {
     fn run(c: Call) -> Ran fails { NoStart } {
-        for (who, r) in says { if "${paths.file_name(c.program)} ${c.args[0]}".starts_with(who) { return r.clone() } }
+        for (who, r) in says { if "${paths.file_name(c.program)} ${std.text.join(c.args, " ")}".starts_with(who) { return r.clone() } }
         // Before a comparison git is asked for its filters. Here it has none.
         if c.args.contains("--get-regexp") { return Ran { end: .Code { code: 1 }, out: [] } }
         fail NoStart { why: "${paths.file_name(c.program)} could not be started" }
@@ -36,8 +36,8 @@ test "git that stops in the middle of an answer has failed, and is not a short l
     // Cut anywhere before the last line, it is refused.
     for n in 0..whole.len() - 13 { assert provide { Says([("git cat-file", ran(whole[0..n].clone()))]) } { try at_base("/", "base", asked) }.is_err() }
     for cut in ["R100\0old\0", "M\0", "M\0a\0A\0"] { assert provide { Says([("git diff", ran(cut))]) } { try touched("/", "base") }.is_err() }
-    // Git is asked for `ab` here, which is another file.
-    assert provide { Says([("git cat-file", ran("aaaa blob 3\nabc\n"))]) } { at_base("/", "base", ["a\nb"])? }[0].is_none()
+    // A name with a line break would be two questions, so it is asked on its own, and its answer is only the text.
+    assert provide { Says([("git cat-file --batch", ran("aaaa blob 3\nabc\n")), ("git cat-file blob base:a\nb", ran("mine"))]) } { at_base("/", "base", ["a\nb"])? }[0] == .Some(std.bytes.of_str("mine"))
     assert provide { Says([("git cat-file", ran("aaaa tree 3\nabc\n"))]) } { at_base("/", "base", ["ab"])? }[0].is_none()
     assert provide { Says([("git diff", Ran { end: .TimeOut, out: [] })]) } { try touched("/", "base") } is .Err(e) && e.why.contains("over 60 seconds")
 }
@@ -466,9 +466,9 @@ test "a script that is not here, or that nobody can read, may run the tests" {
         let r = Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }
         let all = blood_rules.project([("workspace.blood", blood_rules.Manifest {}), ("lone/package.blood", blood_rules.Manifest { name: "lone" })])
         let tests: Vec<(str, u64)> = [("lone/x_tests.blood", 3)]
-        let (found, unknown) = never_run(r, all, tests, files, [])
+        let (found, unknown) = never_run(r, all, tests, files)
         assert found.is_empty() && unknown.len() == 1 && unknown[0].contains("the 3 test(s) of lone: 2 script(s)")
-        let (found, unknown) = never_run(r, all, tests, [Tracked { path: "here.sh", runs: false }], [])
+        let (found, unknown) = never_run(r, all, tests, [Tracked { path: "here.sh", runs: false }])
         assert found.len() == 1 && found[0].path == "lone/package.blood" && unknown.is_empty()
     }
 }

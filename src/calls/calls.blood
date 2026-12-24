@@ -16,11 +16,11 @@ pub enum Language { Script { jsx: bool }, Python, Shell, Yaml }
 /// Which language a file is in: by its name, or by the first line of a program with no ending to its name.
 pub fn language(path: str, runs: bool, first_line: str) -> Option<Language> {
     let name = path.split("/")
-    let file = name[name.len() - 1]
+    let file = source.lower(name[name.len() - 1])
     for e in [".ts", ".mts", ".cts"] { if file.ends_with(e) { return .Some(.Script { jsx: false }) } }
     for e in [".tsx", ".js", ".jsx", ".mjs", ".cjs"] { if file.ends_with(e) { return .Some(.Script { jsx: true }) } }
     if file.ends_with(".py") || file.ends_with(".pyi") { return .Some(.Python) }
-    if file.ends_with(".sh") || file.ends_with(".bash") { return .Some(.Shell) }
+    if file.ends_with(".sh") || file.ends_with(".bash") || file.ends_with(".zsh") || file.ends_with(".ksh") { return .Some(.Shell) }
     if file.ends_with(".yml") || file.ends_with(".yaml") { return .Some(.Yaml) }
     if !runs || !first_line.starts_with("#!") { return .None }
     // `#!/usr/bin/env -S node --flag`, `#!/bin/bash`
@@ -29,7 +29,7 @@ pub fn language(path: str, runs: bool, first_line: str) -> Option<Language> {
         match word.trim() {
             "node" | "nodejs" | "js" | "ts-node" => return .Some(.Script { jsx: true }),
             "python" | "python2" | "python3" => return .Some(.Python),
-            "bash" | "sh" => return .Some(.Shell),
+            "bash" | "sh" | "zsh" | "ksh" | "dash" => return .Some(.Shell),
             _ => {},
         }
     }

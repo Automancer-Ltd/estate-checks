@@ -1,2 +1,2 @@
 /// How much testing a change needs. The full suite is the answer until something proves less is enough.
-Package { name: "tier", deps: [Dep { name: "source" }, Dep { name: "paths" }], caps: [], test_caps: [.Fs], test_deps: [Dep { name: "verify", source: .Blood }] }
+Package { name: "tier", deps: [Dep { name: "source" }, Dep { name: "paths" }, Dep { name: "shell" }, Dep { name: "flow" }], caps: [], test_caps: [.Fs], test_deps: [Dep { name: "verify", source: .Blood }] }

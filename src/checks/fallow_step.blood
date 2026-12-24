@@ -31,6 +31,7 @@ fn fallow_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, st
         output("findings_count", "0")
         say(skipped)
         say("fallow-count=0")
+        if !has_package { nothing_here("Fallow", "This repository has no `package.json` at its root.") }
         if has_package { did_not_look("Fallow", "without a `$FALLOW_CONFIG` this repository gets no fallow report on a pull request") }
         return 0
     }
@@ -51,7 +52,7 @@ fn fallow_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, st
         in_order(mut found)
         total = found.len()
         annotate_first(found, "Fallow (warning only)")
-        p.verdict(verdict(false, total, cover), "this pull request introduces no finding.", "$total finding(s) that this pull request introduces.")
+        p.verdict(verdict(false, total, cover), cover, "this pull request introduces no finding.", "$total finding(s) that this pull request introduces.")
         p.of_all(total, 0)
         p.line("")
         p.counts("Category", tally([f.rule.clone() for f in found]))
@@ -59,7 +60,7 @@ fn fallow_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, st
     } else {
         let counts = categories(report)
         for (_, n) in counts { total += n }
-        p.verdict(verdict(false, total, cover), "no finding in ${cover.read} file(s).", "$total finding(s) across the repository.")
+        p.verdict(verdict(false, total, cover), cover, "no finding in ${cover.read} file(s).", "$total finding(s) across the repository.")
         p.line("Counts only; pull requests annotate what they introduce when the repository has a `$FALLOW_CONFIG`.")
         p.line("")
         p.counts("Category", counts)

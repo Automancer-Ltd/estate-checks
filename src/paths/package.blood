@@ -1,2 +1,2 @@
 /// Which paths a pattern means. Callers write patterns in three dialects, and each keeps its own meaning.
-Package { name: "paths", caps: [], test_caps: [.Fs] }
+Package { name: "paths", caps: [], test_caps: [.Fs], test_deps: [Dep { name: "verify", source: .Blood }] }

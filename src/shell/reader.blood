@@ -5,10 +5,10 @@ namespace shell
 const SHELL_STEPS: u64 = 16
 
 /// `place` and `limited` are those of the text being read.
-struct Shell { out: Vec<Command> = [], waiting: Vec<HereText> = [], place: Place = .Script, limited: bool = false, inside: u64 = 0, may: source.Allowance }
+struct Shell { out: Vec<Command> = [], waiting: Vec<HereText> = [], place: Place = .Script, limited: bool = false, heard: bool = true, inside: u64 = 0, may: source.Allowance }
 /// `<<WORD`: text that starts on the next line and ends at the word. Quoted, it holds no commands.
-/// `limited` is that of the command it belongs to.
-struct HereText { word: str, quoted: bool, limited: Option<bool> = .None }
+/// `limited` is that of the command it belongs to, and `runs` whether that one runs text.
+struct HereText { word: str, quoted: bool, limited: Option<bool> = .None, runs: bool = false }
 
 /// Every command in `s[from..to]`, in order. Those in quotes, and below a `<<`, are among them, each with its place.
 pub fn read(s: [u8], from: u64, to: u64) -> Vec<Command> fails { source.TooMuch } {
@@ -34,10 +34,10 @@ fn Shell.finish(mut r: Shell, s: [u8], move c: Reading, end: u64) fails { source
     let last = end
     let at_ = c.set_at.unwrap_or(c.words[0].at)
     while last > at_ && source.is_space(s[last - 1]) { last -= 1 }
-    let made = Command { at: at_, end: last, words: c.words.clone(), place: r.place, limited: r.limited }
+    let made = Command { at: at_, end: last, words: c.words.clone(), place: r.place, limited: r.limited, heard: r.heard }
     let (first, limited) = made.program()
     let name = if first < made.words.len() { program_name(made.words[first].text) } else { "" }
-    for h in mut r.waiting { if h.limited.is_none() { h.limited = .Some(limited) } }
+    for h in mut r.waiting { if h.limited.is_none() { h.limited = .Some(limited); h.runs = runs_text(name) } }
     if !only_talks(name) && r.inside < INSIDE {
         for i in 0..made.words.len() {
             let .Some((a, b)) = made.words[i].inner else { continue }
@@ -235,7 +235,11 @@ fn Shell.here_texts(mut r: Shell, s: [u8], from: u64) -> u64 fails { source.TooM
             if done { break }
         }
         if !h.quoted { let _ = r.inserted(s, start, i, 0)? }
-        if r.inside < INSIDE { r.read_inside(s[0..i], start, .HereText, h.limited ?? false)? }
+        if r.inside >= INSIDE { continue }
+        let before = r.heard
+        r.heard = before && h.runs
+        r.read_inside(s[0..i], start, .HereText, h.limited ?? false)?
+        r.heard = before
     }
     i
 }

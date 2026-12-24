@@ -29,15 +29,9 @@ fn workflows_of(r: Run) -> Workflows needs { Programs, std.sys.Fs } fails { std.
 const WORKFLOWS_TITLE: str = "Workflow could not be checked"
 const WORKFLOWS_HEADING: str = "Workflow standards"
 
-/// Where this branch left the base, or the base itself when this clone's history does not reach that far.
-fn parting(r: Run) -> str needs { Programs } fails { GitFailed } {
-    if !has_commit(r.root, r.base) { fail GitFailed { why: "the pull request's base is not in this checkout" } }
-    let said = git(r.root, ["merge-base", r.base.clone(), "HEAD"], "") catch { GitFailed { .. } => { return r.base.clone() } }
-    source.text(said, 0, said.len()).trim().clone()
-}
 /// The workflows that a pull request changes, each beside its old text, and how many of them are not in this checkout.
 fn changed_workflows(r: Run) -> Selection needs { Programs, Desk, std.sys.Fs } fails { GitFailed } {
-    let from = parting(r)?
+    let from = parted(r)?.at
     let out = Selection { jobs: [] }
     for t in touched(r.root, from)? {
         if !is_workflow(t.path) { continue }
@@ -93,7 +87,7 @@ fn workflows_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs,
     let p = Page.titled("$WORKFLOWS_HEADING: ${match v { .Warns | .Fails => "$found warning(s)", .Passed => "no warnings", .Nothing => "no workflows", .Incomplete => "not all checked" }}")
     p.line("Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.")
     p.line("")
-    p.verdict(v, if compares { "this pull request adds no warning to the ${cover.read} workflow(s) it changes. Older ones are not shown." } else { "every workflow in this repository satisfies the mechanical rules." }, "$found warning(s) $whose.")
+    p.verdict(v, cover, if compares { "this pull request adds no warning to the ${cover.read} workflow(s) it changes. Older ones are not shown." } else { "every workflow in this repository satisfies the mechanical rules." }, "$found warning(s) $whose.")
     if found > 0 {
         p.line("")
         p.of_all(found, others)
@@ -138,7 +132,7 @@ fn installs_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, 
     let p = Page.titled("Install timeouts: ${if found > 0 { "$found unbounded install step(s)" } else { match v { .Passed => "no unbounded installs", .Nothing => "no workflows", _ => "not proven" } }}")
     p.line("Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.")
     p.line("")
-    p.verdict(v, "every package install in this repository's workflows is bounded.", what)
+    p.verdict(v, cover, "every package install in this repository's workflows is bounded.", what)
     if found > 0 {
         p.line("")
         p.of_all(found, 1 + blocked.len() + cover.unread.len())

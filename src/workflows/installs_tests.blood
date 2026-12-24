@@ -1,0 +1,31 @@
+// The install gate: only a limit on that very command, on its step or on its job counts.
+namespace workflows
+
+fn ungated(script: str, extra: str) -> u64 {
+    let lines = std.text.join(["          $l\n" for l in script.lines()], "")
+    let text = "on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: |\n$lines$extra"
+    installs(std.bytes.of_str(text), ".github/workflows/a.yml", Setting { owner: "", default_branch: "main", repository: "o/r" }, []).len()
+}
+
+test "an install is bounded only when the limit is its own" {
+    let all: Vec<(str, u64)> = [
+        // The limit is another command's, a comment's or a word's.
+        ("timeout 5 true; npm ci", 1), ("timeout 60 ./wait.sh && npm ci", 1), ("timeout 10 curl x || npm ci", 1), ("npm ci # timeout 5", 1), ("echo start; npm ci", 1), ("echo timeout 60\nnpm ci", 1),
+        ("npm ci --timeout 60000", 1), ("(timeout 5 true) && (npm ci)", 1), ("timeout 0 npm ci", 1), ("echo \"$$(npm ci)\"", 1), ("X=$$(timeout 5 date) npm ci", 1), ("npm ci | timeout 5 tee log", 1),
+        // Options come before the order.
+        ("apt-get -y install x", 1), ("apt-get -qq install x", 1), ("sudo apt-get -o A=b install x", 1), ("pip3 --quiet install x", 1), ("python3 -m pip install x", 1), ("npm --prefix web ci", 1), ("npm -w web install", 1), ("CI=1 npm ci", 1),
+        ("if ! npm ci; then npm ci; fi", 1), ("bash -c 'npm ci'", 1), ("npm ci\nnpm ci", 2), ("for i in 1 2; do npm ci && break; done", 1), ("uv pip install x", 1), ("go install a/b@v1", 1),
+        // Its own.
+        ("timeout 60 npm ci", 0), ("timeout -k 5 60 npm ci", 0), ("timeout --signal=KILL 5m npm ci", 0), ("sudo timeout 60 apt-get install x", 0), ("timeout 60 sudo apt-get install x", 0), ("timeout 60 bash -c 'cd web && npm ci'", 0), ("A=1 timeout 60 env B=2 npm ci", 0), ("timeout \"$$LIMIT\" npm ci", 0),
+        // No install at all.
+        ("npm run ci", 0), ("npm run install", 0), ("echo npm ci", 0), ("# npm ci", 0), ("git commit -m 'npm ci'", 0), ("apt-get update", 0), ("command -v npm && npm --version", 0), ("pip --version", 0), ("grep 'npm ci' a.md", 0), ("npm test -- install", 0),
+    ]
+    let wrong: Vec<str> = []
+    for (script, want) in all { let n = ungated(script, ""); if n != want { wrong.push("$script: $n, not $want") } }
+    assert std.text.join(wrong, "\n") == ""
+}
+
+test "only a number over zero, or what an expression gives, limits a step" {
+    let all: Vec<(str, u64)> = [("20", 0), ("0.5", 0), ("'20'", 0), ("$${{ inputs.minutes }}", 0), ("$${{ fromJSON('20') }}", 0), ("~", 1), ("\"\"", 1), ("", 1), ("null", 1), ("0", 1), ("00", 1), ("-5", 1), ("none", 1), ("20 minutes", 1), ("$${{ }}", 1), ("[20]", 1), ("{ a: 20 }", 1), ("$$LIMIT", 1)]
+    for (said, want) in all { assert "$said: ${ungated("npm ci", "        timeout-minutes: $said\n")}" == "$said: $want" }
+}

@@ -37,15 +37,18 @@ fn decide(r: Rules, o: Occasion, routes: Vec<Route>, files: Option<Vec<Kept>>) -
 }
 
 @derive(std.Json)
-struct Reading { document: str, path: str, text: str, reads: bool }
+struct Reading { document: str, path: str, text: str, reads: bool, ours: Option<str> = .None }
 
-test "a file reads a document exactly when the version before said so" {
+test "a file reads a document exactly when the version before said so, but where ours says why not" {
     let all = provide { std.sys.Host } { std.json.decode<Vec<Reading>>(std.sys.Fs.read_text("contract/readers.json")?)? }
     assert all.len() > 80
+    let wrong: Vec<str> = []
     for c in all {
         let found = provide { Holds(.Some([Kept { path: c.path.clone(), text: .Some(c.text.clone()) }])) } { document_readers([c.document.clone()], [c.path.clone()])? }.found
-        assert "${c.path}: ${c.text}: ${found.len() == 1}" == "${c.path}: ${c.text}: ${c.reads}"
+        let want = if c.ours is .Some(why) { assert why.len() > 0; !c.reads } else { c.reads }
+        if (found.len() == 1) != want { wrong.push("${c.path}: ${c.text}: ${found.len() == 1}") }
     }
+    assert std.text.join(wrong, "\n") == ""
 }
 
 test "decisions are those of the version before" {

@@ -66,7 +66,9 @@ fn document_readers(documents: Vec<str>, tracked: Vec<str>) -> Readers needs { C
         let text = std.text.from_utf8_lossy(bytes)
         let code = working_text(text)
         let bare = has_bare_paths(path, text)
+        let reached = reach(path, text, code) catch { source.TooMuch { .. } => { unsearched.push(path.clone()); continue } }
         for i in 0..documents.len() {
+            if reached.reads(path, documents[i]) { out[i].1.push(path.clone()); continue }
             for k in 0..(if is_list(path) { 1u64 } else { wanted[i].len() }) {
                 if is_mentioned(code, wanted[i][k], bare) { out[i].1.push(path.clone()); break }
             }
@@ -157,7 +159,7 @@ fn is_rooted(text: str, i: u64) -> bool {
 /// What may follow a path in a command: the end of the line, an operator, a flag or another path.
 fn ends_bare(text: str, end: u64) -> bool {
     let c = source.at(text, end)
-    if c == '|' || c == ')' || c == '}' || c == '<' || c == '>' { return true }
+    if c == '|' || c == ')' || c == '}' || c == '<' || c == '>' || c == ';' { return true }
     let i = end
     while source.at(text, i) == ' ' || source.at(text, i) == '\t' { i += 1 }
     let n = source.at(text, i)

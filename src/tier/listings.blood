@@ -1,0 +1,217 @@
+// Programs that read documents without naming one: they list a folder, or use a pattern. Such a program reads every document it could match.
+namespace tier
+
+/// What a file reaches for: words that may be a folder or a path, and patterns.
+struct Reach { places: Vec<str>, patterns: Vec<str>, lists: bool }
+
+/// Words that list a folder, or search a tree, in the languages programs are written in.
+const LISTS: [str; 24] = ["readdir", "readDir", "ReadDir", "opendir", "listdir", "list_dir", "iterdir", "scandir", "read_dir", "glob", "Glob", "walk", "Walk", "ls-files", "Fs.list", "list_files", "listFiles", "Dir.children", "Dir.entries", "Dir.each", "DirectoryIterator", "EnumerateFiles", "GetFiles", "require.context"]
+
+/// What a list of things to pass over is called.
+fn passes_over(name: str) -> bool { let n = source.lower(name); ["ignore", "exclude", "skip", "omit"].to_vec().any({ w => n.contains(w) }) }
+
+/// Everything in a file (`text`, or `code` without its comments) that may stand for documents nobody names. Lists for other tools, in JSON, are not reading: only a package's scripts are.
+fn reach(path: str, text: str, code: str) -> Reach fails { source.TooMuch } {
+    let out = Reach { places: [], patterns: [], lists: false }
+    let name = paths.file_name(path)
+    if name == "package.json" {
+        let root = std.json.Value.parse(text) catch { std.json.Bad { .. } => { return out } }
+        if root.get_view("scripts") is .Some(scripts) { if scripts is .Object { values, .. } { for i in 0..values.len() { if values[i].as_str() is .Some(s) { out.shell(s)? } } } }
+        return out
+    }
+    if is_list(path) { return out }
+    match paths.ending(path) {
+        ".yml" | ".yaml" => {
+            let f = flow.read(std.bytes.of_str(text)) catch { flow.Broken { .. } => { out.quoted(code); return out } }
+            for d in f.documents() { out.yaml(f, d, "", 0)? }
+        },
+        ".sh" | ".bash" | ".zsh" | ".ksh" | ".bats" => out.shell(text)?,
+        _ => {
+            if is_prose(name) { return out }
+            if has_bare_paths(path, text) && (paths.ending(path) == "" || text.starts_with("#!")) { out.shell(text)? } else { out.quoted(code) }
+            for w in LISTS { if code.contains(w) { out.lists = true; break } }
+        },
+    }
+    out
+}
+
+/// One word as a path from here or from somewhere above: `../docs/`, `$ROOT/docs` and `docs` are the same. What goes to the web, or starts at the
+/// root of a site, is no path.
+fn Reach.take(mut r: Reach, word: str, joined: bool) {
+    if word.contains("://") || word.starts_with("!") || word.starts_with(":") { return }
+    let parts = word.split("/")
+    let i: u64 = 0
+    while i < parts.len() && (parts[i] == "." || parts[i] == ".." || parts[i].starts_with("$") || parts[i].ends_with("}") || parts[i].ends_with(")")) { i += 1 }
+    if i == 0 && parts[0].is_empty() { if !joined { return }; i = 1 }
+    let left = std.text.join([parts[k].clone() for k in i..parts.len() if !parts[k].is_empty()], "/")
+    if left.is_empty() { return }
+    if left.contains("*") || (left.contains("{") && left.contains(",")) {
+        // `*` alone says nothing of documents, and `***` hides a word. `**/*` is all there is.
+        if left.contains("**/") || left.contains("/**") || has_letter(left) { r.patterns.push(without_sets(left)) }
+    } else { r.places.push(left) }
+}
+
+/// `[a-z]` is one character, whichever.
+fn without_sets(pattern: str) -> str {
+    let out = pattern.clone()
+    loop {
+        let a = out.find("[") ?? out.len()
+        let b = out.find_from("]", a) ?? out.len()
+        if b == out.len() { return out }
+        out = "${out[0..a]}?${out[b + 1..out.len()]}"
+    }
+}
+fn has_letter(text: str) -> bool { for i in 0..text.len() { if source.is_word(text.byte(i)) { return true } }; false }
+
+/// Programs that do not read the files among their words, or take names that are no files.
+fn reads_nothing(program: str) -> bool {
+    match program { "echo" | "printf" | "print" | "log" | "say" | "info" | "notice" | "warn" | "warning" | "error" | "err" | "die" | "fail" | "mkdir" | "rm" | "rmdir" | "touch" | "chmod" | "chown" | "case" | "[" | "[[" | "test" => true, _ => false }
+}
+/// Programs whose words name tasks, packages or branches: `npm run docs`.
+fn takes_names(program: str) -> bool {
+    match program { "make" | "npm" | "npx" | "pnpm" | "yarn" | "bun" | "just" | "task" | "docker" | "podman" | "gh" | "git" | "cargo" | "go" | "pip" | "apt-get" | "apt" | "turbo" | "nx" | "exit" | "return" | "export" | "local" | "kubectl" | "systemctl" => true, _ => false }
+}
+
+/// Files with no ending that people read, and no program runs.
+fn is_prose(name: str) -> bool { match name { "LICENSE" | "LICENCE" | "NOTICE" | "COPYING" | "AUTHORS" | "CONTRIBUTORS" | "MAINTAINERS" | "CHANGELOG" | "README" | "VERSION" | "PATENTS" => true, _ => false } }
+
+fn Reach.shell(mut r: Reach, text: str) fails { source.TooMuch } {
+    // `DOCS=$ROOT/docs` alone is no command, and is how a script names what it will read.
+    for line in text.lines() {
+        let l = line.trim().clone()
+        let equals = l.find("=") ?? 0
+        let named = equals > 0 && !passes_over(l[0..equals])
+        for i in 0..equals { if !source.is_word(l.byte(i)) { named = false } }
+        if !named { continue }
+        let value = l[equals + 1..l.len()].clone().replace("\"", " ").replace("'", " ").replace(";", " ").clone()
+        r.take(value.trim().split(" ")[0].clone(), true)
+        r.lists = true
+    }
+    let bytes = std.bytes.of_str(text)
+    for c in shell.read(bytes, 0, bytes.len())? {
+        if c.words.is_empty() { continue }
+        let (first, _) = c.program()
+        let program = if first < c.words.len() { shell.program_name(c.words[first].text) } else { "" }
+        // A target of a Makefile, and `.PHONY:`.
+        if reads_nothing(program) || program.ends_with(":") { continue }
+        for i in 0..c.words.len() {
+            let w = c.words[i].text.clone()
+            // `--ignore x`, `--exclude=x`, `-not -path x`, and `-path x -prune`
+            if i > 0 {
+                let before = c.words[i - 1].text
+                if before.starts_with("-") && passes_over(before) && !before.contains("=") { continue }
+                if (before == "-path" || before == "-name" || before == "-iname" || before == "-ipath" || before == "-wholename") && ((i > 1 && (c.words[i - 2].text == "-not" || c.words[i - 2].text == "!")) || (i + 1 < c.words.len() && c.words[i + 1].text == "-prune")) { continue }
+            }
+            let equals = w.find("=") ?? w.len()
+            if equals < w.len() {
+                if passes_over(w[0..equals]) { continue }
+                w = w[equals + 1..w.len()].clone()
+            } else if i == 0 || i == first { continue }
+            // One plain word may be the name of anything where names are asked for.
+            if takes_names(program) && !w.contains("/") && !w.contains("*") { continue }
+            r.take(w, true)
+            r.lists = true
+        }
+    }
+}
+
+/// The values of a YAML file. `run:` holds shell; lists of what to pass over, and of what starts a workflow, read nothing.
+fn Reach.yaml(mut r: Reach, f: flow.File, id: yaml.NodeId, key: str, depth: u64) fails { source.TooMuch } {
+    if depth > 100 || passes_over(key) || key == "paths" || key == "filters" || key == "files_yaml" { return }
+    if f.is_mapping(id) { for e in f.entries(id) { r.yaml(f, e.value, f.text(e.key), depth + 1)? }; return }
+    if f.is_list(id) { for n in f.items(id) { r.yaml(f, n, key, depth + 1)? }; return }
+    let text = f.text(id)
+    if key == "run" || key == "script" || key == "command" || key == "before_script" { r.shell(text)?; return }
+    let k = source.lower(key)
+    let folder = ["dir", "path", "folder", "root", "source", "src", "input", "volume", "content"].to_vec().any({ w => k.contains(w) })
+    for w in text.replace("\n", " ").replace(",", " ").replace(":", " ").split(" ") { if folder || w.contains("*") || w.starts_with("./") || w.starts_with("../") { r.take(w, true); r.lists = r.lists || folder } }
+}
+
+/// The texts in quotes of a program or a setting, but not those in a list of what to pass over.
+fn Reach.quoted(mut r: Reach, text: str) {
+    let s = std.bytes.of_str(text)
+    let i: u64 = 0
+    // The name before the last `=`, `:` or bracket, and where a list that it opened ends.
+    while i < s.len() {
+        let b = s[i]
+        if source.is_word(b) {
+            let from = i
+            while i < s.len() && (source.is_word(s[i]) || s[i] == '-') { i += 1 }
+            if passes_over(source.text(s, from, i)) { i = past_value(s, i) }
+            continue
+        }
+        if !is_quote(b) { i += 1; continue }
+        let open = i
+        let to = closing(s, i)
+        let word = source.text(s, i + 1, to)
+        i = std.num.min(to + 1, s.len())
+        // A key in quotes: `"exclude": [..]`
+        if passes_over(word) && !word.contains("/") && !word.contains("*") { i = past_value(s, i); continue }
+        let joined = is_joined(s, open)
+        if word.contains(" ") { for w in word.split(" ") { if w.contains("*") { r.take(w, joined) } } } else { r.take(word, joined) }
+    }
+}
+/// Whether a text in quotes is put behind another one: `root + "/docs"`.
+fn is_joined(s: [u8], quote: u64) -> bool {
+    let i = quote
+    while i > 0 && source.is_space(s[i - 1]) { i -= 1 }
+    i > 0 && (s[i - 1] == '+' || s[i - 1] == '.')
+}
+/// The quote that closes the one at `i`, or the end of its line. Only a backtick goes over lines.
+fn closing(s: [u8], i: u64) -> u64 {
+    let k = i + 1
+    while k < s.len() && s[k] != s[i] {
+        if s[k] == '\n' && s[i] != '`' { break }
+        k += if s[k] == '\\' { 2u64 } else { 1 }
+    }
+    std.num.min(k, s.len())
+}
+/// Past what is set right after a name: `= [..]`, `: "x"`, `(..)`, `: string[] = [..]`. Where nothing is set, right after the name.
+fn past_value(s: [u8], from: u64) -> u64 {
+    let i = from
+    while i < s.len() && (source.is_space(s[i]) || is_quote(s[i])) { i += 1 }
+    if i >= s.len() || (s[i] != '=' && s[i] != ':' && s[i] != '(') { return from }
+    if s[i] != '(' {
+        // To the value, past a type.
+        let end = source.line_end(s, i)
+        let k = i + 1
+        if s[i] == ':' { while k < end { if s[k] == '=' { break }; if is_quote(s[k]) || s[k] == ',' || s[k] == ';' { k = end; break }; k += 1 } } else { k = end }
+        i = if k < end { k + 1 } else { i + 1 }
+        while i < s.len() && !is_quote(s[i]) && s[i] != '[' && s[i] != '(' && s[i] != '{' && s[i] != '\n' && s[i] != ';' && s[i] != ',' { i += 1 }
+    }
+    if i >= s.len() { return s.len() }
+    if is_quote(s[i]) { return std.num.min(closing(s, i) + 1, s.len()) }
+    if s[i] != '[' && s[i] != '(' && s[i] != '{' { return i }
+    let open: u64 = 0
+    while i < s.len() {
+        if is_quote(s[i]) { i = closing(s, i) } else if s[i] == '[' || s[i] == '(' || s[i] == '{' { open += 1 } else if s[i] == ']' || s[i] == ')' || s[i] == '}' { open -= 1; if open == 0 { return i + 1 } }
+        i += 1
+    }
+    s.len()
+}
+
+/// Whether a file at `path` that reaches so reads this document: by a pattern, a folder it lies in, or itself. A path may start where the program
+/// is, or in any folder above it.
+fn Reach.reads(r: Reach, path: str, document: str) -> bool {
+    if r.places.is_empty() && r.patterns.is_empty() { return false }
+    let from = paths.folder(path).split("/")
+    let asked: Vec<str> = []
+    let (base, k) = ("", 0u64)
+    loop {
+        if document.starts_with(base) { asked.push(document[base.len()..document.len()].clone()) }
+        if k >= from.len() || from[k].is_empty() { break }
+        base = "$base${from[k]}/"
+        k += 1
+    }
+    let ending = paths.ending(document)
+    for p in r.places {
+        if r.lists && p == ending && !ending.is_empty() { return true }
+        for a in asked { if a == p && (p.contains("/") || r.lists) { return !is_common(p) || r.lists } ; if r.lists && a.starts_with("$p/") { return true } }
+    }
+    for p in r.patterns {
+        let g = paths.Glob.of(p) catch { paths.TooMany { .. } => { return true } }
+        if !p.contains("/") && g.matches(paths.file_name(document)) { return true }
+        if asked.any({ a => g.matches(a) }) { return true }
+    }
+    false
+}

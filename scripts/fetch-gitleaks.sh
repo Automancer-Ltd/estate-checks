@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Fetch the pinned gitleaks release in bounded, retried attempts.
 #
-# A download that stops moving prints nothing and never errors. On 19 Oct 2026 that step
-# in gdp-maia (run 39339817582) stalled at 3.7 MB of 8.2 MB: curl reached its --max-time,
+# A download that stops moving prints nothing and never errors. In October 2026 that step
+# stalled at 3.7 MB of 8.2 MB in one repository: curl reached its --max-time,
 # tar read the truncated archive, and Check went red on a main SHA whose release then
 # stopped. One attempt cannot tell a slow mirror from a broken one, and a step with no
 # per-attempt bound can hold the job until the job timeout kills it.
@@ -31,6 +31,10 @@ if [ "$version" = "8.30.1" ]; then
   pin_sha="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
 fi
 expected_sha="${GITLEAKS_SHA256-$pin_sha}"
+
+if [ -z "$expected_sha" ]; then
+  echo "::warning title=gitleaks not verified::no digest is known for gitleaks v${version}, so what is downloaded runs unchecked. Set GITLEAKS_SHA256."
+fi
 
 url="${base_url}/v${version}/gitleaks_${version}_linux_x64.tar.gz"
 tarball="${dest_dir}/gitleaks_${version}.tar.gz"

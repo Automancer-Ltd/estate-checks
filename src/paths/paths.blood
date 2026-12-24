@@ -146,8 +146,9 @@ fn pieces(pattern: str) -> Vec<Piece> {
     let out: Vec<Piece> = []
     let i: u64 = 0
     while i < pattern.len() {
-        let rest = pattern[i..pattern.len()]
-        if rest.starts_with("**/") { out.push(.Folders); i += 3 } else if rest.starts_with("**") { out.push(.Any); i += 2 } else {
+        // By bytes: a letter such as `é` is more than one, and `i` may stand inside it.
+        let two = pattern.byte(i) == '*' && i + 1 < pattern.len() && pattern.byte(i + 1) == '*'
+        if two && i + 2 < pattern.len() && pattern.byte(i + 2) == '/' { out.push(.Folders); i += 3 } else if two { out.push(.Any); i += 2 } else {
             out.push(match pattern.byte(i) { '*' => .Run, '?' => .One, _ => .Byte { c: pattern.byte(i) } })
             i += 1
         }
@@ -194,7 +195,7 @@ fn pieces_match(form: Vec<Piece>, path: str) -> bool {
         for i in 0..size {
             match p {
                 .Byte { c } => if here[i] && i < path.len() && path.byte(i) == c { next[i + 1] = true },
-                .One => if here[i] && i < path.len() && path.byte(i) != '/' { next[i + 1] = true },
+                .One => if here[i] && i < path.len() && path.byte(i) != '/' { next[i + width(path, i)] = true },
                 .Run => { if i > 0 && path.byte(i - 1) == '/' { running = false }; if here[i] { running = true }; next[i] = running },
                 .Any => { if here[i] { running = true }; next[i] = running },
                 .Folders => {

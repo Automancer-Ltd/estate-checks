@@ -13,7 +13,7 @@ struct Open {
 }
 
 /// Steps for each byte: each is looked at once, and once more inside a formatted string.
-const PYTHON_STEPS: u64 = 8
+const PYTHON_STEPS: u64 = 32
 /// The functions that `from module import *` may bring.
 const WAITING: [str; 14] = ["urlopen", "get", "post", "put", "delete", "patch", "head", "options", "request", "Client", "AsyncClient", "run", "check_output", "check_call"]
 
@@ -77,17 +77,18 @@ fn python_space(s: [u8], from: u64, inside: bool) -> u64 {
 const NESTED: u64 = 4
 
 /// Past the text that opens at `from`: `'a'`, `"""a"""`. The braces of a formatted text may hold texts with the same quotes.
-fn python_text_end(s: [u8], from: u64, holes: u64) -> u64 {
+fn python_text_end(s: [u8], from: u64, holes: u64, mut may: source.Allowance) -> u64 fails { source.TooMuch } {
     let q = s[from]
     let long = source.at(s, from + 1) == q && source.at(s, from + 2) == q
     let i = from + if long { 3u64 } else { 1 }
     let open = holes > 0
     while i < s.len() {
+        may.step(i)?
         if s[i] == '\\' { i += 2; continue }
         if s[i] == '{' && open {
             if source.at(s, i + 1) == '{' { i += 2; continue }
-            // A brace that never closes is not looked for again, so that a file of them is read in one go.
-            let end = hole_end(s, i, holes, long)
+            // A brace that never closes is not looked for again in this text. Texts in texts are, so every look is counted.
+            let end = hole_end(s, i, holes, long, mut may)?
             open = end > i
             i = end + 1
             continue
@@ -117,7 +118,7 @@ fn python_between(s: [u8], from: u64, to: u64, names: Map<str, str>, mut may: so
         if (quote == '"' || quote == '\'') && word_end - i < 3 && word_end < to {
             let prefix = source.lower(source.text(s, i, word_end))
             let holes = prefix.contains("f") || prefix.contains("t")
-            let end = std.num.min(python_text_end(s, word_end, if holes { NESTED } else { 0 }), to)
+            let end = std.num.min(python_text_end(s, word_end, if holes { NESTED } else { 0 }, mut may)?, to)
             if holes { formatted(s, word_end, end, names, mut may, mut out)? }
             if fresh { count_plain(mut open) }
             fresh = false
@@ -200,13 +201,14 @@ fn is_none(s: [u8], from: u64) -> bool {
 }
 
 /// Where the brace that opens at `from` closes: past the texts inside it. With none on the line it is no brace.
-fn hole_end(s: [u8], from: u64, holes: u64, long: bool) -> u64 {
+fn hole_end(s: [u8], from: u64, holes: u64, long: bool, mut may: source.Allowance) -> u64 fails { source.TooMuch } {
     let depth: u64 = 0
     let i = from
     while i < s.len() && (long || s[i] != '\n') {
+        may.step(i)?
         if s[i] == '{' { depth += 1 }
         if s[i] == '}' { depth -= 1; if depth == 0 { return i } }
-        i = if holes > 0 && (s[i] == '"' || s[i] == '\'') { python_text_end(s, i, holes - 1) } else { i + 1 }
+        i = if holes > 0 && (s[i] == '"' || s[i] == '\'') { python_text_end(s, i, holes - 1, mut may)? } else { i + 1 }
     }
     from
 }
@@ -217,7 +219,7 @@ fn formatted(s: [u8], from: u64, to: u64, names: Map<str, str>, mut may: source.
     while i < to {
         may.step(i)?
         if s[i] != '{' || source.at(s, i + 1) == '{' { i += if s[i] == '{' { 2u64 } else { 1 }; continue }
-        let end = std.num.min(hole_end(s, i, NESTED, true), to)
+        let end = std.num.min(hole_end(s, i, NESTED, true, mut may)?, to)
         if end == i { return }
         python_between(s, i + 1, end, names, mut may, mut out)?
         i = end + 1

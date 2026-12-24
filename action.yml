@@ -107,11 +107,14 @@ runs:
       shell: bash
       env:
         EVENT_NAME: ${{ github.event_name }}
+        INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
         PR_BASE: ${{ github.event.pull_request.base.sha }}
         INPUT_CHECK_WORKFLOWS: ${{ inputs.check-workflows }}
         REPO_OWNER: ${{ github.repository_owner }}
+        OWNER_TYPE: ${{ github.event.repository.owner.type }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-      run: '"$GITHUB_ACTION_PATH/run.sh" workflows warn "Workflow could not be checked"'
+        ON_DEATH: ${{ inputs.check-workflows != '' && inputs.check-workflows != 'true' && 'off' || 'warn' }}
+      run: '"$GITHUB_ACTION_PATH/run.sh" workflows "$ON_DEATH" "Workflow could not be checked"'
 
     - name: Run Shared Lint
       id: shared-lint
@@ -123,7 +126,8 @@ runs:
         PR_BASE: ${{ github.event.pull_request.base.sha }}
         INPUT_CHECK_LINT: ${{ inputs.check-lint }}
         INPUT_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
-      run: '"$GITHUB_ACTION_PATH/run.sh" lint warn "Shared lint could not run"'
+        ON_DEATH: ${{ inputs.check-lint != '' && inputs.check-lint != 'true' && 'off' || 'warn' }}
+      run: '"$GITHUB_ACTION_PATH/run.sh" lint "$ON_DEATH" "Shared lint could not run"'
 
     - name: Run Fallow
       id: fallow
@@ -136,7 +140,8 @@ runs:
         INPUT_CHECK_FALLOW: ${{ inputs.check-fallow }}
         REF_NAME: ${{ github.ref_name }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-      run: '"$GITHUB_ACTION_PATH/run.sh" fallow warn "Fallow could not run"'
+        ON_DEATH: ${{ inputs.check-fallow != '' && inputs.check-fallow != 'true' && 'off' || 'warn' }}
+      run: '"$GITHUB_ACTION_PATH/run.sh" fallow "$ON_DEATH" "Fallow could not run"'
 
     - name: Keep Fallow Report
       if: ${{ !cancelled() && steps.fallow.outputs.report_dir != '' }}
@@ -157,14 +162,15 @@ runs:
         INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
         PR_BASE: ${{ github.event.pull_request.base.sha }}
         INPUT_CHECK_BLOOD: ${{ inputs.check-blood }}
-        INPUT_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
-      run: '"$GITHUB_ACTION_PATH/run.sh" blood fail "Blood code could not be checked"'
+        ON_DEATH: ${{ inputs.check-blood != '' && inputs.check-blood != 'true' && 'off' || 'fail' }}
+      run: '"$GITHUB_ACTION_PATH/run.sh" blood "$ON_DEATH" "Blood code could not be checked"'
 
-    # An install with no time limit fails the job, and so does not being able to look.
+    # An install with no time limit fails the job, and so does not being able to look. A check that is off can do neither: ON_DEATH says so.
     - name: Run Install Timeout Check
       id: install-timeouts
       if: ${{ !cancelled() }}
       shell: bash
       env:
         INPUT_CHECK_INSTALLS: ${{ inputs.check-installs }}
-      run: '"$GITHUB_ACTION_PATH/run.sh" installs fail "Install timeout check could not run"'
+        ON_DEATH: ${{ inputs.check-installs != '' && inputs.check-installs != 'true' && 'off' || 'fail' }}
+      run: '"$GITHUB_ACTION_PATH/run.sh" installs "$ON_DEATH" "Install timeout check could not run"'

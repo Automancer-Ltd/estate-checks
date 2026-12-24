@@ -37,7 +37,7 @@ fn Workflow.jobs_are_bounded(mut w: Workflow, where_: Setting) {
         } else { w.report("job-missing-timeout", j.line, "job ${quoted(j.key)} declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes.") }
         let .Some(on) = w.f.find(j.node, "runs-on") else { continue }
         // A personal repository runs on GitHub's own runners, so a plain label is right there.
-        if where_.owner.is_empty() || where_.owner == PERSONAL_OWNER { continue }
+        if where_.owner.is_empty() { continue }
         let labels = w.f.texts(on.value)
         if labels.any({ l => l.contains("vars.CI_RUNNER") }) { continue }
         for l in labels {
@@ -48,8 +48,6 @@ fn Workflow.jobs_are_bounded(mut w: Workflow, where_: Setting) {
         }
     }
 }
-/// The one account whose repositories are personal.
-const PERSONAL_OWNER: str = "Waseemilyas"
 
 fn Workflow.is_grouped(mut w: Workflow) {
     let .Some(c) = w.f.find(w.root, "concurrency") else {

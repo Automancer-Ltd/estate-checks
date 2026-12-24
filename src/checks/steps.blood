@@ -34,7 +34,8 @@ fn Run.from_runner() -> Run needs { std.sys.Env, std.sys.Fs } {
         base: if !asked.is_empty() { asked } else if pull { variable("PR_BASE") } else { "" }
         event
         home: action_home()
-        owner: variable("REPO_OWNER")
+        // The rules for an organisation are not for a person's own repository.
+        owner: if variable("OWNER_TYPE") == "User" { "" } else { variable("REPO_OWNER") }
         branch: variable("DEFAULT_BRANCH")
         repository: variable("GITHUB_REPOSITORY")
     }
