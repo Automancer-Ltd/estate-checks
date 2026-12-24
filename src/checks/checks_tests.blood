@@ -431,3 +431,24 @@ test "a partial clone whose changes git cannot list says so" {
     }
     assert said.contains("Could not see which old files this partial clone left out")
 }
+
+test "a folder is named by its whole path, wherever it stands on the line" {
+    for (line, named) in [
+        ("pkg/a", true), ("pkg/a && blood test", true), ("cd pkg/a", true), ("cd ./pkg/a/", true), ("cd \"pkg/a\"", true), ("cd pkg/ab pkg/a", true),
+        ("cd pkg/ab", false), ("cd pkg/a-b", false), ("cd pkg/a.b", false), ("cd my-pkg/a", false), ("pkg/ab", false), ("", false),
+    ] { assert "$line ${names_folder(line, "pkg/a")}" == "$line $named" }
+}
+
+test "each way that wide text begins is no UTF-8, and ordinary text is" {
+    provide { std.sys.MemFs } {
+        let cases: Vec<(Vec<u8>, bool)> = [
+            ([0xff, 0xfe, 97, 0], true), ([0xfe, 0xff, 0, 97], true), ([97, 0, 98, 0], true), ([0, 97, 0, 98], true),
+            ([97, 98], false), ([0xef, 0xbb, 0xbf, 97], false), ([0xff, 97], false), ([97, 0xff], false), ([97], false), ([0], false), ([], false),
+        ]
+        for (bytes, wide) in cases {
+            std.sys.Fs.write("/f", bytes)?
+            let read: Option<Vec<u8>> = try text_at("/f")
+            assert "$bytes ${read.is_none()}" == "$bytes $wide"
+        }
+    }
+}
