@@ -245,8 +245,11 @@ fn Linter.shaped_name(mut l: Linter, id: script.Id) {
     let p = l.t.node(x.parent)
     // One written name can be two: `import { shape }` names the module's and ours.
     let twice = (p.kind == .ImportName && !l.t.child(x.parent, .Name).is_some()) || (p.kind == .Property && p.flags.shorthand && x.role == .Key) || (p.kind == .ExportName && !l.t.child(x.parent, .Name).is_some())
+    let at = x.start
     for name in l.t.text(id).split(if x.kind == .JsxName { "." } else { " " }) {
+        let from = at + name.len() - name.trim_start().len()
+        at += name.len() + 1
         if !source.lower(name).contains("shape") { continue }
-        for _ in 0..(if twice { 2u64 } else { 1 }) { l.report("anti-slop/no-shape-in-symbol-names", id, "Symbol \"$name\" is named for its structure. The word \"shape\" says nothing about what the value owns or does. Fix: rename it for its domain role, for example `userShape` to `user` or `UserRecord`.") }
+        for _ in 0..(if twice { 2u64 } else { 1 }) { l.out.push(Finding { rule: "anti-slop/no-shape-in-symbol-names", at: from, end: from + name.trim().len(), message: "Symbol \"${name.trim().replace("#", "")}\" is named for its structure. The word \"shape\" says nothing about what the value owns or does. Fix: rename it for its domain role, for example `userShape` to `user` or `UserRecord`." }) }
     }
 }

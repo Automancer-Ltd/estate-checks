@@ -287,7 +287,9 @@ priv fn Reader.tail(mut r: Reader, from: Id, calls: bool) -> Id fails { Syntax, 
     e
 }
 priv fn Reader.ends_value(r: Reader) -> bool {
-    r.t.kind == .End || r.t.fresh_line || r.is(")") || r.is("]") || r.is(":") || r.is(";") || r.is(",") || r.is(".") || r.is("?.") || r.is("}") || r.is("==") || r.is("===") || r.is("&&") || r.is("||") || r.is("??")
+    if r.t.kind == .End || r.t.fresh_line { return true }
+    for mark in [")", "]", ":", ";", ",", ".", "?.", "}", "==", "===", "!=", "!==", "&&", "||", "??", "?", "|", "&", "^", "*", "%", "as", "satisfies", "instanceof", "in"] { if r.is(mark) { return true } }
+    false
 }
 
 fn Reader.primary(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {

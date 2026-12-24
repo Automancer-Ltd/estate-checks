@@ -76,9 +76,14 @@ pub fn Tree.parent(t: Tree, id: Id) -> Id { t.nodes[id.at.to_u64()].parent }
 @inline
 pub fn Tree.start(t: Tree, id: Id) -> u64 { t.nodes[id.at.to_u64()].start }
 
+/// Whether a node holds only items, and perhaps very many: looking through them for anything else would be done again for each.
+fn is_list(k: Kind) -> bool { k == .Program || k == .Block || k == .Array || k == .Object }
+
 /// The child with this role, or `NONE`.
 pub fn Tree.child(t: Tree, id: Id, role: Role) -> Id {
-    let c = t.node(id).first
+    let parent = t.node(id)
+    if role != .Item && is_list(parent.kind) { return NONE }
+    let c = parent.first
     while c.is_some() { let n = t.node(c); if n.role == role { return c }; c = n.next }
     NONE
 }
@@ -86,7 +91,9 @@ pub fn Tree.child(t: Tree, id: Id, role: Role) -> Id {
 /// Every child with this role, in order.
 pub fn Tree.children(t: Tree, id: Id, role: Role) -> Vec<Id> {
     let out: Vec<Id> = []
-    let c = t.node(id).first
+    let parent = t.node(id)
+    if role != .Item && is_list(parent.kind) { return out }
+    let c = parent.first
     while c.is_some() { let n = t.node(c); if n.role == role { out.push(c) }; c = n.next }
     out
 }

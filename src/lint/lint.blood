@@ -1,7 +1,7 @@
 namespace lint
 
 /// One place that breaks one rule.
-pub struct Finding { pub rule: str, pub at: u64, pub message: str }
+pub struct Finding { pub rule: str, pub at: u64, pub end: u64, pub message: str }
 
 /// How many steps the rules may take for each byte of a file. Real files stay under 20.
 const STEPS_PER_BYTE: u64 = 200
@@ -13,7 +13,11 @@ struct Linter {
     path: str
     out: Vec<Finding> = []
     may: source.Allowance
+    /// Its import statements. Rules ask for them at every call.
+    imports: Vec<script.Id>
     effects: Vec<EffectName> = []
+    from_effect: Locals = Locals {}
+    from_schema: Locals = Locals {}
     tests: TestFile
 }
 
@@ -22,20 +26,25 @@ struct Linter {
 pub fn check(move tree: script.Tree, path: str, key: std.crypto.SipKey) -> Vec<Finding> fails { source.TooMuch } {
     let names = tree.names(key)
     let may = source.Allowance.for_bytes(tree.source.len(), STEPS_PER_BYTE)
-    let l = Linter { t: tree, n: names, path: path.clone(), may, tests: TestFile {} }
+    let imports = [s for s in tree.children(script.NONE, .Item) if tree.kind(s) == .Import]
+    let l = Linter { t: tree, n: names, imports, path: path.clone(), may, tests: TestFile {} }
     l.effects = l.effect_names()
     l.tests = l.test_file()
+    l.from_effect = l.locals("Effect")
+    // `Effect.try` is one whatever this file imports.
+    l.from_effect.spaces.push("Effect")
+    l.from_schema = l.locals("Schema")
     let id = l.t.following(script.NONE, script.NONE)
     while id.is_some() { l.visit(id)?; id = l.t.following(id, script.NONE) }
     l.reasons()
     let silenced = directives(l.t)
-    let kept = [Finding { rule: f.rule.clone(), at: f.at, message: f.message.clone() } for f in l.out if !silenced.any({ d => d.hushes(f) })]
+    let kept = [Finding { rule: f.rule.clone(), at: f.at, end: f.end, message: f.message.clone() } for f in l.out if !silenced.any({ d => d.hushes(f) })]
     kept.sort_by({ a, b => a.at.cmp(b.at) })
     kept
 }
 
 fn Linter.step(mut l: Linter) fails { source.TooMuch } { l.may.step(0)? }
-fn Linter.report(mut l: Linter, rule: str, id: script.Id, move message: str) { l.out.push(Finding { rule: rule.clone(), at: l.t.start(id), message }) }
+fn Linter.report(mut l: Linter, rule: str, id: script.Id, move message: str) { l.out.push(Finding { rule: rule.clone(), at: l.t.start(id), end: l.t.node(id).end, message }) }
 
 /// Asks each rule about the kinds of node it cares about.
 fn Linter.visit(mut l: Linter, id: script.Id) fails { source.TooMuch } {

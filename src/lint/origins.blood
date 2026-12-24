@@ -275,25 +275,25 @@ fn Linter.rolled_hex(mut l: Linter, id: script.Id) {
 // Errors that say too little
 
 /// What this file calls a member of `effect/<module>`: the module's local names, and names imported from it directly.
-fn Linter.locals(l: Linter, module: str) -> (Vec<str>, Vec<(str, str)>) {
+struct Locals { spaces: Vec<str> = [], direct: Vec<(str, str)> = [] }
+fn Linter.locals(l: Linter, module: str) -> Locals {
     let spaces: Vec<str> = []
     let direct: Vec<(str, str)> = []
-    for id in l.t.children(script.NONE, .Item) {
-        if l.t.kind(id) != .Import { continue }
+    for id in l.imports {
         let from = source_of(l.t, id)
         for (name, local) in imports_of(l.t, id) {
             if (from == "effect" && name == module) || (from == "effect/$module" && name == "*") { spaces.push(l.t.text(local)) }
             if from == "effect/$module" && name != "*" && name != "default" { direct.push((l.t.text(local), name.clone())) }
         }
     }
-    (spaces, direct)
+    Locals { spaces, direct }
 }
 /// The member's own name when `id` is one of those locals, or a member of one.
-fn member_through(t: script.Tree, id: script.Id, spaces: Vec<str>, direct: Vec<(str, str)>) -> str {
+fn member_through(t: script.Tree, id: script.Id, names: Locals) -> str {
     let c = barer(t, id)
-    if t.kind(c) == .Name { for (local, name) in direct { if t.is(c, local) { return name.clone() } }; return "" }
+    if t.kind(c) == .Name { for (local, name) in names.direct { if t.is(c, local) { return name.clone() } }; return "" }
     let o = t.child(c, .Value)
-    if t.kind(o) == .Name && spaces.any({ s => t.is(o, s) }) { static_member(t, c) ?? "" } else { "" }
+    if t.kind(o) == .Name && names.spaces.any({ s => t.is(o, s) }) { static_member(t, c) ?? "" } else { "" }
 }
 
 fn Linter.untyped_try(mut l: Linter, id: script.Id) {
@@ -301,10 +301,8 @@ fn Linter.untyped_try(mut l: Linter, id: script.Id) {
     // Most calls are neither: ask the cheap question first.
     let last = if l.t.kind(c) == .Name { "" } else { static_member(l.t, c) ?? "" }
     if last != "try" && last != "tryPromise" && l.t.kind(c) != .Name { return }
-    let (spaces, direct) = l.locals("Effect")
-    if l.t.kind(c) == .Name && direct.is_empty() { return }
-    spaces.push("Effect")
-    let name = member_through(l.t, c, spaces, direct)
+    if l.t.kind(c) == .Name && l.from_effect.direct.is_empty() { return }
+    let name = member_through(l.t, c, l.from_effect)
     let given = l.t.child(id, .Param)
     if (name != "try" && name != "tryPromise") || !given.is_some() { return }
     if l.t.kind(given) == .Object { for p in l.t.children(given, .Item) { let k = l.t.child(p, .Key); if l.t.kind(p) == .Property && ((!l.t.node(p).flags.computed && l.t.is(k, "catch")) || l.t.says(k, "catch")) { return } } }
@@ -314,12 +312,11 @@ fn Linter.untyped_try(mut l: Linter, id: script.Id) {
 fn Linter.message_only_error(mut l: Linter, id: script.Id) fails { source.TooMuch } {
     let factory = barer(l.t, l.t.child(id, .Callee))
     if !is_runtime_path(l.path) || l.t.kind(factory) != .Call { return }
-    let (spaces, direct) = l.locals("Schema")
-    if member_through(l.t, l.t.child(factory, .Callee), spaces, direct) != "TaggedError" { return }
+    if member_through(l.t, l.t.child(factory, .Callee), l.from_schema) != "TaggedError" { return }
     let given = l.t.children(id, .Param)
     if given.len() < 2 { return }
     let fields = barer(l.t, given[1])
-    if l.t.kind(fields) == .Call && member_through(l.t, l.t.child(fields, .Callee), spaces, direct) == "Struct" && l.t.child(fields, .Param).is_some() { fields = barer(l.t, l.t.child(fields, .Param)) }
+    if l.t.kind(fields) == .Call && member_through(l.t, l.t.child(fields, .Callee), l.from_schema) == "Struct" && l.t.child(fields, .Param).is_some() { fields = barer(l.t, l.t.child(fields, .Param)) }
     if l.t.kind(fields) != .Object || l.t.count(fields, .Item) != 1 { return }
     let p = l.t.child(fields, .Item)
     if l.t.kind(p) != .Property { return }
@@ -329,6 +326,6 @@ fn Linter.message_only_error(mut l: Linter, id: script.Id) fails { source.TooMuc
     // One fixed text is fine: `Schema.Literal("gone")`, perhaps annotated.
     let v = barer(l.t, property_value(l.t, p))
     while is_method(l.t, v, "annotate") { l.step()?; v = barer(l.t, l.t.child(barer(l.t, l.t.child(v, .Callee)), .Value)) }
-    if l.t.kind(v) == .Call && member_through(l.t, l.t.child(v, .Callee), spaces, direct) == "Literal" { return }
+    if l.t.kind(v) == .Call && member_through(l.t, l.t.child(v, .Callee), l.from_schema) == "Literal" { return }
     l.report("rat-stack-patterns/tagged-error-no-message-only", p, "This tagged error carries only a free-form `message` string. Callers and tests can tell its reasons apart only by reading prose, and its type cannot list them. Fix: give each reason its own tagged error with the fields a caller acts on and build the text in `get message()`, or pin one fixed text with `Schema.Literal(TEXT)`.")
 }

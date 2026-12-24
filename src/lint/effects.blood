@@ -26,8 +26,7 @@ fn source_of(t: script.Tree, id: script.Id) -> str { if t.quoted(t.child(id, .So
 
 fn Linter.effect_names(l: Linter) -> Vec<EffectName> {
     let out: Vec<EffectName> = []
-    for id in l.t.children(script.NONE, .Item) {
-        if l.t.kind(id) != .Import { continue }
+    for id in l.imports {
         let from = source_of(l.t, id)
         for (name, local) in imports_of(l.t, id) {
             let whole = name == "*" || name == "default"
@@ -159,8 +158,7 @@ fn Linter.ignores_error(l: Linter, f: script.Id) -> bool {
     if !p.is_some() { return true }
     let name = l.t.child(p, .Name)
     if l.t.kind(name) != .Name || l.t.node(p).flags.rest || l.t.child(p, .Value).is_some() { return false }
-    for v in l.n.variables { if v.definitions.any({ d => d.name == name }) { return v.uses.is_empty() } }
-    false
+    if l.n.declared(name) is .Some(v) { l.n.variables[v].uses.is_empty() } else { false }
 }
 
 /// Whether a value is a newly made error: `new Failed(..)` or `Failed.make(..)`.

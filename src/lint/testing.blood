@@ -19,8 +19,7 @@ fn is_vitest(from: str) -> bool { from == "vitest" || from == "@effect/vitest" }
 
 fn Linter.test_file(l: Linter) -> TestFile {
     let f = TestFile {}
-    for id in l.t.children(script.NONE, .Item) {
-        if l.t.kind(id) != .Import { continue }
+    for id in l.imports {
         let from = source_of(l.t, id)
         if is_vitest(from) { f.vitest = true; f.runs = true }
         if from == ALCHEMY || from == "bun:test" || from == "node:test" { f.runs = true }

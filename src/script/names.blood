@@ -32,6 +32,8 @@ pub struct Names {
     priv inside: Vec<u32>
     /// For each node that uses a name, one more than its variable; 0 for anything else, and for names declared nowhere.
     priv meaning: Vec<u32>
+    /// The same for each node that is the name of a declaration.
+    priv declares: Vec<u32>
 }
 
 pub fn Names.scope(n: Names, id: Id) -> Scope { n.scopes[n.inside[id.at.to_u64()].to_u64()] }
@@ -40,6 +42,11 @@ pub fn Names.outer(n: Names, s: Scope) -> Scope { n.scopes[s.up.to_u64()] }
 /// What the name at `id` refers to, or `.None` for a global.
 pub fn Names.variable(n: Names, id: Id) -> Option<u64> {
     let v = n.meaning[id.at.to_u64()]
+    if v == 0 { .None } else { .Some((v - 1).to_u64()) }
+}
+/// The variable that the name at `id` declares.
+pub fn Names.declared(n: Names, id: Id) -> Option<u64> {
+    let v = n.declares[id.at.to_u64()]
     if v == 0 { .None } else { .Some((v - 1).to_u64()) }
 }
 /// The one declaration of the name at `id`, or `.None` when there is none, or more than one.
@@ -108,14 +115,22 @@ fn Tree.uses_name(t: Tree, id: Id) -> bool {
     }
 }
 
-struct Naming { n: Names, table: std.SecureMap<Vec<u8>, Vec<u32>> }
+struct Naming {
+    n: Names
+    /// A number for each name that something declares.
+    numbers: std.SecureMap<Vec<u8>, u32>
+    /// The variable that a name is in a scope. In minified code one letter is a variable in each of a hundred thousand functions.
+    bound: std.SecureMap<u64, u32>
+}
+fn in_scope(name: u32, scope: u32) -> u64 { (name.to_u64() << 32) | scope.to_u64() }
 
 /// Works out every scope, declaration and use in a file. `key` keeps a hostile file from choosing names that collide.
 pub fn Tree.names(t: Tree, key: std.crypto.SipKey) -> Names {
     let size = t.nodes.len()
     let w = Naming {
-        n: Names { scopes: [Scope { kind: .Module, node: NONE, up: 0 }], variables: [], inside: std.Vec.filled(size, 0u32), meaning: std.Vec.filled(size, 0u32) },
-        table: std.SecureMap.with_key<Vec<u8>, Vec<u32>>(key),
+        n: Names { scopes: [Scope { kind: .Module, node: NONE, up: 0 }], variables: [], inside: std.Vec.filled(size, 0u32), meaning: std.Vec.filled(size, 0u32), declares: std.Vec.filled(size, 0u32) },
+        numbers: std.SecureMap.with_key<Vec<u8>, u32>(key),
+        bound: std.SecureMap.with_key<u64, u32>(key),
     }
     let at_ = t.following(NONE, NONE)
     while at_.is_some() { w.enter(t, at_); w.declare(t, at_); at_ = t.following(at_, NONE) }
@@ -123,7 +138,7 @@ pub fn Tree.names(t: Tree, key: std.crypto.SipKey) -> Names {
     while at_.is_some() { if t.uses_name(at_) { w.connect(t, at_) }; at_ = t.following(at_, NONE) }
     std.mem.take(mut w.n)
 }
-impl std.Default for Names { fn default() -> Names { Names { scopes: [], variables: [], inside: [], meaning: [] } } }
+impl std.Default for Names { fn default() -> Names { Names { scopes: [], variables: [], inside: [], meaning: [], declares: [] } } }
 
 /// Gives a node the scope around it, or a new one.
 fn Naming.enter(mut w: Naming, t: Tree, id: Id) {
@@ -184,29 +199,28 @@ fn Naming.bind_pattern(mut w: Naming, t: Tree, from: Id, name: Id) {
 
 fn Naming.bind(mut w: Naming, t: Tree, scope: u32, d: Definition) {
     let name = t.bytes(d.name)
-    let place = w.table.index_of_slice_opt(name) ?? w.table.put(name.to_vec(), [])
-    for v in w.table.values_view()[place] {
-        if w.n.variables[v.to_u64()].scope == scope { w.n.variables[v.to_u64()].definitions.push(d); return }
-    }
+    let place = w.numbers.index_of_slice_opt(name) ?? w.numbers.put(name.to_vec(), w.numbers.len().to_u32())
+    let here = in_scope(w.numbers.values_view()[place], scope)
+    if w.bound.get_cloned(here) is .Some(v) { w.n.declares[d.name.at.to_u64()] = v + 1; w.n.variables[v.to_u64()].definitions.push(d); return }
+    let _ = w.bound.put(here, w.n.variables.len().to_u32())
     w.n.variables.push(Variable { scope, definitions: [d] })
-    w.table.push_at(place, (w.n.variables.len() - 1).to_u32())
+    w.n.declares[d.name.at.to_u64()] = w.n.variables.len().to_u32()
 }
 
 /// Finds what a use refers to: the nearest scope outwards that declares the name.
 fn Naming.connect(mut w: Naming, t: Tree, id: Id) {
     let x = t.node(id)
     let end = x.start
-    while end < x.end && t.source[end] != '.' { end += 1 }
-    let .Some(place) = w.table.index_of_slice_opt(t.source[x.start..end]) else { return }
+    while end < x.end && t.source[end] != '.' && !source.is_space(t.source[end]) { end += 1 }
+    let .Some(place) = w.numbers.index_of_slice_opt(t.source[x.start..end]) else { return }
+    let name = w.numbers.values_view()[place]
     let scope = w.n.inside[id.at.to_u64()]
     loop {
-        for v in w.table.values_view()[place] {
-            if w.n.variables[v.to_u64()].scope == scope {
-                w.n.meaning[id.at.to_u64()] = v + 1
-                w.n.variables[v.to_u64()].uses.push(id)
-                if t.writes(id) { w.n.variables[v.to_u64()].writes += 1 }
-                return
-            }
+        if w.bound.get_cloned(in_scope(name, scope)) is .Some(v) {
+            w.n.meaning[id.at.to_u64()] = v + 1
+            w.n.variables[v.to_u64()].uses.push(id)
+            if t.writes(id) { w.n.variables[v.to_u64()].writes += 1 }
+            return
         }
         if scope == 0 { return }
         scope = w.n.scopes[scope.to_u64()].up

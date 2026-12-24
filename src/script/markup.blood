@@ -4,9 +4,21 @@ namespace script
 priv fn Reader.markup_name(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
     if r.t.kind != .Word { fail r.want("a name") }
     let e = r.t.end
-    while is_word(source.at(r.source, e)) || source.at(r.source, e) == '-' || source.at(r.source, e) == ':' || source.at(r.source, e) == '.' { e += 1 }
+    loop {
+        while is_word(source.at(r.source, e)) || source.at(r.source, e) == '-' || source.at(r.source, e) == ':' { e += 1 }
+        // `<Tabs.Panel>` may have spaces around its dot.
+        let dot = past_space(r.source, e)
+        if source.at(r.source, dot) != '.' { break }
+        e = past_space(r.source, dot + 1)
+    }
     r.t.end = e
     r.leaf(.JsxName)?
+}
+
+fn past_space(s: [u8], from: u64) -> u64 {
+    let i = from
+    while source.is_space(source.at(s, i)) { i += 1 }
+    i
 }
 
 fn Reader.element(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
