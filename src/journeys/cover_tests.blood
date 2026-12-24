@@ -38,6 +38,8 @@ test "no step says that all is well about files it did not see, and the log and 
                 let gap = "$missing file(s) that this checkout does not hold were not read"
                 assert "$what passed: ${page.contains("**Passed:**")}\n$page" == "$what passed: ${name == "full"}\n$page"
                 assert "$what: ${log.contains(gap)} ${page.contains(gap)}\n$log" == "$what: ${missing > 0} ${missing > 0}\n$log"
+                // The two about workflows warn of it, since hardly anybody leaves those out on purpose.
+                assert "$what loud: ${log.contains("::$gap")}" == "$what loud: ${missing > 0 && (step == "Workflow Standards Check" || step == "Install Timeout Check")}"
                 // Nothing at all is said to be missing where nothing is.
                 assert "$what: ${page.contains("does not hold")}" == "$what: ${missing > 0}"
                 assert "$what: ${page.contains("could not") || page.contains("Not all checked")}\n$page" == "$what: ${name != "full"}\n$page"
