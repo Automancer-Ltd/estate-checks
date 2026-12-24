@@ -212,7 +212,8 @@ tools/check
 ```
 
 [docs/blood/PRODUCT.md](docs/blood/PRODUCT.md) says what must stay true, and [docs/blood/DESIGN.md](docs/blood/DESIGN.md) how it is built and
-proved. To try your copy on another repository: `tools/build /tmp/release trial`, then `/tmp/release/bin/Linux-X64 check <folder> [base commit]`.
+proved. To try your copy on another repository: `tools/build /tmp/release trial`, then `/tmp/release/bin/Linux-X64 check <folder> [base commit]`. It ends with
+0 for good, 1 for a finding that fails a job, and 11 when a check could not look at everything.
 
 `tools/prove` in a copy of a pushed commit does the same in a clean folder, with every commit searched for secrets. `.proved` names it, and its
 result stands on the commit as the status `proved`. No workflow starts by itself: a pull request waits for no machine of GitHub's.

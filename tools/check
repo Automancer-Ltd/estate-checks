@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # tools/check [new folder]: everything to prove before a push, side by side, in one command. tools/prove runs this same file.
 # It builds the program once, leaves a trial release in the folder (a passing one if none is named), and drives that.
+# It ends with 1 when a proof failed, and with 11 when one could not look, because a program it needs is missing or could not be fetched.
 # A proof whose code has not changed since it last passed is not run again: Blood keeps the verdict, and says "cached".
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
+for tool in git blood clang shellcheck actionlint; do
+  command -v "$tool" > /dev/null || { echo "Not proved: $tool is not on this machine, so nothing was looked at." >&2; exit 11; }
+done
 work="$(mktemp -d)"
 # Some journeys shut folders, which nobody could remove as they are.
 trap 'chmod -R u+rwX "$work"; rm -rf "$work"' EXIT
@@ -33,6 +37,7 @@ engines() ( # fetches both by using them on a repository of two files
   git init -q "$work/two" && cd "$work/two" && echo '{}' > package.json && echo 'export {};' > a.ts && git add . || exit 1
   for step in lint fallow; do env -u GITHUB_EVENT_NAME -u EVENT_NAME GITHUB_WORKSPACE="$PWD" RUNNER_TEMP="$work" RUNNER_TOOL_CACHE="$JOURNEYS_TOOLS" "$program" $step; done > "$work/said"
   cat "$work/said"
+  ! grep -q 'could not run' "$work/said" || touch "$work/unlooked"
   # Both must have answered. Saying nothing is no answer.
   grep -q '^shared-lint-count=' "$work/said" && grep -q '^fallow-count=' "$work/said" && ! grep -q 'could not run' "$work/said"
 )
@@ -54,13 +59,15 @@ program() {
 proof shells shells &
 proof workflows actionlint .github/workflows/*.yml &
 proof release bash tools/test-verify-release.sh &
+proof prove bash tools/test-prove.sh &
 proof secrets bash scripts/test-scan-secrets.sh &
 proof types types &
 program &
 wait
 # Each by its name: one that never started has not passed.
-for name in shells workflows release secrets types build disk engines tests; do
+for name in shells workflows release prove secrets types build disk engines tests; do
   [ -e "$work/$name.proved" ] || { echo "Not proved: $name" >&2; missing=1; }
 done
+[ ! -e "$work/unlooked" ] || { echo "oxlint or fallow could not run, so not everything was looked at." >&2; exit 11; }
 [ -z "${missing:-}" ] || { echo "Not ready to push." >&2; exit 1; }
 echo "Ready to push, in $SECONDS s."

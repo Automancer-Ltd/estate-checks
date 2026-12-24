@@ -144,6 +144,7 @@ Decided here with the more ambitious choice, and easy to change:
 | A changed document is `standard` when a sparse checkout left out code that may read it. Two of the 84 repositories run more tests for it | Pass over what is not there, as before |
 | Two rules for Blood code fail the job, in every repository that has such code | Only warn |
 | A pull request gets only the workflow warnings it adds, as with the other checks (P4) | Every warning of a file it touches, as before |
+| The command `estate-checks check` fails when a check could not look at everything. The action only warns, as before | `COULD_NOT_RUN=warn`: only warn there too |
 | Hanging calls are looked for in tracked files only | Also in what an earlier step of the job made, as Semgrep did |
 | `execSync` and `execFileSync` with no time limit are not found, as before | Add them, which would warn in many repositories at once |
 | oxlint and fallow stay as outside programs. [DESIGN.md](DESIGN.md#oxlint-and-fallow-outside-programs) has both views | Rebuild their rules here one day |

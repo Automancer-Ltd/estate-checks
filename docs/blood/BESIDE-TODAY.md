@@ -202,7 +202,7 @@ Full, core and none are the tiers `standard`, `core` and `none`.
 
 | Today | Ours | Missing or poorer | Better | Seen in |
 |---|---|---|---|---|
-| `python3 scripts/workflow-standards.py`, `install-timeouts.py`, `shared-lint.py` and `shared-fallow.py`, each with its own options, and Semgrep by hand | `estate-checks check [folder] [base commit]` | no | One command runs them all, with nothing to install. Exit code 1 when a step would fail its job | `journeys_tests.blood` |
+| `python3 scripts/workflow-standards.py`, `install-timeouts.py`, `shared-lint.py` and `shared-fallow.py`, each with its own options, and Semgrep by hand | `estate-checks check [folder] [base commit]` | no | One command runs them all, with nothing to install. Exit code 1 when a step would fail its job, and 11 when a check could not look at everything, which they passed over with 0. `COULD_NOT_RUN=warn` turns that into a warning | `journeys_tests.blood`, `looked_tests.blood` |
 | `python3 tier/classify.py` | Runs only in the action, as before: it asks GitHub about an event | no |  | `tier-small` |
 
 ## Gone or different on purpose

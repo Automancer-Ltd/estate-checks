@@ -39,7 +39,7 @@ test "a check that could not run fails the job exactly when it says so" {
     for fails in [false, true] {
         provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
             std.sys.Env.Test.set("GITHUB_STEP_SUMMARY", "/s")
-            let code = could_not_run("T", "H", "why", fails)
+            let code = could_not_run("T", "H", "why", fails).code
             let (log, page) = (std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()), std.sys.Fs.read_text("/s")?)
             assert (code == FAIL_JOB) == fails && log.starts_with("::error") == fails && page.contains("This fails the job") == fails && page.contains("could not run:** why")
         }

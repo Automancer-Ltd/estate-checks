@@ -29,7 +29,7 @@ const TEST_FILES: str = "*.test.*, *_test.py, tests/**, __tests__/**"
 const CALLS_TITLE: str = "Estate check could not run"
 const CALLS_HEADING: str = "Estate Checks: Unbounded Outside Calls"
 
-fn calls_step(move r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
+fn calls_step(move r: Run) -> Ended needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
     let strict = variable("INPUT_FAIL_ON_FINDINGS") == "true"
     if !variable("INPUT_RULES_PATH").is_empty() {
         return could_not_run(CALLS_TITLE, CALLS_HEADING, "rules-path names a Semgrep rules file, and this check no longer uses Semgrep. Remove the input.", strict)
@@ -68,7 +68,8 @@ fn calls_step(move r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs
     // GitHub shows the first ten of a step, so what was not read and how many there are come before the calls themselves.
     let told = cover.tell(CALLS_TITLE, false)
     if v == .Warns { warn("Unbounded outside calls", "$count call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR.") }
-    let others = told + one_if(v == .Warns) + warn_of_hidden_servers(run, excludes)
+    let hidden = warn_of_hidden_servers(run, excludes)
+    let others = told + one_if(v == .Warns) + hidden.warnings
     for f in read.found { annotate(.Warning, f.path, f.line, "Unbounded outside call (${f.rule})", f.message) }
     output("findings_count", "$count")
     let p = Page.titled(CALLS_HEADING)
@@ -87,7 +88,8 @@ fn calls_step(move r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs
     p.publish()
     say("Total findings: $count")
     if v == .Fails { say("::error::Estate check failed: ${if count > 0 { "$count unbounded outside call(s) detected" } else { "${cover.unread.len()} file(s) could not be read" }}.") }
-    v.exit()
+    let ended = v.ended(cover)
+    Ended { code: ended.code, missed: ended.missed || hidden.unknown }
 }
 
 /// Which files to read for calls: every tracked file in a language we know, or on a comparison those that changed.
@@ -132,13 +134,14 @@ fn is_server_path(path: str) -> bool {
     let name = paths.file_name(path)
     (name == "route.ts" || name == "route.js") && p.contains("/app/")
 }
+/// How many warnings that made, and whether some file kept its answer.
+struct Hidden { warnings: u64 = 0, unknown: bool = false }
 /// Exclusions are for code that runs in a browser. One that hides server code is the mistake this looks for.
-/// Gives how many warnings that made.
-fn warn_of_hidden_servers(r: Run, excludes: Vec<str>) -> u64 needs { Programs, std.sys.Fs, std.sys.Stdio } {
-    if excludes.is_empty() { return 0 }
+fn warn_of_hidden_servers(r: Run, excludes: Vec<str>) -> Hidden needs { Programs, std.sys.Fs, std.sys.Stdio } {
+    if excludes.is_empty() { return Hidden {} }
     let hidden: Vec<str> = []
     let unknown = 0u64
-    let files = tracked(r.root) catch { GitFailed { why } => { warn("exclude-paths not checked", "Nobody knows whether exclude-paths hides server code: $why"); return 1 } }
+    let files = tracked(r.root) catch { GitFailed { why } => { warn("exclude-paths not checked", "Nobody knows whether exclude-paths hides server code: $why"); return Hidden { warnings: 1, unknown: true } } }
     for t in files {
         if calls.language(t.path, false, "").is_none() || !paths.ignored(t.path, excludes) { continue }
         let server = is_server_path(t.path) || {
@@ -154,5 +157,5 @@ fn warn_of_hidden_servers(r: Run, excludes: Vec<str>) -> u64 needs { Programs, s
     for i in 0..std.num.min(hidden.len(), SHOWN) {
         annotate(.Warning, hidden[i], 1, "exclude-paths hides server code", "This file looks server-side (API route, server action, worker or backend folder) but exclude-paths skips it. Narrow exclude-paths to browser-only code.")
     }
-    one_if(unknown > 0) + one_if(hidden.len() > SHOWN) + std.num.min(hidden.len(), SHOWN)
+    Hidden { warnings: one_if(unknown > 0) + one_if(hidden.len() > SHOWN) + std.num.min(hidden.len(), SHOWN), unknown: unknown > 0 }
 }

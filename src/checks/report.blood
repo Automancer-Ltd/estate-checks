@@ -117,13 +117,13 @@ fn Page.counts(mut p: Page, what: str, counts: Vec<(str, u64)>) {
 }
 
 /// A check that could not do its work. It is always loud, and never looks like a clean result. Its exit code says whether that `fails` the job.
-fn could_not_run(title: str, heading: str, why: str, fails: bool) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+fn could_not_run(title: str, heading: str, why: str, fails: bool) -> Ended needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let v = if fails { Verdict.Fails } else { Verdict.Incomplete }
     annotate(v.level(), "", 0, title, why)
     let p = Page.titled(heading)
     p.line("${if fails { ":x:" } else { ":warning:" }} **The check could not run:** ${cell(why)}${if fails { " This fails the job." } else { "" }}")
     p.publish()
-    v.exit()
+    Ended { code: v.exit(), missed: true }
 }
 
 /// A check that its caller switched off, or that is not for this run. Its count is 0, so the summary says that nobody looked.

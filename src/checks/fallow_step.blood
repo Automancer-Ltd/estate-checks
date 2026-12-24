@@ -6,12 +6,12 @@ const FALLOW_HEADING: str = "Estate Checks: Fallow"
 const FALLOW_CONFIG: str = ".fallowrc.json"
 
 /// The step's findings: on a pull request what it adds, elsewhere a count of everything.
-fn fallow_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+fn fallow_step(r: Run) -> Ended needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     if !is_on("INPUT_CHECK_FALLOW") {
         output("findings_count", "0")
         say("Fallow skipped (check-fallow: false).")
         did_not_look("Fallow", "the caller set `check-fallow` to false")
-        return 0
+        return Ended {}
     }
     let own = "${r.root}/$FALLOW_CONFIG"
     let (has_own, has_package) = try {
@@ -33,7 +33,7 @@ fn fallow_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, st
         say("fallow-count=0")
         if !has_package { nothing_here("Fallow", "This repository has no `package.json` at its root.") }
         if has_package { did_not_look("Fallow", "without a `$FALLOW_CONFIG` this repository gets no fallow report on a pull request") }
-        return 0
+        return Ended {}
     }
     if r.is_pull() && !has_commit(r.root, r.base) {
         return fallow_failed("the pull request base ${r.base} is not in the checkout. A pull request needs checkout with fetch-depth: 0.")
@@ -76,9 +76,9 @@ fn fallow_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, st
     p.publish()
     output("findings_count", "$total")
     say("fallow-count=$total")
-    0
+    verdict(false, total, cover).ended(cover)
 }
-fn fallow_failed(why: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+fn fallow_failed(why: str) -> Ended needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     output("findings_count", "0")
     say("fallow-count=0")
     could_not_run(FALLOW_TITLE, FALLOW_HEADING, why, false)

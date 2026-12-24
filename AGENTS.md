@@ -10,7 +10,7 @@ repositories or machines in it.
 - Annotation titles, log lines, outputs and exit codes are what callers see. `contract/` holds them as they were before the program was
   rewritten, and `contract/journeys/` holds whole answers word for word. After a change you mean, record them again with
   `JOURNEYS_KEEP=1 tools/check` and read the difference.
-- A check that cannot run must say so and never look clean. `tier` that is unsure must answer `standard`.
+- A check that cannot run must say so and never look clean. The action goes on after it; `estate-checks check` and `tools/prove` end with 11. `tier` that is unsure must answer `standard`.
 - Before you trust a new test, take away the thing it guards and see it fail.
 
 ## Production

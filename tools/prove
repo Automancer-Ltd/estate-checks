@@ -3,38 +3,46 @@
 # This folder must hold a pushed commit, with or without its `.git`. The script takes that commit with all its history from GitHub, looks for
 # secrets in every commit, runs tools/check, and lets the program that was just built check this repository. What starts it writes the result on the
 # commit. It needs `blood` and `clang`, and leaves nothing behind. The file `.proved` names it as this repository's one check.
+# It ends with 0 when all is proved, 1 when something is wrong, and 11 when it could not look: something was missing, and it says what.
+# COULD_NOT_RUN=warn is for `estate-checks check` on this repository alone: without its tools this script has nothing to go on with.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 here="$PWD"
 work="$(mktemp -d)"
 trap 'chmod -R u+rwX "$work"; rm -rf "$work"' EXIT
 
+unlooked() { echo "::error title=Could not look::tools/prove: $1, so nobody knows whether this commit is well." >&2; exit 11; }
+for tool in git curl tar sha256sum blood clang; do command -v "$tool" > "$work/which" || unlooked "$tool is not on this machine"; done
+
 get() { # <address> <sum> <program> [parts to strip]
-  curl --fail --silent --show-error --location --max-time 40 --retry 3 --retry-all-errors -o "$work/$3.tar.gz" "https://github.com/$1"
-  echo "$2  $work/$3.tar.gz" | sha256sum --check --quiet
-  mkdir "$work/$3-files"
-  tar -xzf "$work/$3.tar.gz" -C "$work/$3-files" --strip-components="${4:-0}"
-  mv "$work/$3-files/$3" "$work/tools/$3"
+  { curl --fail --silent --show-error --location --max-time 40 --retry 3 --retry-all-errors -o "$work/$3.tar.gz" "https://github.com/$1" &&
+    echo "$2  $work/$3.tar.gz" | sha256sum --check --quiet &&
+    mkdir "$work/$3-files" &&
+    tar -xzf "$work/$3.tar.gz" -C "$work/$3-files" --strip-components="${4:-0}" &&
+    mv "$work/$3-files/$3" "$work/tools/$3"; } || unlooked "$3 could not be fetched"
 }
 mkdir "$work/tools"
 export PATH="$work/tools:$PATH"
 get rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 actionlint
 get koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.gz b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6 shellcheck 1
 
-git clone --quiet https://github.com/Automancer-Ltd/estate-checks "$work/repository"
+git clone --quiet https://github.com/Automancer-Ltd/estate-checks "$work/repository" || unlooked "GitHub did not give the repository"
 cd "$work/repository"
 # Which commit is it? The newest on a branch with exactly these files.
 tree="$(export GIT_WORK_TREE="$here" GIT_DIR="$PWD/.git" GIT_INDEX_FILE="$work/index"; cd "$here" && git add --all -- . ':!.fetch.log' && git write-tree)"
 commit="$(git log --remotes --format='%T %H' | sed -n "s/^$tree //p" | head -n 1)"
-[ -n "$commit" ] || { echo "tools/prove: no pushed commit holds exactly these files, so there is nothing to prove" >&2; exit 1; }
+[ -n "$commit" ] || unlooked "no pushed commit holds exactly these files"
 git -c advice.detachedHead=false checkout --quiet --detach "$commit"
 echo "Proving $(git rev-parse HEAD)"
-scripts/fetch-gitleaks.sh 8.30.1 "$work/tools"
-scripts/scan-secrets.sh
-blood pkg fetch
+# On a line of its own: inside another command its failure would be an empty text, and the whole change would go unseen.
+base="$(git merge-base HEAD origin/main)" || unlooked "there is no origin/main to compare with"
+scripts/fetch-gitleaks.sh 8.30.1 "$work/tools" || unlooked "gitleaks could not be fetched"
+scripts/scan-secrets.sh > "$work/secrets" 2>&1 || { cat "$work/secrets"; ! grep -q '^scan-secrets: ' "$work/secrets" || unlooked "gitleaks read no commit"; exit 1; }
+cat "$work/secrets"
+blood pkg fetch || unlooked "the packages could not be fetched"
 tools/check trial-release
 
 # The program that was just proved, on this repository. It fails as the action would.
 program="$(echo "$PWD"/trial-release/bin/Linux-*)"
-"$program" check "$PWD" "$(git merge-base HEAD origin/main)"
+"$program" check "$PWD" "$base"
 echo "Proved $(git rev-parse HEAD), in $SECONDS s."

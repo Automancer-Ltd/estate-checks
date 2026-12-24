@@ -58,12 +58,12 @@ fn never_run(r: Run, all: blood_rules.Project, tests: Vec<(str, u64)>, files: Ve
     (out, unknown)
 }
 
-fn blood_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
+fn blood_step(r: Run) -> Ended needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
     if !is_on("INPUT_CHECK_BLOOD") {
         output("findings_count", "0")
         say("Blood check skipped (check-blood: false).")
         did_not_look("The Blood check", "the caller set `check-blood` to false")
-        return 0
+        return Ended {}
     }
     let files = tracked(r.root) catch { GitFailed { why } => { return blood_unlisted(r, why) } }
     let absent: u64 = 0
@@ -78,7 +78,7 @@ fn blood_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, std
             jobs.push(Job { asks: .Blood, path: t.path.clone() })
         }
     }
-    if manifests.is_empty() && jobs.is_empty() && absent == 0 { output("findings_count", "0"); nothing_here("Blood", "There is no Blood code here."); say("Blood: no Blood code to check."); return 0 }
+    if manifests.is_empty() && jobs.is_empty() && absent == 0 { output("findings_count", "0"); nothing_here("Blood", "There is no Blood code here."); say("Blood: no Blood code to check."); return Ended {} }
     let first = read_all(r.place(), manifests, std.tasks.Tasks.width())
     let project = blood_rules.project(first.manifests)
     let read = read_all(Place { project: project.clone(), ..r.place() }, jobs, std.tasks.Tasks.width())
@@ -137,10 +137,10 @@ fn blood_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, std
     p.publish()
     output("findings_count", "${found.len()}")
     say("Blood: ${found.len()} finding(s) in ${cover.read} file(s), and ${meant.len()} meant.")
-    v.exit()
+    v.ended(cover)
 }
 /// Git did not answer. That fails the job only where Blood code is plain to see: many a repository has none, and this step is not for it.
-fn blood_unlisted(r: Run, why: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+fn blood_unlisted(r: Run, why: str) -> Ended needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     output("findings_count", "0")
     let is_blood = ["workspace.blood", "package.blood"].any({ f => std.sys.Fs.exists("${r.root}/$f") ?? true })
     could_not_run(BLOOD_TITLE, BLOOD_HEADING, "Git could not list the files to check: $why${if is_blood { ". This repository has Blood code, and nobody knows whether its tests run." } else { "" }}", is_blood)

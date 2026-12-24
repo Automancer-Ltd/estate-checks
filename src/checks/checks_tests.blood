@@ -277,7 +277,7 @@ fn listing(paths_: [str]) -> Vec<(str, Ran)> { [("git ls-files", ran(std.text.jo
 fn warned(files: Vec<str>) -> str fails { std.sys.IoError } {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, Says(listing(files)) } {
         for f in files { std.sys.Fs.make_dir_all("/r/${paths.folder(f)}")?; std.sys.write_text("/r/$f", if f.ends_with("act.ts") { "\"use server\"\n" } else if f.ends_with("act2.ts") { "'use server'\n" } else { "x\n" })? }
-        let n = warn_of_hidden_servers(Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }, ["a/**"])
+        let n = warn_of_hidden_servers(Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }, ["a/**"]).warnings
         let said = std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
         if said.lines().len() == n { said } else { "$n warnings are counted, and said is:\n$said" }
     }
@@ -486,16 +486,23 @@ test "a workflow is a YAML file right in its folder, and one that git cannot lis
         let all = provide { Says([("git ls-files", ran(rows))]) } { workflows_of(in_folder("/r"))? }
         assert all.here == [".github/workflows/a.yml", ".github/workflows/b.yaml"] && all.absent == 0 && all.unknown.is_empty()
         for path in ["a.yaml", "a.yml", ".github/a.yaml", ".github/workflows/old/a.yaml", ".github/workflows/a.json"] { assert !is_workflow(path) }
-        assert provide { Says([]) } { workflows_step(in_folder("/r\0")) } == 0
+        assert provide { Says([]) } { workflows_step(in_folder("/r\0")).code } == 0
         assert std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()).contains(".github/workflows could not be read")
     }
 }
 
+test "an excluded file that nobody can read is something the check missed" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Says(listing(["a/folder.ts"])) } {
+        std.sys.Fs.make_dir_all("/r/a/folder.ts")?
+        let h = warn_of_hidden_servers(in_folder("/r"), ["a/**"])
+        assert h.unknown && h.warnings == 1
+    }
+}
 fn in_folder(root: str) -> Run { Run { root: root.clone(), event: "", base: "", home: "", owner: "", branch: "", repository: "" } }
 test "Blood code that cannot be looked at is taken to be there" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("/r")?
-        assert blood_unlisted(in_folder("/r"), "why") == 0 && blood_unlisted(in_folder("/r\0"), "why") == FAIL_JOB
+        assert blood_unlisted(in_folder("/r"), "why").code == 0 && blood_unlisted(in_folder("/r\0"), "why").code == FAIL_JOB
         assert is_blood_root("/r", "a/package.blood") && !is_blood_root("/r\0", "a/package.blood")
     }
 }

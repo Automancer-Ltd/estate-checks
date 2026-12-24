@@ -276,7 +276,21 @@ Fetching a Blood toolchain is not added to the install gate. That would turn gre
 
 ## The same checks without GitHub
 
-`estate-checks check [folder] [base commit]` does on any Linux machine what the root action does on a pull request, and fails when the action would.
+`estate-checks check [folder] [base commit]` does on any Linux machine what the root action does on a pull request. It ends for a program that calls it:
+
+| Code | Meaning |
+|---:|---|
+| 0 | Every check looked at everything it is for, and found nothing that fails a job. Warnings are in the log |
+| 1 | The same, and something fails the job, as in the action |
+| 11 | At least one check could not run, or could not read everything. The log names it, whatever the others found |
+| 2 | It was asked wrongly, and nothing was checked |
+
+- **The action only warns when a check could not run, and the command refuses.** `COULD_NOT_RUN=warn` makes it warn as well: just as loud, and it
+  then ends with the action's own 0 or 1. `fail` is the same as leaving it out, and any other word is refused.
+- "Everything" is every file the check is for. One that nobody can read, or that a sparse checkout leaves out, ends in 11; one that
+  `INPUT_EXCLUDE_PATHS` leaves out, or a check that is switched off, does not.
+- An empty base commit is refused with 11. A script hands that over when its own git found no `origin/main`.
+
 It needs git and the base in the clone, and the network once, for oxlint and fallow; `RUNNER_TOOL_CACHE` names a folder that keeps them.
 
 - Three rules ask what GitHub knows. Set `DEFAULT_BRANCH`, `REPO_OWNER` and `GITHUB_REPOSITORY`, and they answer as in the action. Without them no
@@ -331,7 +345,7 @@ Nothing they write, and no name they read. [BESIDE-TODAY.md](BESIDE-TODAY.md) ha
 
 Nothing starts by itself on GitHub. `tools/prove`, which the file `.proved` names, takes the pushed commit into a clean folder on a machine of ours, never one from somebody
 else's fork, and the result stands on the commit as the status `proved`. It looks for secrets in every commit, runs `tools/check`, which is also the one
-command before a push, and lets the new program check this repository. What only GitHub has stays as one workflow that a person starts.
+command before a push, and lets the new program check this repository. It ends with 11 when something it needs was missing, and says what. What only GitHub has stays as one workflow that a person starts.
 
 | Proof | Protects | Runs |
 |---|---|---|
@@ -339,6 +353,7 @@ command before a push, and lets the new program check this repository. What only
 | Rules, readers, patterns, tier properties | What each rule finds, and that nothing gets cheaper by mistake | When the code under them changed. Blood keeps each verdict and says "cached" |
 | All four actions, from their manifests, over made-up repositories | The contract with callers | Always |
 | `disk-ready` on sixteen made-up machines | The wait | Always |
+| `tools/prove` with one thing after another taken away | That it never ends like a proof when it could not look | Always |
 | `verify-release` on eleven made-up releases | That a wrong release is refused | Always |
 | The actions on GitHub's own runner, X64 and Arm | That the stand-in runner tells the truth | By hand: the workflow "On GitHub's machines" |
 | Both programs built again and compared | `v1` | Before `v1` moves: the same workflow, with `release` |
