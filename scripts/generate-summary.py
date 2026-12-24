@@ -8,6 +8,9 @@ import subprocess
 import sys
 from typing import TypedDict
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import git_safety
+
 
 class Position(TypedDict, total=False):
     line: int
@@ -116,7 +119,8 @@ def excluded_server_files(root: str, excludes: list[str], limit: int = 10) -> li
     """
     if not excludes:
         return []
-    proc = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, timeout=30, check=False)
+    proc = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, timeout=30, check=False,
+                          env=git_safety.run_env())
     if proc.returncode != 0:
         return []
     hits: list[str] = []
@@ -143,8 +147,9 @@ def find_in_scope_files(root: str, base_commit: str = "", excludes: list[str] | 
     """Files Semgrep should have scanned: changed files since the baseline on a
     differential scan, every tracked file otherwise, minus exclusions."""
     excludes = excludes or []
-    cmd = ["git", "diff", "--name-only", "--diff-filter=ACMR", base_commit, "HEAD"] if base_commit else ["git", "ls-files"]
-    proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=30, check=False)
+    cmd = [*git_safety.git_prefix(), "diff", "--name-only", "--diff-filter=ACMR", base_commit, "HEAD"] if base_commit else [*git_safety.git_prefix(), "ls-files"]
+    proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=30, check=False,
+                          env=git_safety.run_env())
     if proc.returncode != 0:
         # Cannot tell what should have been scanned: say so rather than guess.
         raise RuntimeError(f"{' '.join(cmd)} failed: {proc.stderr.strip()}")

@@ -20,6 +20,9 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import TypedDict
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import git_safety
+
 SOURCE = re.compile(r"\.(?:[cm]?[jt]sx?)$")
 SOURCE_PATHS = [f"*.{prefix}{kind}s{x}" for prefix in ("", "c", "m") for kind in "jt" for x in ("", "x")]  # SOURCE, for git
 MIN_NODE = (20, 19)
@@ -54,7 +57,8 @@ class Finding(TypedDict):
 def git(root: Path, *args: str) -> str:
     """Git's output as written: a byte that is not UTF-8 must not stop the check, and a lone
     carriage return is content, not the end of a row (`text=True` would get both wrong)."""
-    out = subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, timeout=60).stdout
+    out = subprocess.run([*git_safety.git_prefix(), *args], cwd=root, check=True, capture_output=True, timeout=60,
+                         env=git_safety.run_env()).stdout
     return out.decode("utf-8", errors="surrogateescape")
 
 

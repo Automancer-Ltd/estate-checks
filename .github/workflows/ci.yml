@@ -68,7 +68,7 @@ jobs:
       - name: Lint, typecheck and script tests
         run: |
           set -euo pipefail
-          scripts/check scripts/test-validation.py scripts/test-workflow-standards.py scripts/test-install-timeouts.py tier/test_classify.py
+          scripts/check scripts/test-validation.py scripts/test-workflow-standards.py scripts/test-install-timeouts.py tier/test_classify.py scripts/test-git-safety.py
           PATH="$RUNNER_TEMP:$PATH" scripts/test-scan-secrets.sh
 
       - name: Shared lint bundles are fresh and the rules run

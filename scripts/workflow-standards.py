@@ -53,6 +53,8 @@ import subprocess
 import sys
 from typing import TYPE_CHECKING
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import git_safety
 import workflow_yaml
 from workflow_yaml import Finding, escape, find, items, load_yaml, workflow_files
 
@@ -1028,9 +1030,9 @@ def added_lines(root: str, base: str) -> dict[str, set[int]] | None:
     """
     try:
         diff = subprocess.run(
-            ["git", "diff", "--no-color", "--no-ext-diff", "--text", "-U0", "--diff-filter=ACMRD",
+            [*git_safety.git_prefix(), "diff", "--no-color", "--no-ext-diff", "--text", "-U0", "--diff-filter=ACMRD",
              f"{base}...HEAD", "--", ".github/workflows"],
-            cwd=root, capture_output=True, text=True, timeout=60, check=True).stdout
+            cwd=root, capture_output=True, text=True, timeout=60, check=True, env=git_safety.run_env()).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     # A changed workflow is enough. The warning usually sits on a line the diff did not add

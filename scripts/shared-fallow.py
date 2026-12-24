@@ -30,6 +30,9 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import git_safety
+
 MIN_NODE = 22  # fallow's package.json engines
 MAX_ANNOTATIONS = 10  # GitHub shows ten warning annotations per step.
 # fallow takes 1 to 7 s on the estate's repositories (median 2.6 s over 86 pull request runs,
@@ -89,7 +92,9 @@ def run_fallow(fallow: Path, root: Path, config: Path, work: Path, *args: str) -
     `FALLOW_CACHE_DIR` is set unconditionally under `work`, so a `.fallow/` the pull
     request brings along is neither read nor written, and the checkout is left as found.
     """
-    env = {**os.environ, "FALLOW_TELEMETRY": "off", "NO_COLOR": "1", "FALLOW_CACHE_DIR": str(work / "cache")}
+    # The protected environment also reaches any git fallow itself runs (its
+    # base-tree worktree), so a checkout hook or filter cannot run there either.
+    env = {**git_safety.run_env(), "FALLOW_TELEMETRY": "off", "NO_COLOR": "1", "FALLOW_CACHE_DIR": str(work / "cache")}
     if args[:1] == ("audit",):
         # The audit writes the base tree into a temporary worktree. In a partial clone (a sparse
         # checkout) Git would fetch each missing blob lazily, a few at a time, for minutes (t41677).
@@ -223,8 +228,8 @@ def main() -> int:
 
     try:
         if args.base:
-            subprocess.run(["git", "rev-parse", "--verify", f"{args.base}^{{commit}}"], cwd=root, check=True,
-                           capture_output=True, timeout=30)
+            subprocess.run([*git_safety.git_prefix(), "rev-parse", "--verify", f"{args.base}^{{commit}}"], cwd=root, check=True,
+                           capture_output=True, timeout=30, env=git_safety.run_env())
         fallow = args.fallow or install(args.fallow_dir, args.work)
         args.work.mkdir(parents=True, exist_ok=True)
         config = config_for(root, args.fallow_dir, args.work)

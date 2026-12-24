@@ -18,6 +18,12 @@
 #   default 60), GITHUB_SERVER_URL.
 # Exit 0 when nothing of the base tree is missing afterwards (including a full clone),
 # 1 when blobs are still missing.
+#
+# Every git call carries the same protection as scripts/fetch-base.sh
+# (core.hooksPath=/dev/null, core.fsmonitor=false, credential.helper=,
+# core.gitProxy=false, core.askPass=, attributes from the empty tree): the
+# authenticated fetch runs a checkout hook or helper with the token in its
+# environment otherwise (t44702).
 set -uo pipefail
 # Only the authenticated retry needs a header. Keep the raw token out of
 # child environments, including Git's first attempt and its helpers.
@@ -26,8 +32,13 @@ export -n FETCH_TOKEN
 sha="${1:-}"
 [ -n "$sha" ] || exit 1
 
+GIT_SAFE=(git -c core.hooksPath=/dev/null -c core.fsmonitor=false \
+  -c credential.helper= -c core.gitProxy=false -c core.askPass=)
+# Attributes (filters, textconv) come from the empty tree, never the checkout.
+export GIT_ATTR_SOURCE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+
 # A full clone has every blob already.
-[ "$(git config --get remote.origin.promisor 2>/dev/null)" = "true" ] || exit 0
+[ "$("${GIT_SAFE[@]}" config --get remote.origin.promisor 2>/dev/null)" = "true" ] || exit 0
 
 export GIT_TERMINAL_PROMPT=0  # a missing credential fails at once instead of waiting
 seconds="${FETCH_BASE_TIMEOUT:-60}"
@@ -45,14 +56,14 @@ bounded() {
 # Writes the base tree's missing blob ids to $list. GIT_NO_LAZY_FETCH keeps the check
 # itself from fetching the blobs one by one.
 missing() {
-  git ls-tree -r --full-tree --format='%(objecttype) %(objectname)' "$sha" 2>/dev/null \
+  "${GIT_SAFE[@]}" ls-tree -r --full-tree --format='%(objecttype) %(objectname)' "$sha" 2>/dev/null \
     | awk '$1 == "blob" { print $2 }' \
-    | GIT_NO_LAZY_FETCH=1 git cat-file --batch-check='%(objectname)' 2>/dev/null \
+    | GIT_NO_LAZY_FETCH=1 "${GIT_SAFE[@]}" cat-file --batch-check='%(objectname)' 2>/dev/null \
     | awk '$2 == "missing" { print $1 }' >"$list"
 }
 
 fetch() {
-  bounded git -c fetch.negotiationAlgorithm=noop fetch origin --no-tags --no-write-fetch-head \
+  bounded "${GIT_SAFE[@]}" -c fetch.negotiationAlgorithm=noop fetch origin --no-tags --no-write-fetch-head \
     --recurse-submodules=no --filter=blob:none --stdin <"$list" >/dev/null 2>&1
 }
 
