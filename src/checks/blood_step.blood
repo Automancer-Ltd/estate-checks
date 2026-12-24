@@ -58,6 +58,12 @@ fn never_run(r: Run, all: blood_rules.Project, tests: Vec<(str, u64)>, files: Ve
     (out, unknown)
 }
 
+/// The lines of Blood that this pull request adds, and where it began.
+fn lines_since(r: Run, mut from: Parted) -> Vec<Gained> needs { Programs } fails { GitFailed } {
+    from = parted(r)?
+    gained(r.root, from.at, [".blood"])?
+}
+
 fn blood_step(r: Run) -> Ended needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
     if !is_on("INPUT_CHECK_BLOOD") {
         output("findings_count", "0")
@@ -86,8 +92,9 @@ fn blood_step(r: Run) -> Ended needs { Programs, Desk, std.sys.Env, std.sys.Fs, 
     // What fails the job counts wherever it is. A warning on a pull request is for the lines it adds.
     let changed: Vec<Gained> = []
     let compares = r.is_pull()
+    let from = Parted { at: "", known: true }
     if compares {
-        changed = gained(r.root, r.base, [".blood"]) catch { GitFailed { why } => { warn(BLOOD_TITLE, "Git could not say which lines are new ($why), so every finding is shown. A pull request needs checkout with fetch-depth: 0."); compares = false; [] } }
+        changed = lines_since(r, mut from) catch { GitFailed { why } => { warn(BLOOD_TITLE, "Git could not say which lines are new ($why), so every finding is shown. A pull request needs checkout with fetch-depth: 0."); compares = false; [] } }
     }
     let (found, meant) = (Vec<Found>.new(), Vec<Found>.new())
     let failing: u64 = 0
@@ -121,6 +128,7 @@ fn blood_step(r: Run) -> Ended needs { Programs, Desk, std.sys.Env, std.sys.Fs, 
     p.line("")
     p.verdict(v, cover, "No findings in ${cover.read} file(s).", what)
     if found.len() > 0 {
+        if compares { p.doubt(from) }
         p.line("")
         p.of_all(found.len() - failing, told)
         p.table(["Where", "Rule", "What to do"], [[code_cell("${f.path}:${f.line}"), code_cell(f.rule), cell(f.message)] for f in found])

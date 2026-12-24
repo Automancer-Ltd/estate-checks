@@ -13,7 +13,7 @@ test "over HTTPS the token reaches the server that the caller trusts, and gives 
         let w = World.new("private-https", faulty(), PRIVATE_CHANGE.to_vec(), "")?
         w.clone_private("--depth 1")?
         let hub = GitHub { answers: [], repositories: "${w.folder}/remote", spoken: .Trusted }
-        let o = w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", POINT_AT_REMOTE)] })?)
+        let o = w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", WATCHED)] })?)
         assert is_kept("private", o)? && !o.log.contains(TOKEN) && !std.sys.Fs.exists("${w.folder}/saw-token")?
         assert w.heard("remote/heard")?.contains("with the token: /$REPOSITORY.git/git-upload-pack")
 
@@ -28,7 +28,7 @@ test "a server with a certificate that nobody vouches for is told nothing, and t
         let w = World.new("private-unknown", faulty(), PRIVATE_CHANGE.to_vec(), "")?
         w.clone_private("--depth 1")?
         let hub = GitHub { answers: [], repositories: "${w.folder}/remote", spoken: .Unknown }
-        let o = w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", POINT_AT_REMOTE)] })?)
+        let o = w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", WATCHED)] })?)
         assert w.heard("remote/heard")? == "" && !o.log.contains(TOKEN)
         assert is_kept("private-unknown", o)?
 

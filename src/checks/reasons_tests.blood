@@ -14,7 +14,7 @@ test "each engine that cannot be had says why" {
         let made: Vec<Vec<u8>> = []
         for what in ["tar -czf - it", "printf words", "yes junk | head -c 2000 | gzip -c"] {
             let script = "mkdir -p '$folder' && cd '$folder' && printf program > it && $what"
-            made.push(provide { Programs.Live([("PATH", "/usr/bin:/bin")]) } { Programs.run(Call { program: "sh", args: ["-c", script], folder: "/", seconds: 9 })?.out.clone() })
+            made.push(provide { Programs.Live([("PATH", "/usr/bin:/bin")], Door {}) } { Programs.run(Call { program: "sh", args: ["-c", script], folder: "/", seconds: 9 })?.out.clone() })
         }
         let (whole, no_gzip, no_tar) = (made[0].clone(), made[1].clone(), made[2].clone())
         let e = Engine { name: "made-up", version: "1", url: "https://a.example", size: 0, archive: "", sum: sum_of(std.bytes.of_str("program")), member: "it" }

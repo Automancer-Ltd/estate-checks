@@ -7,49 +7,10 @@ struct GitFailed { why: str }
 /// How long git may take over one question about a local repository.
 const GIT_SECONDS: u64 = 60
 
-/// What the checkout or an earlier step of the job may have set, and git would start a program for: hooks, a file watcher, and the housekeeping
-/// that comes after a fetch.
-const QUIET: [(str, str); 4] = [("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"), ("gc.auto", "0"), ("maintenance.auto", "false")]
-
-/// The one door to git: nothing else here starts it, and a test holds that. Whatever is asked, git starts no hook, no watcher, no filter, no diff
-/// program and no text converter, whoever set them. It asks nobody for a password. How it reaches the remote stays as the job set it.
-fn start_git(folder: str, args: Vec<str>, input: str, settings: Vec<(str, str)>, with: Vec<str>) -> Ran needs { Programs } fails { NoStart } {
-    let asked: Vec<str> = []
-    for i in 0..args.len() {
-        asked.push(args[i].clone())
-        if i == 0 && args[0] == "diff" { asked.push("--no-ext-diff"); asked.push("--no-textconv") }
-    }
-    let all = [(k.clone(), v.clone()) for (k, v) in QUIET]
-    // Only a comparison with the files here reads them through filters.
-    if args[0] == "diff" { all.append_move(no_filters(folder)?) }
-    for (k, v) in settings { all.push((k.clone(), v.clone())) }
-    let env: Vec<str> = ["GIT_TERMINAL_PROMPT=0", "LC_ALL=C"]
-    for w in with { env.push(w.clone()) }
-    Programs.run(Call { program: "git", args: asked, folder: folder.clone(), input: input.clone(), with: env, git: all, seconds: GIT_SECONDS })?
-}
-/// Settings that turn off every filter there is a program for. `.gitattributes` in a pull request may name any of them for its files.
-fn no_filters(folder: str) -> Vec<(str, str)> needs { Programs } fails { NoStart } {
-    let said = start_git(folder, ["config", "-z", "--name-only", "--get-regexp", "^filter\\."], "", [], [])?
-    let out: Vec<(str, str)> = []
-    let seen: Set<str> = Set.new()
-    for key in fields(said.out) {
-        let name = key[0..key.rfind(".") ?? key.len()].clone()
-        if !seen.insert(name.clone()) { continue }
-        for part in ["clean", "smudge", "process"] { out.push(("$name.$part", "")) }
-        out.push(("$name.required", "false"))
-    }
-    out
-}
-/// What a program that starts git itself is given, so that its git keeps to the same.
-fn quiet_git(folder: str) -> Vec<(str, str)> needs { Programs } {
-    let all = [(k.clone(), v.clone()) for (k, v) in QUIET]
-    all.append_move(no_filters(folder) catch { NoStart { .. } => [] })
-    all
-}
-
-/// Asks git something about what is here. It fetches nothing for it, and leaves git's own files as they are.
+/// The one door to git for a question about what is here; the other, in `base_step.blood`, fetches. A test holds that there is no third. It
+/// sees the git folder of this run and nothing else, so it starts no program, reaches for nothing, and leaves the checkout as it is.
 fn git(folder: str, args: Vec<str>, input: str) -> Vec<u8> needs { Programs } fails { GitFailed } {
-    let r = start_git(folder, args, input, [], ["GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0"]) catch { NoStart { why } => fail GitFailed { why } }
+    let r = Programs.run(Call { program: "git", args: args.clone(), folder: folder.clone(), input: input.clone(), sees: .Git, seconds: GIT_SECONDS }) catch { NoStart { why } => fail GitFailed { why } }
     if !r.is_ok() {
         fail GitFailed { why: if r.end == .TimeOut { "git ${args[0]} took over $GIT_SECONDS seconds" } else { "git ${args[0]} failed${if r.err.is_empty() { "" } else { ": ${r.err.split("\n")[0]}" }}" } }
     }
@@ -181,15 +142,15 @@ fn parted(r: Run) -> Parted needs { Programs } fails { GitFailed } {
     Parted { at: r.base.clone(), known }
 }
 
-/// The lines each file gains between the point where `base` and this branch parted, and this commit.
+/// The lines each file gains between `from`, where this branch began, and this commit.
 struct Gained { path: str, lines: Vec<(u64, u64)> }
 fn Gained.has(g: Gained, line: u64) -> bool { g.lines.any({ s => line >= s.0 && line < s.0 + s.1 }) }
 
 /// `endings` are those of the files it is asked about, such as `.ts`. `--text` has git show their lines whatever they are: without it, one line
 /// in the pull request's own `.gitattributes`, or a zero byte in a file, hides them.
-fn gained(folder: str, base: str, endings: [str]) -> Vec<Gained> needs { Programs } fails { GitFailed } {
+fn gained(folder: str, from: str, endings: [str]) -> Vec<Gained> needs { Programs } fails { GitFailed } {
     let out: Vec<Gained> = []
-    let asked: Vec<str> = ["diff", "--no-color", "--text", "-U0", "--src-prefix=a/", "--dst-prefix=b/", "--diff-filter=ACMR", "$base...HEAD", "--"]
+    let asked: Vec<str> = ["diff", "--no-color", "--text", "-U0", "--src-prefix=a/", "--dst-prefix=b/", "--diff-filter=ACMR", from.clone(), "HEAD", "--"]
     for e in endings { asked.push("*$e") }
     let diff = git(folder, asked, "")?
     let left: u64 = 0  // lines of the change still to pass over

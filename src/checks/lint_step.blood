@@ -93,9 +93,11 @@ fn lint_step(r: Run) -> Ended needs { Programs, Desk, std.sys.Env, std.sys.Fs, s
     let pull = r.is_pull()
     let changed: Vec<Gained> = []
     let files: Vec<str> = []
+    let from = Parted { at: "", known: true }
     let listed = try {
         if pull {
-            changed = gained(r.root, r.base, SCRIPTS)?
+            from = parted(r)?
+            changed = gained(r.root, from.at, SCRIPTS)?
             // A link is somebody else's file.
             let own: Set<str> = Set.new()
             for t in tracked(r.root)? { let _ = own.insert(t.path.clone()) }
@@ -146,6 +148,7 @@ fn lint_step(r: Run) -> Ended needs { Programs, Desk, std.sys.Env, std.sys.Fs, s
     p.verdict(v, cover, "0 finding(s) $where_.", "${found.len()} finding(s) $where_.")
     if pull {
         annotate_first(found, "Shared lint (warning only)")
+        if found.len() > 0 { p.doubt(from) }
         p.of_all(found.len(), told)
         if in_files > 0 && found.is_empty() { p.line("The changed files hold $in_files older finding(s); none is on an added line.") }
         say("Shared lint: ${found.len()} finding(s) on added lines ($in_files in the changed files).")

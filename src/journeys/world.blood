@@ -70,9 +70,9 @@ fn World.run(w: World, move c: Caller) -> Outcome needs { std.sys.Fs, std.sys.Pr
 fn World.is_tidy(w: World) needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
     for l in w.sh("ls -A temp")?.lines() { if !l.starts_with(".fallow.") { fail NotKnown { what: "the run left $l behind" } } }
 }
-/// Every file and folder of the checkout with its mode, time and contents, and git's own settings and list of files.
+/// Every file and folder of the checkout with its mode, time and contents, and everything in its git folder.
 fn World.checkout(w: World) -> str needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
-    w.sh("(cd work && find . -path ./.git -prune -o -printf '%y %m %s %T@ %p %l\\n' | sort || true; find . -path ./.git -prune -o -type f -readable -print0 | sort -z | xargs -0 -r sha256sum || true; cat .git/config || true; git -c core.fsmonitor=false ls-files -s -v || true) 2>/dev/null")?
+    w.sh("(cd work && find . -path ./.git -prune -o -printf '%y %m %s %T@ %p %l\\n' | sort || true; find . -path ./.git -prune -o -type f -readable -print0 | sort -z | xargs -0 -r sha256sum || true; find .git -printf '%y %m %p %l\\n' | sort || true; find .git -type f -print0 | sort -z | xargs -0 -r sha256sum || true) 2>/dev/null")?
 }
 /// A text without what is another every time: the runner's folder, and the number in the name of a folder that a run makes for itself.
 fn World.steady(w: World, text: str) -> str {

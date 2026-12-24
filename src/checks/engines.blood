@@ -105,7 +105,7 @@ fn unpacked(archive: [u8], e: Engine) -> Vec<u8> fails { EngineFailed } {
 /// fallow keeps a cache, by itself in the repository, copies of the base's files in the temporary folder, and notes in the home folder. All of it is
 /// kept in our own folder: the checkout stays as it was, a cache that came with the repository is not believed, and no source stays behind.
 fn ask(e: Engine, program: str, folder: str, args: Vec<str>) -> Vec<u8> needs { Programs, Desk } fails { EngineFailed } {
-    let r = Programs.run(Call { program: program.clone(), args: args.clone(), folder: folder.clone(), sees: .Nothing, git: quiet_git(folder), with: ["FALLOW_TELEMETRY=off", "FALLOW_CACHE_DIR=${Desk.folder()}/fallow-cache", "TMPDIR=${Desk.folder()}", "XDG_CONFIG_HOME=${Desk.folder()}", "XDG_CACHE_HOME=${Desk.folder()}", "NO_COLOR=1", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0"], seconds: ENGINE_SECONDS, megabytes: .Some(ENGINE_MEGABYTES) }) catch { NoStart { why } => fail EngineFailed { why } }
+    let r = Programs.run(Call { program: program.clone(), args: args.clone(), folder: folder.clone(), sees: .Engine, with: ["FALLOW_TELEMETRY=off", "FALLOW_CACHE_DIR=${Desk.folder()}/fallow-cache", "TMPDIR=${Desk.folder()}", "XDG_CONFIG_HOME=${Desk.folder()}", "XDG_CACHE_HOME=${Desk.folder()}", "NO_COLOR=1"], seconds: ENGINE_SECONDS, megabytes: .Some(ENGINE_MEGABYTES) }) catch { NoStart { why } => fail EngineFailed { why } }
     match r.end {
         .Code { code } if code < 2 => r.out.clone(),
         .Code { code } => {

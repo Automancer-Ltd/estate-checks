@@ -135,17 +135,18 @@ test "a pull request is told of the workflow warnings it adds, and a push of all
 /// Runs one command twice at the same moment, in one temporary folder, and once each alone. The first `git` that is asked for `$AT` waits
 /// until the other run is there too. Says what was not the same.
 const AT_ONCE: str = """
-PATH="$$PWD/fakes:$$PATH"; mkdir -p fakes temp out
+mkdir -p fakes temp out
+# The program gives git none of its own settings, so each run has a git with its name in it.
 cat > fakes/git <<'E'
-#!/bin/bash
 PATH="$${PATH#*:}"
 if [ -n "$$GATE" ]; then case " $$* " in *" $$AT "*) : > "$$GATE/$$WHO"; for i in $$(seq 1000); do [ -e "$$GATE/a" ] && [ -e "$$GATE/b" ] && break; sleep 0.01; done;; esac; fi
 exec git "$$@"
 E
-chmod +x fakes/git
+fake() { mkdir -p "fakes/$$1"; { printf '#!/bin/bash\nWHO=%q GATE=%q AT=%q\n' "$$1" "$$2" "$${AT:-}"; cat fakes/git; } > "fakes/$$1/git"; chmod +x "fakes/$$1/git"; }
 run() { # name, gate, repository, base
   : > "out/$$1.output"; : > "out/$$1.summary"
-  env WHO="$$1" GATE="$$2" GITHUB_WORKSPACE="$$PWD/$$3" INPUT_BASELINE_COMMIT="$$4" EVENT_NAME="$${4:+pull_request}" DEFAULT_BRANCH=main REF_NAME=x ACTION_HOME="$$RELEASE" RUNNER_TEMP="$$PWD/temp" GITHUB_OUTPUT="$$PWD/out/$$1.output" GITHUB_STEP_SUMMARY="$$PWD/out/$$1.summary" timeout 90 "$$RELEASE/bin/Linux-$$RUNNER_ARCH" "$$COMMAND" > "out/$$1.log" 2>&1 && code=0 || code=$$?
+  fake "$$1" "$$2"
+  env PATH="$$PWD/fakes/$$1:$$PATH" GITHUB_WORKSPACE="$$PWD/$$3" INPUT_BASELINE_COMMIT="$$4" EVENT_NAME="$${4:+pull_request}" DEFAULT_BRANCH=main REF_NAME=x ACTION_HOME="$$RELEASE" RUNNER_TEMP="$$PWD/temp" GITHUB_OUTPUT="$$PWD/out/$$1.output" GITHUB_STEP_SUMMARY="$$PWD/out/$$1.summary" timeout 90 "$$RELEASE/bin/Linux-$$RUNNER_ARCH" "$$COMMAND" > "out/$$1.log" 2>&1 && code=0 || code=$$?
   echo "exit $$code" >> "out/$$1.log"
 }
 same() { for k in log output summary; do cmp -s "out/$$1.$$k" "out/$$2.$$k" || { echo "$$COMMAND: $$1 is not $$2 in its $$k"; diff "out/$$1.$$k" "out/$$2.$$k" | head -5; }; done; }
@@ -188,17 +189,17 @@ test "two runs at the same moment in one temporary folder each answer as if alon
 
 /// Two runs that fetch the same base into one shallow checkout. Git lets one in at a time, and turns the other away.
 const FETCHED_AT_ONCE: str = """
-PATH="$$PWD/fakes:$$PATH"; mkdir -p fakes temp out
+mkdir -p fakes temp out
+# The program gives git none of its own settings, so each run has a git with its name in it.
 cat > fakes/git <<'E'
-#!/bin/bash
 PATH="$${PATH#*:}"
 case " $$* " in *" fetch "*) : > "$$GATE/$$WHO"; for i in $$(seq 1000); do [ -e "$$GATE/a" ] && [ -e "$$GATE/b" ] && break; sleep 0.01; done;; esac
 exec git "$$@"
 E
-chmod +x fakes/git
+fake() { mkdir -p "fakes/$$1"; { printf '#!/bin/bash\nWHO=%q GATE=%q AT=%q\n' "$$1" "$$2" "$${AT:-}"; cat fakes/git; } > "fakes/$$1/git"; chmod +x "fakes/$$1/git"; }
 git init -q -b main from; cd from; for i in 1 2 3 4; do seq $$i 3000 > f$$i; git add -A; git commit -qm $$i; done; base="$$(git rev-parse HEAD~2)"; cd ..
 git -C from config uploadpack.allowAnySHA1InWant true
-run() { env WHO="$$1" GATE="$$PWD/gate$$round" GITHUB_WORKSPACE="$$PWD/work$$round" INPUT_BASELINE_COMMIT="$$base" EVENT_NAME=pull_request ACTION_HOME="$$RELEASE" RUNNER_TEMP="$$PWD/temp" timeout 90 "$$RELEASE/bin/Linux-$$RUNNER_ARCH" base > "out/$$1.log" 2>&1 || echo "$$1 ended with $$?"; }
+run() { fake "$$1" "$$PWD/gate$$round"; env PATH="$$PWD/fakes/$$1:$$PATH" GITHUB_WORKSPACE="$$PWD/work$$round" INPUT_BASELINE_COMMIT="$$base" EVENT_NAME=pull_request ACTION_HOME="$$RELEASE" RUNNER_TEMP="$$PWD/temp" timeout 90 "$$RELEASE/bin/Linux-$$RUNNER_ARCH" base > "out/$$1.log" 2>&1 || echo "$$1 ended with $$?"; }
 for round in $$(seq 12); do
   git clone -q --depth 1 "file://$$PWD/from" "work$$round"; mkdir "gate$$round"
   run a & run b & wait

@@ -2,14 +2,18 @@
 namespace checks
 
 /// What a program may see of this one's environment. It never sees a token there: see `inherited`.
-@derive(Copy)
+@derive(Copy, Eq)
 enum Sees {
-    /// All but the tokens: only for `git`, which needs the runner's own settings.
-    Everything
     /// A path, a home and a temporary folder. No token, and nothing the job set.
     Nothing
-    /// The same, and how to get out of this network.
+    /// The same, and a `git` of this run's own before any other: for a program that starts one itself.
+    Engine
+    /// What `Nothing` gives, and how to get out of this network.
     Network
+    /// A path, and the git folder of this run: only for `git`.
+    Git
+    /// All but the tokens this program was given and what the job set for git: only for a `git` that asks the remote in the job's own way.
+    Job
 }
 
 /// One run of another program. It always has a time limit.
@@ -19,10 +23,10 @@ struct Call {
     folder: str
     /// Given on standard input, where no other process can read it. A program that answers before it has read it all gets at most 60 kB.
     input: str = ""
-    sees: Sees = .Everything
+    sees: Sees = .Nothing
     /// Settings it gets on top, or instead of what is there: `NAME=value`.
     with: Vec<str> = []
-    /// Settings for every git that it is or starts. They go in its environment, since a command line can be read by anybody on the machine.
+    /// Settings for a git. They go in its environment, since a command line can be read by anybody on the machine.
     git: Vec<(str, str)> = []
     seconds: u64
     megabytes: Option<u64> = .None
@@ -48,16 +52,19 @@ shareable service Programs {
 const MAX_OUTPUT: u64 = 256_000_000
 
 /// Real programs. A limit on memory is set by the shell that becomes the program.
-layer Programs.Live(move env: Vec<(str, str)>): Programs needs { std.sys.Process, std.sys.Clock } {
+layer Programs.Live(move env: Vec<(str, str)>, move door: Door): Programs needs { std.sys.Process, std.sys.Clock } {
     fn run(c: Call) -> Ran fails { NoStart } {
+        if c.sees == .Git && door.folder.is_empty() { fail NoStart { why: door.lost.clone() } }
         let command = std.sys.command(if c.megabytes.is_some() { "/bin/sh" } else { c.program })
         if c.megabytes is .Some(mb) { for a in ["-c", "ulimit -d ${mb * 1024} && exec \"$$@\"", "sh", c.program.clone()] { std.sys.arg(mut command, a) } }
         for a in c.args { std.sys.arg(mut command, a) }
         std.sys.in_dir(mut command, c.folder)
         std.sys.timeout(mut command, c.seconds * 1_000_000_000)
         let env: Vec<str> = match c.sees {
-            .Everything => ["$k=$v" for (k, v) in env],
             .Nothing => chosen(env, OWN),
+            .Engine => { let all = chosen(env, OWN); set(mut all, "PATH=${door.programs}:${door.path}"); all },
+            .Git => { let all = chosen(env, ["PATH"]); all.append_move(door.sees()); all },
+            .Job => ["$k=$v" for (k, v) in env if !k.starts_with("GIT_")],
             .Network => { let all = chosen(env, OWN); all.append_move(chosen(env, OUTWARD)); all },
         }
         for w in c.with { set(mut env, w) }
@@ -78,17 +85,13 @@ fn set(mut env: Vec<str>, setting: str) {
     env = [e.clone() for e in env if !e.starts_with(name)]
     env.push(setting.clone())
 }
-/// After those that the job itself gave git this way, so that these count.
 fn set_for_git(mut env: Vec<str>, settings: Vec<(str, str)>) {
     if settings.is_empty() { return }
-    let n: u64 = 0
-    for e in env { if e.starts_with("GIT_CONFIG_COUNT=") { n = std.num.parse_u64(e[17..e.len()]) ?? 0 } }
-    for (k, v) in settings {
-        set(mut env, "GIT_CONFIG_KEY_$n=$k")
-        set(mut env, "GIT_CONFIG_VALUE_$n=$v")
-        n += 1
+    for i in 0..settings.len() {
+        set(mut env, "GIT_CONFIG_KEY_$i=${settings[i].0}")
+        set(mut env, "GIT_CONFIG_VALUE_$i=${settings[i].1}")
     }
-    set(mut env, "GIT_CONFIG_COUNT=$n")
+    set(mut env, "GIT_CONFIG_COUNT=${settings.len()}")
 }
 
 fn chosen(env: Vec<(str, str)>, names: [str]) -> Vec<str> { ["$k=$v" for (k, v) in env if names.any({ n => n == k })] }

@@ -476,8 +476,8 @@ test "a summary that cannot be written is said, and the findings are still shown
 fn World.clone_private(w: World, how: str) needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
     let _ = w.sh("mkdir -p remote/made && git clone -q --bare work remote/made/up.git && cd remote/made/up.git && git config uploadpack.allowAnySHA1InWant true && git config uploadpack.allowFilter true && cd ../../.. && rm -r work && git clone -q $how file://$$PWD/remote/made/up.git work")?
 }
-/// The checkout learns the address of the server only now.
-const POINT_AT_REMOTE: str = "for a in \"$$@\"; do if [ \"$$a\" = fetch ] || [ \"$$a\" = ls-remote ]; then git remote set-url origin \"$$REMOTE\"; fi; done; if [ -n \"$${FETCH_TOKEN:-}$${INPUT_TOKEN:-}\" ]; then echo \"$$*\" >> \"$$HOME/saw-token\"; fi; exec git \"$$@\""
+/// A git that notes when a token that a step was given is among its own settings.
+const WATCHED: str = "if env | grep -q -e FETCH_TOKEN= -e INPUT_TOKEN=; then echo \"$$*\" >> \"$$(dirname \"$$0\")/../saw-token\"; fi; exec git \"$$@\""
 
 const PRIVATE_CHANGE: [(str, str); 3] = [("ops/call.sh", "curl https://example.invalid\ncurl https://example.invalid/new\n"), ("src/more.ts", "export const more = 1\n"), ("a b c d e", "not five words of git's\n")]
 
@@ -487,7 +487,7 @@ test "a private repository's base is fetched with the token, which nothing else 
             let w = World.new(name, faulty(), PRIVATE_CHANGE.to_vec(), "")?
             w.clone_private(how)?
             let hub = GitHub { answers: [], repositories: "${w.folder}/remote" }
-            let o = w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", POINT_AT_REMOTE)] })?)
+            let o = w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", WATCHED)] })?)
             assert is_kept(name, o)?
             // A sparse checkout holds only the files at the top. The new call is in one it lacks, and that is said.
             assert o.output("findings-count") == if name == "sparse" { "0" } else { "1" } && o.log.contains("that this checkout does not hold") == (name == "sparse")
@@ -498,7 +498,7 @@ test "a private repository's base is fetched with the token, which nothing else 
         let w = World.new("private-refused", faulty(), [("ops/call.sh", "curl https://example.invalid/new\n")], "")?
         w.clone_private("--depth 1")?
         let hub = GitHub { answers: [], repositories: "${w.folder}/remote" }
-        assert is_kept("private-refused", w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), inputs: [("token", "wrong")], fakes: [("git", POINT_AT_REMOTE)] })?))?
+        assert is_kept("private-refused", w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), inputs: [("token", "wrong")], fakes: [("git", WATCHED)] })?))?
     }
 }
 
@@ -516,7 +516,7 @@ test "no program that the repository or an earlier step set for git is ever star
             w.clone_private(how)?
             let _ = w.sh("$TRAPS; find . -path ./.git -prune -o -type f -exec touch -d '2026-02-02' {} +")?
             let hub = GitHub { answers: [], repositories: "${w.folder}/remote" }
-            let o = w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", POINT_AT_REMOTE)] })?)
+            let o = w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", WATCHED)] })?)
             assert "${o.failed} ${o.output("findings-count")} ${w.sh("sort -u ran 2> /dev/null || true; ls -A .config 2> /dev/null || true")?}" == "false 1 "
             // Git alone does start them, so the traps are real.
             let _ = w.sh("cd work && echo new >> src/a.ts && (git status; git diff; git fetch -q file://$$PWD/../remote/made/up.git main:refs/heads/new; git checkout -q -b other) > /dev/null 2>&1 || true")?

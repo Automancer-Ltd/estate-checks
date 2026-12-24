@@ -18,9 +18,9 @@ wrong-token: could not classify GitHub refused to answer 401, running the full s
 token-with-a-quote: could not classify a request that cannot be written, running the full suite
 token-of-two-lines: could not classify a request that cannot be written, running the full suite
 token-with-a-backslash: could not classify a request that cannot be written, running the full suite
-no-checkout: could not classify git rev-parse failed: fatal: not a git repository or any of the parent directories: .git, running the full suite
+no-checkout: could not classify there is no git repository here, running the full suite
 old-checkout: could not classify the checkout is not the commit under test, running the full suite
-empty-checkout: could not classify git rev-parse failed: fatal: not a git repository or any of the parent directories: .git, running the full suite
+empty-checkout: could not classify there is no git repository here, running the full suite
 git-dies: could not classify git ls-files failed, running the full suite
 first-look-lost: could not classify the first look was not saved, running the full suite
 first-look-damaged: could not classify the first look cannot be read, running the full suite

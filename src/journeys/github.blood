@@ -25,7 +25,8 @@ fn perform_with(hub: GitHub, release: str, folder: str, move c: Caller) -> Outco
     }
     c.env.push("GITHUB_API_URL=$address")
     c.env.push("GITHUB_SERVER_URL=$address")
-    c.env.push("REMOTE=$address/$REPOSITORY.git")
+    // A private repository's address is another one every time.
+    if !hub.repositories.is_empty() { let _ = bash(folder, "git -C work remote set-url origin '$address/$REPOSITORY.git'", ["PATH=${std.sys.Env.var("PATH") ?? ""}", "HOME=$folder", "GIT_CONFIG_NOSYSTEM=1"])? }
     let done = std.sync.Atomic.new(false)
     scope {
         let serving = fork { while !done.load(.SeqCst) { let _: Option<()> = try serve_one(hub, listener) } }

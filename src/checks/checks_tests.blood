@@ -5,8 +5,6 @@ namespace checks
 layer Says(move says: Vec<(str, Ran)>): Programs {
     fn run(c: Call) -> Ran fails { NoStart } {
         for (who, r) in says { if "${paths.file_name(c.program)} ${std.text.join(c.args, " ")}".starts_with(who) { return r.clone() } }
-        // Before a comparison git is asked for its filters. Here it has none.
-        if c.args.contains("--get-regexp") { return Ran { end: .Code { code: 1 }, out: [] } }
         fail NoStart { why: "${paths.file_name(c.program)} could not be started" }
     }
 }
@@ -118,8 +116,8 @@ test "nobody inherits a token that one of the steps was given" {
 
 /// The real thing, with a token among this program's settings.
 test "another program sees no more than it should, and stopping early or saying too much is no answer" {
-    provide { std.sys.Host, Programs.Live([("PATH", "/usr/bin:/bin"), ("HOME", "/h"), ("SECRET", "s"), ("GITHUB_TOKEN", "t"), ("GH_TOKEN", "t"), ("ACTIONS_RUNTIME_TOKEN", "t"), ("INPUT_TOKEN", "t"), ("NODE_OPTIONS", "n"), ("HTTPS_PROXY", "p")]) } {
-        assert seen(.Everything)?.contains("SECRET=s")
+    provide { std.sys.Host, Programs.Live([("PATH", "/usr/bin:/bin"), ("HOME", "/h"), ("SECRET", "s"), ("GITHUB_TOKEN", "t"), ("GH_TOKEN", "t"), ("ACTIONS_RUNTIME_TOKEN", "t"), ("INPUT_TOKEN", "t"), ("NODE_OPTIONS", "n"), ("HTTPS_PROXY", "p")], Door {}) } {
+        assert seen(.Job)?.contains("SECRET=s")
         assert seen(.Nothing)? == "PATH=/usr/bin:/bin\nHOME=/h\n"
         assert seen(.Network)? == "PATH=/usr/bin:/bin\nHOME=/h\nHTTPS_PROXY=p\n"
         assert Programs.run(Call { program: "sh", args: ["-c", "ulimit -d"], folder: "/", seconds: 9, megabytes: .Some(64) })?.text() == "65536\n"
@@ -143,17 +141,17 @@ test "another program sees no more than it should, and stopping early or saying 
 /// Takes only a run that is shown nothing, has both limits, calls nobody, starts no program of the repository through git, and keeps its cache, its
 /// copies of the source and its notes in our folder.
 layer Careful(): Programs {
-    fn run(c: Call) -> Ran fails { NoStart } { if c.sees is .Nothing && c.megabytes == .Some(4_096) && c.seconds == 60 && is_kept_in(c) { ran("fine") } else { fail NoStart { why: "it was given too much" } } }
+    fn run(c: Call) -> Ran fails { NoStart } { if c.sees is .Engine && c.megabytes == .Some(4_096) && c.seconds == 60 && is_kept_in(c) { ran("fine") } else { fail NoStart { why: "it was given too much" } } }
 }
 fn is_kept_in(c: Call) -> bool {
-    ["FALLOW_CACHE_DIR=/desk/fallow-cache", "FALLOW_TELEMETRY=off", "TMPDIR=/desk", "XDG_CONFIG_HOME=/desk", "XDG_CACHE_HOME=/desk", "GIT_NO_LAZY_FETCH=1"].to_vec().all({ w => c.with.contains(w) }) && c.git.any({ s => s.0 == "core.hooksPath" })
+    ["FALLOW_CACHE_DIR=/desk/fallow-cache", "FALLOW_TELEMETRY=off", "TMPDIR=/desk", "XDG_CONFIG_HOME=/desk", "XDG_CACHE_HOME=/desk"].to_vec().all({ w => c.with.contains(w) })
 }
 test "an engine is shown nothing of the job, and has its limits" { assert provide { Paper, Careful() } { ask(SOME, "/x/oxlint", "/", ["-c"])? } == std.bytes.of_str("fine") }
 
 test "an engine runs only when both the archive and the program in it are the reviewed ones" {
     provide { std.sys.Host } {
         let folder = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/engine-test"
-        let tar_ = provide { Programs.Live([("PATH", "/usr/bin:/bin")]) } { Programs.run(Call { program: "sh", args: ["-c", "rm -rf '$folder' && mkdir -p '$folder' && cd '$folder' && printf program > it && tar -czf - it"], folder: "/", seconds: 9 })?.out }
+        let tar_ = provide { Programs.Live([("PATH", "/usr/bin:/bin")], Door {}) } { Programs.run(Call { program: "sh", args: ["-c", "rm -rf '$folder' && mkdir -p '$folder' && cd '$folder' && printf program > it && tar -czf - it"], folder: "/", seconds: 9 })?.out }
         let good = Engine { name: "made-up", version: "1", url: "https://a.example", size: tar_.len(), archive: sum_of(tar_), sum: sum_of(std.bytes.of_str("program")), member: "it" }
         provide { std.sys.Env.Test, Says([("curl", Ran { end: .Code { code: 0 }, out: tar_.clone() })]) } {
             std.sys.Env.Test.set("RUNNER_TOOL_CACHE", folder)
@@ -419,7 +417,9 @@ test "a Blood package says which compiler it needs only when no workspace above 
 test "the token's other form is hidden before git is given it, and nothing is said of a token that is not there" {
     let r = Run { root: "/r", event: "pull_request", base: "base", home: "", owner: "", branch: "", repository: "" }
     for (token, github, want) in [("secret", "true", "::add-mask::eC1hY2Nlc3MtdG9rZW46c2VjcmV0"), ("secret", "", ""), ("", "true", "")] {
-        let said = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, Says([("git ls-remote", ran("https://github.com/o/r\n"))]) } {
+        let said = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, Says([("git ls-remote", ran("https://github.com/o/r\n")), ("git config", ran(""))]) } {
+            std.sys.Fs.make_dir_all("/r/.git")?
+            std.sys.write_text("/r/.git/HEAD", "aaaa\n")?
             std.sys.Env.Test.set("GITHUB_ACTIONS", github)
             assert base_step(r, token) == 0
             std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
@@ -445,15 +445,22 @@ test "fallow that cannot see the repository could not run, and is not skipped or
     assert shut.contains("title=Fallow could not run::the repository's own settings could not be looked at")
 }
 
+fn partial_clone() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/r/.git/objects/pack")?
+    std.sys.write_text("/r/.git/HEAD", "aaaa\n")?
+    std.sys.write_text("/r/.git/objects/pack/pack-a.promisor", "")?
+}
 test "a partial clone whose changes git cannot list says so" {
     let r = Run { root: "/r", event: "pull_request", base: "base", home: "", owner: "", branch: "", repository: "" }
-    let said = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, Says([("git rev-parse", ran("base\n")), ("git config", ran("true\n")), ("git diff", Ran { end: .Killed, out: [] })]) } {
+    let said = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, Says([("git rev-parse", ran("base\n")), ("git config", ran("")), ("git ls-remote", ran("")), ("git diff", Ran { end: .Killed, out: [] })]) } {
+        partial_clone()?
         let _ = base_step(r, "")
         std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
     }
     assert said.contains("Could not see which old files this partial clone left out")
     // The changed files are listed. Only the commits in between are not, which other checks say for themselves.
-    let half = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, InTurn([ran("base\n"), ran("true\n"), ran("base\n"), ran(""), ran(""), ran(""), Ran { end: .Killed, out: [] }]) } {
+    let half = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, InTurn([ran("base\n"), ran(""), ran("head\n"), ran(""), ran("base\n"), ran(""), ran(""), ran(""), Ran { end: .Killed, out: [] }]) } {
+        partial_clone()?
         let _ = base_step(r, "")
         std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
     }

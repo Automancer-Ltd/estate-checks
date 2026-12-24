@@ -26,8 +26,8 @@ install-timeout-count: 0
 Workflow standards: 0 warning(s) across 1 workflow file(s).
 workflow-standards-count=0
 ## Run Shared Lint
-Shared lint: no JavaScript or TypeScript files to check.
 shared-lint-count=0
+::warning title=Shared lint could not run::git could not list the files to check (the pull request's base is not in this checkout). A pull request needs checkout with fetch-depth: 0.
 ## Run Fallow
 Fallow: no package.json at the repository root; skipped.
 fallow-count=0
@@ -50,7 +50,9 @@ Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `p
 
 Every warning is shown, old ones too, since they could not be compared with the base: the pull request's base is not in this checkout. A pull request needs checkout with fetch-depth: 0.
 
-:heavy_minus_sign: **Shared lint: nothing to check.** There is no JavaScript or TypeScript among the changed files.
+## Estate Checks: Shared lint
+
+:warning: **The check could not run:** git could not list the files to check (the pull request's base is not in this checkout). A pull request needs checkout with fetch-depth: 0.
 
 :heavy_minus_sign: **Fallow: nothing to check.** This repository has no `package.json` at its root.
 
