@@ -18,6 +18,8 @@ Each line has a number, so the rebuild can be checked against it.
 | P6 | Nothing is installed or run unless its exact content is pinned here, and nothing about the repository is sent out |
 | P7 | The scanned repository's own code, scripts and lint settings are never run. fallow alone reads the repository's `.fallowrc.json` |
 | P8 | A run leaves the checkout and git's settings as they were. Only `.git` gains the commits that a comparison needs |
+| P9 | A check says "passed" only when it read every file it is for. Its words, their level and the job's result always agree |
+| P10 | Runs at the same moment, on one machine or in one checkout, each answer as if alone |
 
 ## What callers depend on
 
@@ -35,7 +37,7 @@ Entry points: `estate-checks@v1`, `/tier@v1`, `/disk-ready@v1` and `/fallow@v1`.
 | I6 | root | `token` | the job's token | Only for fetching the base commit |
 | I7 | root | `rules-path`, `semgrep-version` | empty | Left from Semgrep. The first makes the calls check say that it could not run; the second is ignored |
 | I8 | tier | `docs-paths`, `docs-exclude`, `docs-include`, `full-paths`, `test-globs` | built-in lists | What counts as documentation, as always-full, and as a test |
-| I9 | tier | `small-max-files`, `small-max-lines`, `core-max-tests` | 3, 50, 30 | Limits of a small change |
+| I9 | tier | `small-max-files`, `small-max-lines`, `core-max-tests` | empty, which means 3, 50 and 30 | Limits of a small change. The numbers stand in one place, the program |
 | I10 | tier | `sparse-checkout`, `sparse-checkout-cone-mode` | empty, `true` | Passed to the checkout that `tier` makes when it needs one |
 | I11 | tier | `ci-full`, `token`, `job-name` | empty, the job's token, `ci tier` | Force the full suite; read the API; `job-name` is old and has no effect |
 | I12 | disk-ready | `timeout`, `path` | 180, the workspace | How long to wait, and for which folder |
@@ -141,6 +143,7 @@ Decided here with the more ambitious choice, and easy to change:
 | Files that a sparse checkout leaves out are counted out loud, also in the install check. They fail nothing | Fail the install check for them |
 | A changed document is `standard` when a sparse checkout left out code that may read it. Two of the 84 repositories run more tests for it | Pass over what is not there, as before |
 | Two rules for Blood code fail the job, in every repository that has such code | Only warn |
+| A pull request gets only the workflow warnings it adds, as with the other checks (P4) | Every warning of a file it touches, as before |
 | Hanging calls are looked for in tracked files only | Also in what an earlier step of the job made, as Semgrep did |
 | `execSync` and `execFileSync` with no time limit are not found, as before | Add them, which would warn in many repositories at once |
 | oxlint and fallow stay as outside programs. [DESIGN.md](DESIGN.md#oxlint-and-fallow-outside-programs) has both views | Rebuild their rules here one day |

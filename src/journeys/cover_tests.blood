@@ -106,6 +106,11 @@ test "a pull request is told of the workflow warnings it adds, and a push of all
             let all = match what { "one rule more" => "9", "one workflow more" | "a file that becomes a workflow" => "12", _ => "8" }
             assert "$what, all: ${whole.output("workflow-warnings-count")}" == "$what, all: $all"
         }
+        // The base went on without this branch, and has no such file any more. What this branch had from it is still not new.
+        let w = World.new("standards-parted", before, [(".github/workflows/bad.yml", BAD_WORKFLOW.replace("curl https://example.invalid", "echo two"))], "")?
+        w.base = w.sh("cd work; git commit-tree -p HEAD~1 -m on \"$$(git mktree < /dev/null)\"")?.trim().clone()
+        let o = w.run(Caller { event: w.pull(), inputs: [("check-fallow", "false"), ("check-lint", "false"), ("check-installs", "false")] })?
+        assert "${o.output("workflow-warnings-count")}\n${o.log}" == "0\n${o.log}"
     }
 }
 
@@ -183,6 +188,10 @@ for round in $$(seq 12); do
   git -C "work$$round" cat-file -e "$$base" || echo "round $$round: no base"
   [ "$$(wc -l < "work$$round/.git/shallow")" = 2 ] || echo "round $$round: more was fetched than the base"
 done
+# The same every time: another git holds the lock for a second.
+round=alone; git clone -q --depth 1 "file://$$PWD/from" "work$$round"; mkdir "gate$$round"; : > "gate$$round/b"; : > "work$$round/.git/shallow.lock"
+(sleep 1; mv "work$$round/.git/shallow.lock" out/lock) & run a; wait
+[ "$$(wc -l < "work$$round/.git/shallow")" = 2 ] || echo "it did not wait for the lock"
 ls -A temp
 """
 

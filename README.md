@@ -33,6 +33,10 @@ there says so and checks nothing.
 A check that could not run, or a file that could not be read, is always a warning that says "could not", and never looks like a clean result.
 The summary also says which checks did not run, and why. One check that fails does not stop the others.
 
+Each check's part of the summary begins with one of five words. **Passed** means that every file it is for was read. **Not all checked** means that
+nothing was found and some files were not read, such as those a sparse checkout leaves out. **Nothing to check** means that there was no such file.
+**Warning only** and **Failed** come with findings, and only **Failed** ends the job. Whatever was not read is counted, also beside findings.
+
 ### Inputs
 
 | Input | Default | What it does |
@@ -42,7 +46,7 @@ The summary also says which checks did not run, and why. One check that fails do
 | `exclude-test-paths` | `*.test.*, *_test.py, tests/**, __tests__/**` | Test files to leave out of the calls check. Set it to nothing to read them too |
 | `baseline-commit` | the pull request's base | The commit to compare with |
 | `check-workflows`, `check-installs`, `check-lint`, `check-fallow`, `check-blood` | `true` | `false` switches that check off |
-| `token` | the job's own | Used once, by `git`, to fetch the base commit when the checkout lacks it. It is never written down or shown to another program |
+| `token` | the job's own | Used once, by `git` and over HTTPS, to fetch the base commit when the checkout lacks it. It is never written down or shown to another program |
 | `semgrep-version` | | No longer used, and ignored |
 | `rules-path` | | No longer used. Setting it makes the calls check say that it could not run |
 
@@ -90,7 +94,9 @@ exclusions are for code that runs in a browser.
 
 ### Workflow files
 
-Warnings about `.github/workflows`. On a pull request it runs only when the change touches them.
+Warnings about `.github/workflows`. A pull request gets only those it adds: a file it touches is compared with the same file before the change,
+by rule, job and step, so moving or renaming old work warns of nothing. When the base is not there to compare with, it gets them all, and that is
+said. Any other event gets every warning.
 
 | Rule | What is wrong |
 |---|---|
@@ -150,7 +156,8 @@ A command inside `timeout 300 ...` is fine. An exception is a row, with its reas
 263 rules for JavaScript and TypeScript, warnings only: 219 of [oxlint](https://oxc.rs)'s own, run by oxlint, and 44 about types, Effect and
 tests from the [Rat Stack](https://github.com/joelhooks/rat-stack), which this program runs itself. [docs/blood/RULES.md](docs/blood/RULES.md)
 lists the 44, and [licences/README.md](licences/README.md) says whose they were. On a pull request only added lines count. Your own lint
-settings are not used here, and `oxlint-disable` and `eslint-disable` comments work as usual.
+settings are not used here, and `oxlint-disable` and `eslint-disable` comments work as usual. A script that is not UTF-8 text gets our 44 rules or
+none, and is named.
 
 ### Dead code, duplication and complexity
 

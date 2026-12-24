@@ -34,7 +34,13 @@ Each is a package under `src/`, and only the last two touch the world.
 | `journeys` | Tests only: a small stand-in for GitHub's runner that reads the real manifests and runs all four actions |
 
 - **Every other program starts in one place**, the service `Programs`. A test can make any of them fail, stop half way, or never end.
-- **Wrong states are hard to write.** A file nobody could read is part of the answer (`Readings.unread`), so a step has to say it.
+- **Wrong states are hard to write.** Each step fills in one `Cover`: files read, absent and unreadable, and what else is unknown. One function
+  makes a `Verdict` of that and the findings, and the log, the summary, their level and the exit code all come from it. Only a whole cover gives
+  "passed".
+- **A run writes in its own folder**, the service `Desk`, under a name that no other run has, and takes it away at the end. The one file that must
+  outlive a step, the first look of `tier`, has a folder of its own, and its name goes to the second step as an output.
+- **Each project is indexed once.** `Project` holds the packages, folders and workspaces of all Blood code, and the workers share it. A source
+  is held once: a comparison keeps short keys of the calls and findings, not a second text.
 - **`cheaper` needs proof.** See [Tier](#tier).
 
 ## The three outside engines
@@ -84,7 +90,8 @@ lines and cannot see arguments.
 file was left out. It cannot say what line a value is on, so 80 lines of ours work that out: right for all 340,723 values.
 
 **Pull requests** compare as before: a finding is new unless the base has one with the same rule on the same text. Both sides are read by the
-same code. A renamed file is compared with its old self. 346 pull requests rebuilt from history went through both: 171 findings in both,
+same code, and equal ones are counted, so a third copy of an old call is one new finding. **Workflow findings** are matched by rule and by the
+names of the job and step; then by the place of the step in its job; then by the text of the whole job, for a job with another name. A renamed file is compared with its old self. 346 pull requests rebuilt from history went through both: 171 findings in both,
 one only in Semgrep (a limit on a continued line), and one only here (`promisify(execFile)`).
 
 ## How the program reaches the runner
@@ -162,6 +169,7 @@ Workflow files and source come from the pull request.
 | Crash the reader | Reading happens in a worker process. If it dies, that file is reported as unread and a new worker takes the rest |
 | Write its own log commands | One function writes annotations. It escapes `%`, line ends, `:` and `,` in every part: path, title and message |
 | Break the summary | One function writes table cells. It escapes pipes, line ends and markup, and stops at 1 MB, GitHub's limit |
+| Look harmless to `tier` | Every changed source, and every document that code reads, needs a test or a reason of its own. A kind of file nobody knows is `standard` |
 | Bring settings or results along that hide what it adds | oxlint gets our settings only, and no `.eslintignore`. git shows changed lines whatever `.gitattributes` says. fallow's cache is kept in our own folder. fallow does obey `.fallowrc.json` and `.gitignore`, and only ever warns |
 | Plant an output | Outputs are written one per line from typed values. `reason` keeps its narrow alphabet |
 | Hide a finding | Only by the comments under S1 to S3 and S6, which a reviewer sees |
@@ -217,7 +225,7 @@ Properties, over made-up repositories, changes and API answers:
 1. Adding a file to a change never makes the tier cheaper.
 2. Any one failure, at any call, gives `standard`. So does a file that is there and cannot be read, and a program, setting, list or test that
    the search needed and the checkout does not hold. Data that is left out is passed over. So is a list over 2 MB, as before.
-3. `core` lists every test that names a changed file.
+3. `core` lists every test that names a changed file, or that names a program which reads a changed document. Every changed file must have one.
 4. `none` for documents means no other tracked file uses their paths.
 5. A pass is reused only for the same tree, repository, workflow file and conclusion, all read fresh from GitHub. The run's notice says which
    tier it was. Any step can print a notice, so where two with that title differ, neither counts.
@@ -270,6 +278,7 @@ Nothing they write, and no name they read. [BESIDE-TODAY.md](BESIDE-TODAY.md) ha
 | Files over 1 MB | Read now. Semgrep passed over them without a word |
 | Files a sparse checkout leaves out | Still not read, and now counted in the summary and the log |
 | Files that Git does not track | Not read by any check. Semgrep looked for hanging calls in them. In a job, they are what an earlier step made |
+| Workflow warnings on a pull request | Only those it adds. Before, every warning of a file it touched |
 | Text that is not UTF-8 | Named as not read, when it is UTF-16 or the reader cannot get through it |
 | A step that fails | The checks after it still run |
 | Blood code | A check of its own, which two of its rules can fail |
@@ -283,6 +292,10 @@ Nothing they write, and no name they read. [BESIDE-TODAY.md](BESIDE-TODAY.md) ha
 
 - **The contract is data.** `contract/` holds what the version before said about made-up code: every rule, every pattern, every tier. The
   program must say the same, except where a listed change says otherwise.
+- **The token.** Two journeys use real HTTPS, with a made-up server and certificate: git and `curl` bring the token to the server that the
+  caller trusts, and tell one that nobody vouches for nothing at all.
+- **Runs at once.** Every command is started twice at the same moment in one temporary folder, on the same repository and on two, and must
+  say what it says alone. Two runs also fetch one base into one shallow checkout: git turns one away, which asks again.
 - **Whole answers.** `contract/journeys/` holds the log, summary, outputs, steps and result of all four actions on made-up repositories, word
   for word. The tests read the real manifests and run the real release.
 - **Failures.** Git, `curl`, oxlint, fallow and the readers are each made to die, lie, stop half way and never end.
