@@ -315,9 +315,11 @@ Nothing they write, and no name they read. [BESIDE-TODAY.md](BESIDE-TODAY.md) ha
   read, which rows are kept. A test failed for each.
 - **The 84 repositories** went through both versions, whole and as pull requests rebuilt from their history. Only totals are published.
 
-## CI for this repository
+## How this repository is checked
 
-`tools/check` is the one command, before a push and in CI. CI has one job, `check`. It always reports, and builds the program once.
+Nothing starts by itself on GitHub. `tools/prove`, which the file `.proved` names, takes the pushed commit into a clean folder on a machine of ours, never one from somebody
+else's fork, and the result stands on the commit as the status `proved`. It looks for secrets in every commit, runs `tools/check`, which is also the one
+command before a push, and lets the new program check this repository. What only GitHub has stays as one workflow that a person starts.
 
 | Proof | Protects | Runs |
 |---|---|---|
@@ -326,12 +328,12 @@ Nothing they write, and no name they read. [BESIDE-TODAY.md](BESIDE-TODAY.md) ha
 | All four actions, from their manifests, over made-up repositories | The contract with callers | Always |
 | `disk-ready` on sixteen made-up machines | The wait | Always |
 | `verify-release` on eleven made-up releases | That a wrong release is refused | Always |
-| The four actions on GitHub's own runner | That the stand-in runner tells the truth | Always, from the trial release |
-| Both programs built again and compared | `v1` | Before `v1` moves: the workflow "Prove a release" |
+| The actions on GitHub's own runner, X64 and Arm | That the stand-in runner tells the truth | By hand: the workflow "On GitHub's machines" |
+| Both programs built again and compared | `v1` | Before `v1` moves: the same workflow, with `release` |
 | Old against new on 84 repositories | The same findings | By hand: it needs private code |
 
-On four processors of a busy rented machine `tools/check` takes about 80 s with nothing kept, and about 40 s with Blood's store from the run before,
-which CI keeps. CI must stay under 2 minutes in its one job. What takes longer, such as the 84 repositories, is one command on a machine of our own.
+On four processors of a busy rented machine `tools/check` takes about 80 s with nothing kept, and about 40 s with Blood's store from the run before.
+It must stay under 2 minutes. What takes longer, such as the 84 repositories, is a command of its own.
 
 ## Moving over, and back
 

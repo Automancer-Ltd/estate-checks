@@ -1,56 +1,50 @@
-name: CI
+name: On GitHub's machines
 
+# Started by hand only. Every pull request is proved by tools/prove on a machine of ours. This is for what only GitHub has: the real runner, on both
+# kinds of processor, and a clean machine that builds a release again and compares every byte, before anyone moves v1. It can only read.
 on:
-  pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: A release's tag, branch or full commit, to build again and compare. Empty tries this commit's four actions instead
+        required: false
+        type: string
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.release }}
 
 permissions:
   contents: read
 
 jobs:
-  # The one required check. It always reports, and nothing in it can be skipped without saying so.
-  check:
-    name: check
-    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+  actions:
+    if: ${{ inputs.release == '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 20
-    env:
-      # What is kept between runs must work on whichever processor the next run gets.
-      BLOOD_CPU: generic
     steps:
-      # The published one: this checkout holds no program yet.
-      - uses: Automancer-Ltd/estate-checks/disk-ready@v1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Fetch actionlint and gitleaks
+      - name: Fetch actionlint
         timeout-minutes: 3
         run: |
+          kind=amd64 sum=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          [ "$RUNNER_ARCH" = X64 ] || kind=arm64 sum=325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6
           mkdir "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
-          get() { # <address> <sum> <program>
-            curl --fail --silent --show-error --location --max-time 40 --retry 3 --retry-all-errors -o "$3.tar.gz" "https://github.com/$1"
-            echo "$2  $3.tar.gz" | sha256sum --check --quiet
-            tar -xzf "$3.tar.gz" "$3"
-          }
-          get rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 actionlint
-          "$GITHUB_WORKSPACE/scripts/fetch-gitleaks.sh" 8.30.1 "$PWD"
+          curl --fail --silent --show-error --location --max-time 40 --retry 3 --retry-all-errors -o a.tar.gz "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_$kind.tar.gz"
+          echo "$sum  a.tar.gz" | sha256sum --check --quiet
+          tar -xzf a.tar.gz actionlint
           echo "$PWD" >> "$GITHUB_PATH"
-      - name: Scan every commit for secrets
-        run: scripts/scan-secrets.sh
       - uses: anomalyco/blood/.github/actions/setup-blood@aca318dd3399d2e5fd63f1c4ac201eb34419c615 # v0.0.20
-      # What Blood has built and proved before. It runs a proof again when the code under it changed, and says "cached" when not.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .blood
-          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('workspace.blood', 'package.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('workspace.blood', 'package.lock') }}-
       - name: Every proof
         run: blood pkg fetch && tools/check trial-release
       # The real runner, with the trial release that was just proved, on this repository.
+      - uses: ./trial-release/disk-ready
       - uses: ./trial-release
         id: ours
       - name: Every check gave a count
@@ -59,12 +53,25 @@ jobs:
         run: |
           echo "$COUNTS"
           [[ "$COUNTS" =~ ^[0-9]+(\ [0-9]+){5}$ ]]
-      # It only ever grows. Past 1 GB it is not kept, and the next run starts from an older one or from nothing: about twice the time.
-      - id: store
-        if: ${{ !cancelled() }}
-        run: echo "small=$([ "$(du -sm .blood | cut -f1)" -lt 1000 ] && echo yes)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ !cancelled() && steps.store.outputs.small == 'yes' }}
+
+  release:
+    if: ${{ inputs.release != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: .blood
-          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('workspace.blood', 'package.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: anomalyco/blood/.github/actions/setup-blood@aca318dd3399d2e5fd63f1c4ac201eb34419c615 # v0.0.20
+      - name: Fetch LLVM 21
+        timeout-minutes: 5
+        run: |
+          curl --fail --silent --show-error --max-time 30 --retry 3 https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/llvm.asc > /dev/null
+          echo "deb https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update -qq && sudo apt-get install -qq --no-install-recommends clang-21 lld-21
+      - env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          git fetch --quiet origin "$RELEASE"
+          tools/verify-release "$(git rev-parse FETCH_HEAD)"

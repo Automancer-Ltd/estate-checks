@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tools/check [new folder]: everything to prove before a push, side by side, in one command. CI runs this same file.
+# tools/check [new folder]: everything to prove before a push, side by side, in one command. tools/prove runs this same file.
 # It builds the program once, leaves a trial release in the folder (a passing one if none is named), and drives that.
 # A proof whose code has not changed since it last passed is not run again: Blood keeps the verdict, and says "cached".
 set -uo pipefail

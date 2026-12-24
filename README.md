@@ -205,7 +205,7 @@ It waits until the disk is there, for `timeout` seconds at most (180), and then 
 
 ## Work on it
 
-You need Blood 0.0.20, a C compiler (`clang`), `shellcheck` and `actionlint`. One command proves everything before a push, and CI runs the same:
+You need Blood 0.0.20, a C compiler (`clang`), `shellcheck` and `actionlint`. One command proves everything before a push:
 
 ```sh
 tools/check
@@ -214,13 +214,16 @@ tools/check
 [docs/blood/PRODUCT.md](docs/blood/PRODUCT.md) says what must stay true, and [docs/blood/DESIGN.md](docs/blood/DESIGN.md) how it is built and
 proved. To try your copy on another repository: `tools/build /tmp/release trial`, then `/tmp/release/bin/Linux-X64 check <folder> [base commit]`.
 
+`tools/prove` in a copy of a pushed commit does the same in a clean folder, with every commit searched for secrets. `.proved` names it, and its
+result stands on the commit as the status `proved`. No workflow starts by itself: a pull request waits for no machine of GitHub's.
+
 ### Releases
 
 A merge changes nothing for callers. Moving `v1` does, at once.
 
 1. On `main`, run `tools/release`. It builds both programs and makes one commit on top of the source, on the local branch `release`. This needs
    LLVM 21.1.8. Push the branch.
-2. Run the workflow "Prove a release" with `release`. A clean machine builds it again from its source and compares every byte.
+2. Run the workflow "On GitHub's machines" with `release`. A clean machine builds it again from its source and compares every byte.
    `tools/verify-release <tag or commit>` does the same anywhere, for any release made this way.
 3. In a repository of your own, open a pull request that uses all four actions at that commit. Read their results, and close it.
 4. Write down where `v1` is: `git ls-remote origin refs/tags/v1`. Tag the commit with the next number, publish its release, and check that it
