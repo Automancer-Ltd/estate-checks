@@ -199,6 +199,23 @@ class SharedLint(unittest.TestCase):
                 counts.append(len(warnings))
         self.assertEqual(len(set(counts)), 1)
 
+    def test_added_lines_in_oddly_named_files(self):
+        """t44616 item 4: git C-quotes `+++` names (backslash, quote, tab, non-ASCII) and
+        oxlint reports a backslash name with a slash; added lines must still match."""
+        for name in ("src/we\\ird.ts", 'src/we"ird.ts', "src/we ird.ts", "src/we\tird.ts", "src/caf\u00e9.ts"):
+            with self.subTest(file=name):
+                root = self.repo({name: "export const a = 1\n"})
+                base = git(root, "rev-parse", "HEAD")
+                with open(os.path.join(root, name), "a", encoding="utf-8") as out:
+                    out.write(ADDED)
+                git(root, "commit", "-qam", "change")
+                proc, _ = self.run_check(root, base)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                warnings = [line for line in proc.stdout.splitlines() if line.startswith("::warning ")]
+                self.assertTrue(warnings, proc.stdout)
+                self.assertTrue(all("no-chained-type-assertions" in w or "require-safety" in w for w in warnings), warnings)
+                self.assertIn("shared-lint-count=3", proc.stdout)
+
     def test_every_configured_rule_loads(self):
         with open(os.path.join(LINT, "oxlint.json"), encoding="utf-8") as handle:
             configured = len(json.load(handle)["rules"])

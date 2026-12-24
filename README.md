@@ -282,7 +282,9 @@ estate aims at, so its design is checked by a machine instead of remembered from
   `.eslintignore` hides nothing either (`--ignore-path=/dev/null`): files listed for this check are checked
   under the estate config's own `ignorePatterns` only. What a pull request adds cannot be hidden by what else
   it adds — the added-line diff is read with `git diff --text`, so a `*.ts -diff` line in `.gitattributes`
-  or a zero byte in a file does not hide new lines either (t44616).
+  or a zero byte in a file does not hide new lines either (t44616). A name git C-quotes on the `+++` line
+  (a backslash, quote, tab or non-ASCII character) is unquoted, and oxlint's slash-normalised spelling of a
+  backslash name is matched back, so oddly named files keep their findings too.
 
 ### What is in it
 
