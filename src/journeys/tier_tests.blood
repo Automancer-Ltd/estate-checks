@@ -235,6 +235,12 @@ test "a push uses the pass of its own workflow on the same tree again, and no ot
             assert "$workflow ${o.output("tier")}" == "$workflow $want"
             if want == "none" { assert is_kept("tier-merged", o)? }
         }
+        // The same pass, but the push went to another branch than the default one.
+        let w = World.new("tier-merged-elsewhere", tested(), [], "")?
+        let elsewhere = PUSH.replace("refs/heads/main", "refs/heads/side")
+        assert elsewhere != PUSH
+        let o = w.tier(merged(real), Caller { event_name: "push", event: elsewhere, env: ["GITHUB_WORKFLOW_REF=$REPOSITORY/.github/workflows/ci.yml@refs/heads/side"] })?
+        assert o.output("tier") == "standard" && o.output("reason").contains("event push always runs the full suite")
         // The same answers with one thing wrong in one of them: each time the pass is another's, or no pass.
         for (name, path, from, to) in [
             ("another-tree", "git/commits/branch", TREE, "another"),
