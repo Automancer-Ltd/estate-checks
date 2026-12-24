@@ -47,20 +47,29 @@ pub fn unbounded(move bytes: Vec<u8>, language: Language, limits: Limits) -> Vec
     [c.clone() for c in found if !silenced(kept, c)]
 }
 
-/// Whether `nosemgrep`, or `nosemgrep: rule`, is on the call's first line, or alone on the line above.
+/// Whether `nosemgrep`, or `nosemgrep: rule`, in small letters or capitals, is on the call's first line, or alone on the line above.
 fn silenced(s: [u8], c: Call) -> bool {
     let a = source.line_start(s, c.at)
     if silences(source.text(s, a, source.line_end(s, c.at)), c.rule, false) { return true }
     a > 0 && silences(source.text(s, source.line_start(s, a - 1), a - 1), c.rule, true)
 }
 fn silences(line: str, rule: str, alone: bool) -> bool {
-    let i = line.find(" nosem") ?? line.len()
+    let small = source.lower(line)
+    // Beside code it needs a space before it. Alone means that nothing but the marks of a comment comes first.
+    let i = small.find(if alone { "nosem" } else { " nosem" }) ?? line.len()
     if i == line.len() { return false }
-    // Alone means that nothing but the marks of a comment comes first.
     if alone { for j in 0..i { if source.is_word(line.byte(j)) && line.byte(j) != '_' { return false } } }
-    let rest = line[i + 6..line.len()].clone()
-    if rest.starts_with("grep") { rest = rest[4..rest.len()].clone() }
-    !rest.starts_with(":") || rest.contains(rule)
+    let from = if alone { i + 5 } else { i + 6 }
+    if small[from..small.len()].starts_with("grep") { from += 4 }
+    let mark = source.at(line, from)
+    if mark != ':' && mark != '=' { return true }
+    // Names, split by commas. The first word of each is the name, and what follows it is the reason.
+    let names = [n.trim().clone() for n in line[from + 1..line.len()].clone().split(",") if n.trim().len() > 0]
+    names.is_empty() || names.any({ n => is_named(n, rule) })
+}
+fn is_named(said: str, rule: str) -> bool {
+    let word = said.split(" ")[0].replace("\"", "")
+    word == rule || word == "rules.$rule"
 }
 
 /// The calls that a change adds: those here beyond the ones the base already had, by rule and by the lines they are on.

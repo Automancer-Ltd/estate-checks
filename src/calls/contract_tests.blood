@@ -32,3 +32,16 @@ test "every marked call is found, and nothing else is" {
     }
 }
 fn told(name: str, move all: Vec<str>) -> str { all.sort(); "$name: ${std.text.join(all, ", ")}" }
+
+/// What Semgrep did with a finding when this was said beside it, and when it was said alone on the line above.
+@derive(std.Json)
+struct Silence { comment: str, beside: bool, above: bool }
+
+test "a comment silences what it silenced before, however it is written" {
+    let all = provide { std.sys.Host } { std.json.decode<Vec<Silence>>(std.sys.Fs.read_text("contract/calls/silences.json")?)? }
+    assert all.len() > 50
+    for c in all {
+        assert "${c.comment}: ${silences("requests.get(x)  # ${c.comment}", "python-requests-no-timeout", false)}" == "${c.comment}: ${c.beside}"
+        assert "${c.comment}: ${silences("# ${c.comment}", "python-requests-no-timeout", true)}" == "${c.comment}: ${c.above}"
+    }
+}
