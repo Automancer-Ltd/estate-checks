@@ -7,8 +7,6 @@ const LINT_HEADING: str = "Estate Checks: Shared lint"
 const OXLINT_RULES: u64 = 219
 /// Files for one run of oxlint, well within what a command line holds.
 const FILES_AT_ONCE: u64 = 400
-/// Files over this are left to oxlint alone. A bundle of four megabytes takes our rules three seconds, and more is not in proportion.
-const MAX_LINTED: u64 = 5_000_000
 
 @derive(Copy, std.Json)
 struct OxSpan { offset: u64 = 0, line: u64 = 0 }
@@ -78,18 +76,17 @@ fn lint_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.St
         if pull { changed = gained(r.root, r.base)?; for g in changed { files.push(g.path.clone()) } } else { for t in tracked(r.root)? { files.push(t.path.clone()) } }
     }
     if listed is .Err(e) { return lint_failed("git could not list the files to check (${e.why}). A pull request needs checkout with fetch-depth: 0.") }
-    let (large, absent) = (0u64, 0u64)
+    let absent: u64 = 0
     let scripts: Vec<str> = []
     let jobs: Vec<Job> = []
     files.sort()
     for f in files {
         if is_left_out(f, excludes) { continue }
-        let .Some(size) = size_of("${r.root}/$f") else { if is_script(f) { absent += 1 }; continue }
+        if size_of("${r.root}/$f").is_none() { if is_script(f) { absent += 1 }; continue }
         if is_script(f) {
             scripts.push(f.clone())
             // Bundles named `.min.` are nobody's source. oxlint skips them too.
             if paths.file_name(f).contains(".min.") { continue }
-            if size > MAX_LINTED { large += 1; continue }
             jobs.push(Job { asks: .Lint, path: f.clone() })
         } else if is_blood_manifest(r.root, f) { jobs.push(Job { asks: .Manifest, path: f.clone() }) }
     }
@@ -101,15 +98,15 @@ fn lint_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.St
     all.append_move(ours.found)
     let in_files = all.len()
     let found = if pull { [f.clone() for f in all if changed.any({ g => g.path == f.path && g.has(f.line) })] } else { all }
-    found.sort_by({ a, b => if a.path == b.path { a.line.cmp(b.line) } else { a.path.cmp(b.path) } })
+    in_order(mut found)
     let counts = tally([f.rule.clone() for f in found])
     let p = Page.titled(LINT_HEADING)
     p.line("Automancer's shared rules. **Warning only; this never blocks.**")
     p.line("")
     if pull {
-        for i in 0..std.num.min(found.len(), SHOWN) { annotate(.Warning, found[i].path, found[i].line, "Shared lint (warning only): ${found[i].rule}", found[i].message) }
+        annotate_first(found, "Shared lint (warning only)")
         p.line("${found.len()} finding(s) on lines this pull request adds, in $read_by_oxlint changed file(s) checked.")
-        if found.len() > SHOWN { p.line("GitHub shows $SHOWN annotations; the table counts them all.") }
+        p.of_all(found.len())
         if in_files > 0 && found.is_empty() { p.line("The changed files hold $in_files older finding(s); none is on an added line.") }
         say("Shared lint: ${found.len()} finding(s) on added lines ($in_files in the changed files).")
     } else {
@@ -120,7 +117,6 @@ fn lint_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.St
     p.line("")
     p.counts("Rule", counts)
     p.unread(ours.unread)
-    if large > 0 { p.line(""); p.line("$large file(s) over 5 MB were read by oxlint alone.") }
     if absent > 0 { p.line(""); p.line("$absent file(s) that this checkout does not hold were not linted.") }
     p.publish()
     tell_unread(LINT_TITLE, ours.unread)

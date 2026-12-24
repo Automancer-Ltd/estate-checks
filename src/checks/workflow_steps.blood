@@ -15,7 +15,8 @@ fn workflow_jobs(r: Run, asks: Asks) -> Vec<Job> needs { std.sys.Fs } fails { st
 /// Says which workflows git has and a sparse checkout left out: they are not known to be right.
 fn tell_absent(r: Run, title: str) needs { Programs, std.sys.Fs, std.sys.Stdio } {
     let n: u64 = 0
-    for t in tracked(r.root) ?? [] { if t.path.starts_with("$WORKFLOWS/") && size_of("${r.root}/${t.path}").is_none() { n += 1 } }
+    let files = tracked(r.root) catch { GitFailed { why } => { warn(title, "Nobody knows whether this checkout holds every workflow: $why"); return } }
+    for t in files { if t.path.starts_with("$WORKFLOWS/") && size_of("${r.root}/${t.path}").is_none() { n += 1 } }
     if n > 0 { warn(title, "$n file(s) in $WORKFLOWS are not in this checkout, so nothing is known about them.") }
 }
 

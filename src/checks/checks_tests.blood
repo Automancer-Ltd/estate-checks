@@ -30,7 +30,7 @@ test "git that stops in the middle of an answer has failed, and is not a short l
     assert all[0] == Option<Vec<u8>>.Some(std.bytes.of_str("abc")) && all[1] == Option<Vec<u8>>.Some(std.bytes.of_str("de")) && all[2].is_none()
     // Cut anywhere before the last line, it is refused.
     for n in 0..whole.len() - 13 { assert provide { Says([("git cat-file", ran(whole[0..n].clone()))]) } { try at_base("/", "base", asked) }.is_err() }
-    assert provide { Says([("git diff", ran("R100\0old\0"))]) } { try touched("/", "base") }.is_err()
+    for cut in ["R100\0old\0", "M\0", "M\0a\0A\0"] { assert provide { Says([("git diff", ran(cut))]) } { try touched("/", "base") }.is_err() }
     // Git is asked for `ab` here, which is another file.
     assert provide { Says([("git cat-file", ran("aaaa blob 3\nabc\n"))]) } { at_base("/", "base", ["a\nb"])? }[0].is_none()
     assert provide { Says([("git cat-file", ran("aaaa tree 3\nabc\n"))]) } { at_base("/", "base", ["ab"])? }[0].is_none()
@@ -46,6 +46,8 @@ test "added lines are read from a patch, also when code in it looks like a patch
     assert g[0].has(1) && g[0].has(3) && !g[0].has(4) && !g[0].has(9) && g[0].has(20) && !g[0].has(21)
     assert g[2].has(6) && !g[2].has(4)
     assert provide { Says([("git diff", ran("+++ somewhere\n@@ -1 +1 @@\n+a\n"))]) } { try gained("/", "base") }.is_err()
+    assert provide { Says([("git diff", ran("@@ -1 +1 @@\n+a\n"))]) } { gained("/", "base")? }.is_empty()
+    for (shown, name) in [("\"\\303\\251\"", "é"), ("a\"", "a\""), ("\"a", "\"a"), ("\"", "\""), ("\"\\t\\x\"", "\tx")] { assert unquoted(shown) == name }
     for mark in ["@@ -1", "@@ -1 ", "@@ -1 +x @@", "@@ -1 +1,x @@", "@@ -1 + @@", "@@ -99999999999999999999 +1 @@"] { assert provide { Says([("git diff", ran("+++ b/x\n$mark\n+a\n"))]) } { try gained("/", "base") }.is_err() }
 }
 
@@ -233,24 +235,40 @@ test "server code that an exclusion hides is told of, ten times at most" {
     assert warned(hidden)?.lines().len() == SHOWN
 }
 
+test "hidden files that nobody could read, or list, are said to be unknown" {
+    let r = Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }
+    let said = provide { std.sys.MemFs, std.sys.Stdio.Capture, Says(listing(["a/gone.ts", "a/folder.ts"])) } {
+        std.sys.Fs.make_dir_all("/r/a/folder.ts")?
+        warn_of_hidden_servers(r, ["a/**"])
+        std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+    }
+    assert said.contains("::1 file(s) that exclude-paths skips could not be read")
+    let refused: Vec<(str, Ran)> = [("git ls-files", Ran { end: .Code { code: 128 }, out: [] })]
+    let unlisted = provide { std.sys.MemFs, std.sys.Stdio.Capture, Says(refused) } {
+        warn_of_hidden_servers(r, ["a/**"])
+        tell_absent(r, "T")
+        std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+    }
+    assert unlisted.contains("Nobody knows whether exclude-paths hides server code") && unlisted.contains("Nobody knows whether this checkout holds every workflow")
+}
+
 test "a script outside the repository is not read" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/r")?
         std.sys.write_text("/r/a.sh", "in")?
         std.sys.write_text("/b.sh", "out")?
-        std.sys.write_text("/r/large.sh", " ".repeat(MAX_BYTES + 1))?
         provide { InRepository("/r") } {
             assert workflows.Scripts.text("a.sh") == Option<str>.Some("in") && workflows.Scripts.text("x/../a.sh") == Option<str>.Some("in")
-            for path in ["../b.sh", "x/../../b.sh", "/b.sh", ".", "none.sh", "large.sh"] { assert workflows.Scripts.text(path).is_none() }
+            for path in ["../b.sh", "x/../../b.sh", "/b.sh", ".", "none.sh"] { assert workflows.Scripts.text(path).is_none() }
         }
     }
 }
 
 test "what fallow says of a change is what the change brought in" {
-    let said = "{\"dead_code\":{\"unused_exports\":[{\"path\":\"b.ts\",\"line\":4,\"export_name\":\"n\",\"introduced\":true},{\"path\":\"old.ts\",\"introduced\":false},{\"path\":\"odd.ts\",\"introduced\":\"yes\"},{\"introduced\":true},{\"files\":[\"r1.ts\",\"r2.ts\"],\"introduced\":true}],\"entry_points\":[{\"path\":\"e.ts\",\"introduced\":true}],\"workspace_diagnostics\":[{\"path\":\"w.ts\",\"introduced\":true}]},\"complexity\":{\"findings\":[{\"path\":\"c.ts\",\"line\":1,\"introduced\":true},{\"path\":\"d.ts\",\"line\":2,\"attribution\":\"worsened\"},{\"path\":\"f.ts\",\"attribution\":\"unchanged\"}]},\"duplication\":{\"clone_regions\":[{\"introduced\":true,\"instances\":[{\"file\":\"g.ts\",\"start_line\":7,\"added\":true},{\"file\":\"h.ts\",\"added\":false}]},{\"introduced\":false,\"instances\":[{\"file\":\"i.ts\",\"added\":true}]}]}}"
+    let said = "{\"dead_code\":{\"unused_exports\":[{\"path\":\"b.ts\",\"line\":4,\"export_name\":\"n\",\"introduced\":true},{\"path\":\"old.ts\",\"introduced\":false},{\"path\":\"odd.ts\",\"introduced\":\"yes\"},{\"introduced\":true},{\"files\":[\"r1.ts\",\"r2.ts\"],\"introduced\":true},{\"files\":[],\"introduced\":true}],\"entry_points\":[{\"path\":\"e.ts\",\"introduced\":true}],\"workspace_diagnostics\":[{\"path\":\"w.ts\",\"introduced\":true}]},\"complexity\":{\"findings\":[{\"path\":\"c.ts\",\"line\":1,\"introduced\":true},{\"path\":\"d.ts\",\"line\":2,\"attribution\":\"worsened\"},{\"path\":\"f.ts\",\"attribution\":\"unchanged\"}]},\"duplication\":{\"clone_regions\":[{\"introduced\":true,\"instances\":[{\"file\":\"g.ts\",\"start_line\":7,\"added\":true},{\"file\":\"h.ts\",\"added\":false}]},{\"introduced\":false,\"instances\":[{\"file\":\"i.ts\",\"added\":true}]}]}}"
     let found = introduced(std.json.Value.parse_bytes(std.bytes.of_str(said))?)
-    assert ["${f.rule} ${f.path}:${f.line}" for f in found] == ["unused_exports b.ts:4", "unused_exports :1", "unused_exports r1.ts:1", "complexity c.ts:1", "complexity d.ts:2", "duplication g.ts:7"]
-    let whole = "{\"check\":{\"unused_files\":[{\"path\":\"a\"},{\"path\":\"b\"}],\"entry_points\":[{\"path\":\"c\"}],\"workspace_diagnostics\":[{\"path\":\"c\"}]},\"health\":{\"findings\":[{\"path\":\"a\"}]},\"dupes\":{\"clone_groups\":[{}]}}"
+    assert ["${f.rule} ${f.path}:${f.line}" for f in found] == ["unused_exports b.ts:4", "unused_exports :1", "unused_exports r1.ts:1", "unused_exports :1", "complexity c.ts:1", "complexity d.ts:2", "duplication g.ts:7"]
+    let whole = "{\"check\":{\"unused_files\":[{\"path\":\"a\"},{\"path\":\"b\"}],\"unused_types\":[],\"entry_points\":[{\"path\":\"c\"}],\"workspace_diagnostics\":[{\"path\":\"c\"}]},\"health\":{\"findings\":[{\"path\":\"a\"}]},\"dupes\":{\"clone_groups\":[{}]}}"
     let counts = categories(std.json.Value.parse_bytes(std.bytes.of_str(whole))?)
     let total: u64 = 0
     for (_, n) in counts { total += n }
@@ -279,7 +297,64 @@ test "a disk is ready only when every look at it says so" {
         std.sys.write_text("/proc/self/mountinfo", mounts)?
         assert disk_step("/lazy", "/w", "1") == 0 && disk_step("/lazy", "/gone", "1") == NOT_YET
         std.sys.write_text("/lazy/active", "")?
-        assert disk_step("/lazy", "/w", "1") == NOT_YET
+        assert disk_step("/lazy", "/w", "1") == NOT_YET && disk_step("/lazy\0", "/w", "1") == NOT_YET
+    }
+}
+
+test "findings are shown by file and line, the first ten, and more than ten are said to be more" {
+    let found: Vec<Found> = []
+    for (path, line) in [("b.ts", 1u64), ("a.ts", 10u64), ("a.ts", 2u64)] { found.push(Found { rule: "r", path: path.clone(), line, message: "m" }) }
+    in_order(mut found)
+    assert ["${f.path}:${f.line}" for f in found] == ["a.ts:2", "a.ts:10", "b.ts:1"]
+    for (n, more) in [(SHOWN - 1, false), (SHOWN, false), (SHOWN + 1, true)] {
+        let many = [Found { rule: "r", path: "a", line: k + 1, message: "m" } for k in 0..n]
+        let said = provide { std.sys.Stdio.Capture } { annotate_first(many, "T"); std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()) }
+        let p = Page { lines: [] }
+        p.of_all(n)
+        assert said.lines().len() == std.num.min(n, SHOWN) && said.starts_with("::warning file=a,line=1,title=T%3A r::m\n") && p.lines.len() == (if more { 1u64 } else { 0 })
+    }
+}
+
+test "a table goes on to the size GitHub shows, and says how many rows are left" {
+    let wide = "x".repeat(996)
+    for (n, left) in [(10u64, 0u64), (900u64, 0u64), (2_000u64, 1_002u64)] {
+        let p = Page { lines: [] }
+        p.table(["A"], [[wide.clone()] for _ in 0..n])
+        let text = std.text.join(p.lines, "\n")
+        assert text.len() < 1_000_000 && "$n ${text.contains("$left more are not shown")}" == "$n ${left > 0}"
+    }
+}
+
+test "a changed file is compared with its own old text, also beside new files" {
+    let r = Run { root: "/r", event: "", base: "base", home: "", owner: "", branch: "", repository: "" }
+    let jobs = provide { std.sys.MemFs, std.sys.Env.Test, Says([("git cat-file", ran("aaaa blob 3\nabc\nbbbb blob 2\nde\n"))]) } {
+        let made = with_old_texts(r, [Job { asks: .Calls, path: "new.sh" }, Job { asks: .Calls, path: "a.sh", before_path: "a.sh" }, Job { asks: .Calls, path: "new2.sh" }, Job { asks: .Calls, path: "b.sh", before_path: "old.sh" }])?
+        ["${j.path} ${if j.before.is_empty() { "" } else { std.sys.Fs.read_text(j.before)? }}" for j in made]
+    }
+    assert jobs == ["new.sh ", "a.sh abc", "new2.sh ", "b.sh de"]
+    // The base names it, and this checkout does not hold it.
+    assert provide { std.sys.MemFs, std.sys.Env.Test, Says([("git cat-file", ran("base:a.sh missing\n"))]) } { try with_old_texts(r, [Job { asks: .Calls, path: "a.sh", before_path: "a.sh" }]) } is .Err(e) && e.why == "the base's a.sh is not in this checkout"
+}
+
+test "a Blood package says which compiler it needs only when no workspace above it does" {
+    provide { std.sys.MemFs } {
+        for d in ["/r/w/src/a", "/r/alone/src"] { std.sys.Fs.make_dir_all(d)? }
+        std.sys.write_text("/r/w/workspace.blood", "")?
+        for (path, want) in [("w/workspace.blood", true), ("w/src/a/package.blood", false), ("w/package.blood", false), ("alone/src/package.blood", true), ("package.blood", true), ("a.blood", false)] { assert "$path ${is_blood_manifest("/r", path)}" == "$path $want" }
+        std.sys.write_text("/r/workspace.blood", "")?
+        assert !is_blood_manifest("/r", "alone/src/package.blood") && !is_blood_manifest("/r", "package.blood")
+    }
+}
+
+test "the token's other form is hidden before git is given it, and nothing is said of a token that is not there" {
+    let r = Run { root: "/r", event: "pull_request", base: "base", home: "", owner: "", branch: "", repository: "" }
+    for (token, github, want) in [("secret", "true", "::add-mask::eC1hY2Nlc3MtdG9rZW46c2VjcmV0"), ("secret", "", ""), ("", "true", "")] {
+        let said = provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, Says([]) } {
+            std.sys.Env.Test.set("GITHUB_ACTIONS", github)
+            assert base_step(r, token) == 0
+            std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+        }
+        assert "$token $github ${said.contains("add-mask")}" == "$token $github ${want.len() > 0}" && said.contains(want) && !said.contains("secret\n")
     }
 }
 

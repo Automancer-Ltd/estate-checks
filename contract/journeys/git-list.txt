@@ -29,6 +29,7 @@ shared-lint-count=0
 Fallow: no package.json at the repository root; skipped.
 fallow-count=0
 ## Run Install Timeout Check
+::warning title=Install timeout check could not run::Nobody knows whether this checkout holds every workflow: git ls-files failed: fatal: made up
 Install timeouts: 0 unbounded install step(s) across 1 workflow file(s).
 install-timeout-count=0
 

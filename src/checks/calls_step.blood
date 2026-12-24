@@ -1,8 +1,8 @@
 // Calls with no time limit: the step that warns about them.
 namespace checks
 
-/// The files to read, how many are left out for their size, and how many this checkout does not hold.
-struct Selection { jobs: Vec<Job>, large: u64 = 0, absent: u64 = 0 }
+/// The files to read, and how many this checkout does not hold.
+struct Selection { jobs: Vec<Job>, absent: u64 = 0 }
 
 /// Joins jobs with what the base had, by writing each old text to a file for the workers.
 fn with_old_texts(r: Run, move jobs: Vec<Job>) -> Vec<Job> needs { Programs, std.sys.Env, std.sys.Fs } fails { GitFailed } {
@@ -46,7 +46,7 @@ fn calls_step(move r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.
     say(if base.is_empty() { "Running full repository scan (no baseline commit specified)." } else { "Running differential scan against baseline commit: ${escaped(base)}" })
     let run = Run { base, ..r.clone() }
     let excludes = paths.listed(variable("INPUT_EXCLUDE_PATHS"))
-    let picked = try { let s = pick_calls(run, excludes)?; Selection { jobs: with_old_texts(run, s.jobs)?, large: s.large, absent: s.absent } } catch { GitFailed { why } => { could_not_run(CALLS_TITLE, CALLS_HEADING, "$why. A pull request needs checkout with fetch-depth: 0."); return stop } }
+    let picked = try { let s = pick_calls(run, excludes)?; Selection { jobs: with_old_texts(run, s.jobs)?, absent: s.absent } } catch { GitFailed { why } => { could_not_run(CALLS_TITLE, CALLS_HEADING, "$why. A pull request needs checkout with fetch-depth: 0."); return stop } }
     let read = read_all(run.place(), picked.jobs, std.tasks.Tasks.width())
     warn_of_hidden_servers(run, excludes)
     for f in read.found { annotate(.Warning, f.path, f.line, "Unbounded outside call (${f.rule})", f.message) }
@@ -78,8 +78,7 @@ fn pick_calls(r: Run, excludes: Vec<str>) -> Selection needs { Programs, std.sys
         let known = calls.language(t.path, false, "").is_some()
         // Any other file that may be run is perhaps a script: its first line says.
         if (!known && !t.runs) || paths.ignored(t.path, hidden) { continue }
-        let .Some(size) = size_of("${r.root}/${t.path}") else { if known { out.absent += 1 }; continue }
-        if size > MAX_BYTES { if known { out.large += 1 }; continue }
+        if size_of("${r.root}/${t.path}").is_none() { if known { out.absent += 1 }; continue }
         out.jobs.push(Job { asks: .Calls, path: t.path.clone(), runs: t.runs, before_path: before.get_cloned(t.path) ?? "" })
     }
     out
@@ -96,11 +95,14 @@ fn is_server_path(path: str) -> bool {
 fn warn_of_hidden_servers(r: Run, excludes: Vec<str>) needs { Programs, std.sys.Fs, std.sys.Stdio } {
     if excludes.is_empty() { return }
     let shown: u64 = 0
-    for t in tracked(r.root) ?? [] {
+    let unknown = 0u64
+    let files = tracked(r.root) catch { GitFailed { why } => { warn("exclude-paths not checked", "Nobody knows whether exclude-paths hides server code: $why"); return } }
+    for t in files {
         if shown == SHOWN { break }
         if calls.language(t.path, false, "").is_none() || !paths.ignored(t.path, excludes) { continue }
         let server = is_server_path(t.path) || {
-            let b = std.sys.Fs.read("${r.root}/${t.path}") ?? []
+            // A sparse checkout leaves files out on purpose. One that is here and cannot be read may be the mistake.
+            let b = std.sys.Fs.read("${r.root}/${t.path}") catch { std.sys.IoError { kind, .. } => { if kind != .NotFound { unknown += 1 }; continue } }
             let start = source.text(b, 0, 400)
             start.contains("\"use server\"") || start.contains("'use server'")
         }
@@ -108,6 +110,7 @@ fn warn_of_hidden_servers(r: Run, excludes: Vec<str>) needs { Programs, std.sys.
         annotate(.Warning, t.path, 1, "exclude-paths hides server code", "This file looks server-side (API route, server action, worker or backend folder) but exclude-paths skips it. Narrow exclude-paths to browser-only code.")
         shown += 1
     }
+    if unknown > 0 { warn("exclude-paths not checked", "$unknown file(s) that exclude-paths skips could not be read, so they may be server code.") }
 }
 
 fn publish_calls(r: Run, read: Readings, picked: Selection) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
@@ -123,9 +126,7 @@ fn publish_calls(r: Run, read: Readings, picked: Selection) needs { std.sys.Env,
         p.line("> `// nosemgrep: <rule-id> - <reason>` or `# nosemgrep: <rule-id> - <reason>`.")
     }
     p.unread(read.unread)
-    for (n, why) in [(picked.large, "over 1 MB"), (picked.absent, "that this checkout does not hold")] {
-        if n > 0 { let left_out = "$n file(s) $why were not read."; p.line(""); p.line(left_out); say(left_out) }
-    }
+    if picked.absent > 0 { let left_out = "${picked.absent} file(s) that this checkout does not hold were not read."; p.line(""); p.line(left_out); say(left_out) }
     p.publish()
 }
 

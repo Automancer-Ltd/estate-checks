@@ -6,8 +6,8 @@ enum Level { Error, Warning, Notice }
 
 /// GitHub shows ten of each kind for a step.
 const SHOWN: u64 = 10
-/// GitHub refuses a summary over 1 MiB for a step.
-const MAX_ROWS: u64 = 1_000
+/// GitHub refuses a summary over 1 MiB for a step. What is left is for the lines after a table.
+const SUMMARY_BYTES: u64 = 1_000_000
 
 /// With nowhere to write there is nobody to tell either: only a gate's exit code is left, and it does not depend on this.
 fn say(line: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out(std.bytes.of_str("$line\n")) }
@@ -51,9 +51,21 @@ fn code_cell(text: str) -> str { "`${text.replace("\r", " ").replace("\n", " ").
 fn Page.table(mut p: Page, head: [str], rows: Vec<Vec<str>>) {
     p.line("| ${std.text.join([h.clone() for h in head], " | ")} |")
     p.line("|${std.text.join(["---" for _ in head], "|")}|")
-    for i in 0..std.num.min(rows.len(), MAX_ROWS) { p.line("| ${std.text.join(rows[i], " | ")} |") }
-    if rows.len() > MAX_ROWS { p.line(""); p.line("${rows.len() - MAX_ROWS} more are not shown.") }
+    let size: u64 = 0
+    for l in p.lines { size += l.len() + 1 }
+    for i in 0..rows.len() {
+        let row = "| ${std.text.join(rows[i], " | ")} |"
+        size += row.len() + 1
+        if size > SUMMARY_BYTES { p.line(""); p.line("${rows.len() - i} more are not shown: GitHub shows no summary over 1 MB."); return }
+        p.line(row)
+    }
 }
+
+/// Findings by file, and in each file from the top. Only the first ones are shown, so this decides which.
+fn in_order(mut found: Vec<Found>) { found.sort_by({ a, b => if a.path == b.path { a.line.cmp(b.line) } else { a.path.cmp(b.path) } }) }
+/// Notes on the first findings, as many as GitHub shows for one step.
+fn annotate_first(found: Vec<Found>, title: str) needs { std.sys.Stdio } { for i in 0..std.num.min(found.len(), SHOWN) { annotate(.Warning, found[i].path, found[i].line, "$title: ${found[i].rule}", found[i].message) } }
+fn Page.of_all(mut p: Page, total: u64) { if total > SHOWN { p.line("GitHub shows $SHOWN annotations; the table counts them all.") } }
 
 /// A count, in six columns.
 fn padded(n: u64) -> str { let out = ""; std.text.push_pad_start(mut out, "$n", 6, std.text.Char(' ')); out }

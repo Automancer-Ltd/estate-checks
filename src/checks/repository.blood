@@ -69,6 +69,7 @@ fn touched(folder: str, base: str) -> Vec<Touched> needs { Programs } fails { Gi
             i += 2
         }
     }
+    if i < f.len() { fail GitFailed { why: "git diff stopped short" } }
     out
 }
 

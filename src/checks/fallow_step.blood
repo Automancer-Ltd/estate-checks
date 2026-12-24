@@ -23,11 +23,11 @@ fn fallow_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.
     let total: u64 = 0
     if r.is_pull() {
         let found = introduced(report)
-        found.sort_by({ a, b => if a.path == b.path { a.line.cmp(b.line) } else { a.path.cmp(b.path) } })
+        in_order(mut found)
         total = found.len()
-        for i in 0..std.num.min(total, SHOWN) { annotate(.Warning, found[i].path, found[i].line, "Fallow (warning only): ${found[i].rule}", found[i].message) }
+        annotate_first(found, "Fallow (warning only)")
         p.line("$total finding(s) this pull request introduces.")
-        if total > SHOWN { p.line("GitHub shows $SHOWN annotations; the table counts them all.") }
+        p.of_all(total)
         p.line("")
         p.counts("Category", tally([f.rule.clone() for f in found]))
         say("Fallow: $total finding(s) introduced by this pull request.")

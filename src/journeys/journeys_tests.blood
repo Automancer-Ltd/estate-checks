@@ -42,10 +42,10 @@ test "a pull request: only what it adds" {
     }
 }
 
-/// A shell script's worth of data, over 1 MB.
+/// A large script, whose first line is a call.
 const LARGE: str = "(echo 'curl https://example.invalid'; seq 1 200000 | sed 's/^/# /') > big.sh"
 
-test "which files are read: ordinary ones of ours that are not too large, whatever they are called" {
+test "which files are read: ordinary ones of ours, however large and whatever they are called" {
     provide { std.sys.Host } {
         let call = "curl https://example.invalid\n"
         let files: Vec<(str, str)> = [(p.clone(), call.clone()) for p in ["one.sh", "é ü.sh", "deep/er/two.bash", "build/a.sh", "vendor/a.sh", "x/node_modules/a.sh", "tests/a.sh"]]
@@ -96,7 +96,7 @@ test "every file is linted, however many there are" {
     }
 }
 
-test "each kind of JavaScript file is read as what it is, and bundles and large ones are not read by our rules" {
+test "each kind of JavaScript file is read as what it is, and bundles are not read by our rules" {
     provide { std.sys.Host } {
         let ours = "export const r = Reflect.get({ a: 1 }, \"a\")\n"
         let files: Vec<(str, str)> = [
