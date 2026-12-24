@@ -7,7 +7,7 @@ struct World { folder: str, release: str, base: str }
 /// The same people and the same moment every time, so that every commit has the same name in every run.
 const GIT: str = "export GIT_AUTHOR_NAME=a GIT_AUTHOR_EMAIL=a@example.invalid GIT_AUTHOR_DATE='2026-01-01T00:00:00Z' GIT_COMMITTER_NAME=a GIT_COMMITTER_EMAIL=a@example.invalid GIT_COMMITTER_DATE='2026-01-01T00:00:00Z'"
 
-/// Makes one, in a new folder. `moves` is bash that changes the repository between the two commits, before `change` is written.
+/// Makes one, in a new folder that is called `name`. Tests run at the same time, so no two may use one name. `moves` is bash that changes the repository between the two commits, before `change` is written.
 fn World.new(name: str, before: Vec<(str, str)>, change: Vec<(str, str)>, moves: str) -> World needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
     let folder = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/journeys/$name"
     let release = std.sys.Env.var("JOURNEYS_RELEASE") ?? fail NotKnown { what: "which release to run. tools/check makes one and names it in JOURNEYS_RELEASE" }

@@ -9,14 +9,14 @@ fn World.heard(w: World, folder: str) -> str needs { std.sys.Fs } fails { std.sy
 test "over HTTPS the token reaches the server that the caller trusts, and gives the answers of a plain one" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         // The same private repository and the same kept answer as in the journey without encryption.
-        let w = World.new("private", faulty(), PRIVATE_CHANGE.to_vec(), "")?
+        let w = World.new("private-https", faulty(), PRIVATE_CHANGE.to_vec(), "")?
         w.clone_private("--depth 1")?
         let hub = GitHub { answers: [], repositories: "${w.folder}/remote", spoken: .Trusted }
         let o = w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", POINT_AT_REMOTE)] })?)
         assert is_kept("private", o)? && !o.log.contains(TOKEN) && !std.sys.Fs.exists("${w.folder}/saw-token")?
         assert w.heard("remote/heard")?.contains("with the token: /$REPOSITORY.git/git-upload-pack")
 
-        let t = World.new("tier-small", tested(), [], "")?
+        let t = World.new("tier-small-https", tested(), [], "")?
         assert is_kept("tier-small", t.tier_from(.Trusted, changing(["src/cost.ts"]), Caller { event: t.pull(), checkout: CHECKOUT })?)?
         assert t.heard("heard")?.contains("with the token: /repos/$REPOSITORY/pulls/3/files")
     }
