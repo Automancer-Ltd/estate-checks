@@ -121,7 +121,6 @@ fn holds_word(text: str, key: str) -> bool {
         from = i + 1
         while from < text.len() && !text.is_char_boundary(from) { from += 1 }
     }
-    false
 }
 
 /// Whether a test imports a file by a relative path: `./build`, `../lib/x.mjs`.

@@ -146,8 +146,7 @@ fn dead_code(report: std.json.Value, section: str) -> Vec<(str, Vec<std.json.Val
         for i in 0..keys.len() {
             let k = keys[i].clone()
             if k == "workspace_diagnostics" || k == "entry_points" { continue }
-            let list = entries(s, k)
-            if list.len() > 0 { out.push((k.clone(), list)) }
+            out.push((k.clone(), entries(s, k)))
         }
     }
     out

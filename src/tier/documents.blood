@@ -124,7 +124,6 @@ fn is_mentioned(text: str, m: Mention, bare: bool) -> bool {
         from = i + 1
         while from < text.len() && !text.is_char_boundary(from) { from += 1 }
     }
-    false
 }
 fn before(text: str, i: u64, back: u64) -> u8 { if i >= back { text.byte(i - back) } else { 0 } }
 /// `"docs/x.md"`, `root / 'x.md'`, `${dir}/x.md`
