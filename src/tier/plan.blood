@@ -27,7 +27,7 @@ struct Tree { sha: str }
 @derive(std.Json)
 struct Commit { tree: Tree }
 @derive(std.Json)
-struct Run { id: u64, event: str = "", conclusion: Option<str> = .None, head_repository: Option<Repository> = .None }
+struct Run { id: u64, event: str = "", conclusion: Option<str> = .None, head_repository: Option<Repository> = .None, path: str = "" }
 @derive(std.Json)
 struct Runs { workflow_runs: Vec<Run> }
 @derive(std.Json)
@@ -48,8 +48,8 @@ const RUNS_PER_HEAD: u64 = 3
 /// GitHub lists at most 3,000 files of a pull request.
 const MAX_PAGES: u64 = 31
 
-/// What started the job.
-pub struct Occasion { pub event_name: str, pub event: str, pub repository: str, pub sha: str, pub ci_full: str }
+/// What started the job. `workflow` is GitHub's `GITHUB_WORKFLOW_REF`: `owner/name/.github/workflows/ci.yml@refs/heads/main`.
+pub struct Occasion { pub event_name: str, pub event: str, pub repository: str, pub sha: str, pub ci_full: str, pub workflow: str }
 
 pub enum Plan { Decided { d: Decision }, Search { p: Pending } }
 
@@ -89,8 +89,9 @@ fn changed_files(pull: Pull) -> Vec<Changed> needs { GitHub } fails { NoAnswer }
         for f in files { out.push(Changed { path: f.filename.clone(), lines: f.additions.saturating_add(f.deletions), before: f.previous_filename.clone(), status: match f.status { "removed" => .Removed, "renamed" => .Renamed, _ => .Kept } }) }
         if !page.more { break }
     }
-    // A list that is shorter than GitHub's own count is not the list.
-    if pull.changed_files is .Some(n) && n != out.len() { fail NoAnswer { why: "${out.len()} changed files where GitHub counts $n" } }
+    // A list that is shorter than GitHub's own count is not the list, and without the count nobody can tell.
+    let .Some(counted) = pull.changed_files else { fail NoAnswer { why: "GitHub did not say how many files changed" } }
+    if counted != out.len() { fail NoAnswer { why: "${out.len()} changed files where GitHub counts $counted" } }
     out
 }
 
@@ -98,8 +99,15 @@ fn tree_of(sha: str) -> str needs { GitHub } fails { NoAnswer } { let c = answer
 
 fn is_ours(r: Option<Repository>, name: str) -> bool { if r is .Some(x) { x.full_name == name } else { false } }
 
-/// A pull request run of this repository that passed the full suite on exactly the tree just pushed.
+/// The file of a workflow, out of its name with the repository before it and the branch after it. Empty when it is not of this repository.
+fn workflow_file(o: Occasion) -> str { without_branch(std.text.strip_prefix(o.workflow, "${o.repository}/") ?? "") }
+fn without_branch(path: str) -> str { path.split("@")[0].clone() }
+
+/// A pull request run of this same workflow that passed the full suite on exactly the tree just pushed. A pass of another workflow says
+/// nothing about this one.
 fn earlier_pass(o: Occasion) -> Option<u64> needs { GitHub } fails { NoAnswer } {
+    let file = workflow_file(o)
+    if file.is_empty() { return .None }
     let tree = tree_of(o.sha)?
     let pulls = answer<Vec<Pull>>("commits/${o.sha}/pulls")?
     for i in 0..std.num.min(pulls.len(), PULLS_PER_PUSH) {
@@ -108,25 +116,28 @@ fn earlier_pass(o: Occasion) -> Option<u64> needs { GitHub } fails { NoAnswer } 
         let runs = answer<Runs>("actions/runs?head_sha=${head.sha}&event=pull_request&status=success&per_page=$RUNS_PER_HEAD")?.workflow_runs
         for k in 0..std.num.min(runs.len(), RUNS_PER_HEAD) {
             let run = runs[k]
-            if run.event != "pull_request" || (run.conclusion ?? "") != "success" || !is_ours(run.head_repository, o.repository) { continue }
-            if recorded(run.id, notice("standard", tree))? { return .Some(run.id) }
+            if run.event != "pull_request" || (run.conclusion ?? "") != "success" || !is_ours(run.head_repository, o.repository) || without_branch(run.path) != file { continue }
+            if says_only(run.id, notice("standard", tree))? { return .Some(run.id) }
         }
     }
     .None
 }
-/// Whether a passing job of a run left this notice.
-fn recorded(run: u64, message: str) -> bool needs { GitHub } fails { NoAnswer } {
+/// Whether the passing jobs of a run left this notice, and no other with its title. Any step of a job can print one, so where two differ
+/// neither is believed.
+fn says_only(run: u64, message: str) -> bool needs { GitHub } fails { NoAnswer } {
+    let said = false
     for n in 1..MAX_PAGES + 1 {
         let page = GitHub.get(page_of("actions/runs/$run/jobs", n))?
         for j in decoded<Jobs>(page.body)?.jobs {
             if (j.conclusion ?? "") != "success" { continue }
             for m in 1..MAX_PAGES + 1 {
                 let notes = GitHub.get(page_of("check-runs/${j.id}/annotations", m))?
-                for a in decoded<Vec<Note>>(notes.body)? { if (a.title ?? "") == NOTICE && (a.message ?? "") == message { return true } }
+                for a in decoded<Vec<Note>>(notes.body)? { if (a.title ?? "") == NOTICE { if (a.message ?? "") != message { return false }; said = true } }
                 if !notes.more { break }
+                if m == MAX_PAGES { return false }
             }
         }
-        if !page.more { break }
+        if !page.more { return said }
     }
     false
 }

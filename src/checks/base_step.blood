@@ -59,8 +59,8 @@ fn missing_files(r: Run) -> Vec<str> needs { Programs } fails { GitFailed } {
     for range in ranges {
         let args: Vec<str> = ["diff", "--raw", "--no-renames", "--no-abbrev", "--no-ext-diff", "--ignore-submodules", "-z"]
         for x in range { args.push(x.clone()) }
-        // With no history in common the second one has no answer, and the checks that want it say so.
-        for f in fields(git(r.root, args, "") catch { GitFailed { .. } => { continue } }) {
+        // With no history in common the second one, a single name, has no answer, and the checks that want it say so.
+        for f in fields(git(r.root, args, "") catch { GitFailed { why } => { if range.len() == 1 { continue }; fail GitFailed { why } } }) {
             // `:<mode> <mode> <id> <id> M`, then the path
             let parts = f.split(" ")
             if !f.starts_with(":") || parts.len() != 5 { continue }

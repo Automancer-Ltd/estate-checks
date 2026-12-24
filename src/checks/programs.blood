@@ -92,6 +92,7 @@ fn fed_run(move command: std.sys.Command, input: str, seconds: u64) -> Ran needs
         let got = child.read_stdout_within(mut out, limit - now) catch { std.sys.IoError { kind, .. } => { if kind == .TimedOut { continue }; std.sys.IoChild.abort(move child); return Ran { end: .Killed, out: out.into_vec() } } }
         if got == 0 { break }
     }
-    let exit = std.sys.IoChild.close_exit(move child)?
+    // It may close its output and stay.
+    let exit = std.sys.IoChild.close_exit(move child) catch { e => { if e.kind == .TimedOut { return Ran { end: .TimeOut, out: out.into_vec() } }; fail e } }
     Ran { end: if fed { end_of(exit, false) } else { .Killed }, out: out.into_vec() }
 }

@@ -97,6 +97,7 @@ looks at three pull requests and three runs of each at most. No proof means `sta
 
 Patterns are split by commas or lines, start at the top of the repository, and know `*`, `**`, `?` and `{a,b}`.
 
-A sparse checkout must keep all code, tests, documents and settings. The action cannot search what is not there.
+A sparse checkout should keep all code, tests, documents and settings. The action cannot search what is not there, so when some of it is
+missing, a changed document means `standard`.
 
 When the workspace already holds the commit with its whole history, the action uses it and does not check out again.

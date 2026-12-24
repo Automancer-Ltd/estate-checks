@@ -21,7 +21,7 @@ expect() { # <machine> <code> <at least ms> <at most ms> <words it says>
   if [ "$code" = "$2" ] && [ "$ms" -ge "$3" ] && [ "$ms" -le "$4" ] && [[ "$said" == *"$5"* ]]; then echo "ok   $1 (${ms} ms)"; else echo "FAIL $1: exit $code after $ms ms: $said"; touch "$tmp/failed"; fi
 }
 
-for m in no-marker-folder ready-at-once arrives still-active never program-missing-then-there program-half-there vanishes-and-returns program-never-there slow-but-in-time limit-is-kept; do machine "$m"; install "$m"; done
+for m in no-marker-folder ready-at-once arrives still-active never program-missing-then-there program-half-there vanishes-and-returns program-never-there slow-but-in-time limit-is-kept zeros-before no-number too-large below-zero a-command; do machine "$m"; install "$m"; done
 
 rmdir "$tmp/no-marker-folder/lazy"; rm "$tmp/no-marker-folder/action/bin/Linux-X64"
 wait_for no-marker-folder 5 &
@@ -47,6 +47,14 @@ m=slow-but-in-time; touch "$tmp/$m/lazy/hydration-done"
 printf '#!/bin/bash\nsleep 3\nexec "%s" "$@"\n' "$real" > "$tmp/$m/action/bin/Linux-X64"
 wait_for $m 1 &
 wait_for limit-is-kept 3 &
+# 010 is ten and not eight, and 08 is a number too.
+wait_for zeros-before 08 & (sleep 1.5; touch "$tmp/zeros-before/lazy/hydration-done") &
+# None of these may end the wait early.
+for m in no-number too-large below-zero a-command; do (sleep 1.5; touch "$tmp/$m/lazy/hydration-done") & done
+wait_for no-number "3 minutes" &
+wait_for too-large 99999999999999999999 &
+wait_for below-zero -5 &
+wait_for a-command "a[\$(touch $tmp/a-command/ran)]" &
 wait
 
 expect no-marker-folder 0 0 1500 "nothing to wait for"
@@ -60,4 +68,7 @@ expect vanishes-and-returns 0 2300 6000 "real disk after"
 expect program-never-there 1 2000 4500 "the program that looks at it did not run"
 expect slow-but-in-time 0 2900 6000 "real disk after"
 expect limit-is-kept 1 3000 5000 "not hydrated after 3s"
+expect zeros-before 0 1300 4500 "real disk after"
+for m in no-number too-large below-zero a-command; do expect $m 0 1300 4500 "so 180 is used"; done
+[ ! -e "$tmp/a-command/ran" ] || { echo "FAIL a-command ran"; exit 1; }
 [ ! -e "$tmp/failed" ]

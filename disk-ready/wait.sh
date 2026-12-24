@@ -16,6 +16,14 @@ if [ ! -d "$dir" ]; then
   exit 0
 fi
 
+# A number the shell can count with, up to eleven days. Anything else would end the wait at once, or never.
+if [[ "$limit" =~ ^0*([0-9]{1,6})$ ]]; then
+  limit="${BASH_REMATCH[1]}"
+else
+  echo "::warning::disk-ready: the timeout is not a whole number of seconds up to 999999, so 180 is used"
+  limit=180
+fi
+
 SECONDS=0
 # A look that hangs is stopped 30 seconds after the limit, as the whole step always was.
 until timeout "$((limit - SECONDS + 30))" "$program" disk "$dir" "$path" "$SECONDS" 2>/dev/null; do

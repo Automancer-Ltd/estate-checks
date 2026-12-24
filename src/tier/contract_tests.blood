@@ -40,7 +40,7 @@ test "a file reads a document exactly when the version before said so" {
     let all = provide { std.sys.Host } { std.json.decode<Vec<Reading>>(std.sys.Fs.read_text("contract/readers.json")?)? }
     assert all.len() > 80
     for c in all {
-        let found = provide { Holds(.Some([Kept { path: c.path.clone(), text: .Some(c.text.clone()) }])) } { document_readers([c.document.clone()], [c.path.clone()])? }
+        let found = provide { Holds(.Some([Kept { path: c.path.clone(), text: .Some(c.text.clone()) }])) } { document_readers([c.document.clone()], [c.path.clone()])? }.found
         assert "${c.path}: ${c.text}: ${found.len() == 1}" == "${c.path}: ${c.text}: ${c.reads}"
     }
 }
@@ -50,7 +50,7 @@ test "decisions are those of the version before" {
     assert all.len() > 60
     for c in all {
         let r = Rules.of(Inputs { tests: c.inputs.test_globs.clone(), docs_include: c.inputs.docs_include.clone(), core_tests: c.inputs.core_max_tests.clone() })?
-        let d = decide(r, Occasion { event_name: c.event_name.clone(), event: c.event.clone(), repository: "o/r", sha: "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm", ci_full: c.inputs.ci_full.clone() }, c.routes, c.files)
+        let d = decide(r, Occasion { event_name: c.event_name.clone(), event: c.event.clone(), repository: "o/r", sha: "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm", ci_full: c.inputs.ci_full.clone(), workflow: OURS }, c.routes, c.files)
         // Where the old one could not decide, its reason was the text of a Python error.
         let reason = if c.reason.starts_with("could not classify") { "unsure" } else { c.reason.clone() }
         assert "${c.name}: ${d.tier.name()}, ${plain(d.reason)}" == "${c.name}: ${c.tier}, $reason"

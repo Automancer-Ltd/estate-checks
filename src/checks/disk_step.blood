@@ -9,7 +9,9 @@ const NOT_YET: u8 = 3
 fn disk_step(lazy: str, path: str, waited: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     if !(std.sys.Fs.exists("$lazy/hydration-done") ?? false) || (std.sys.Fs.exists("$lazy/active") ?? true) { return NOT_YET }
     let s = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => { return NOT_YET } }
-    let kind = file_system(std.sys.Fs.read_text("/proc/self/mountinfo") ?? "", s.dev)
+    // A list that cannot be read may hide the stand-in. A device that is not on it does not: the kernel names every one.
+    let mounts = std.sys.Fs.read_text("/proc/self/mountinfo") catch { std.sys.IoError { .. } | std.Malformed { .. } => { return NOT_YET } }
+    let kind = file_system(mounts, s.dev)
     if kind.starts_with("fuse") { return NOT_YET }
     say("disk-ready: real disk after ${waited}s (fs ${if kind.is_empty() { "unknown" } else { kind }}, inode of $path ${s.inode})")
     0

@@ -46,12 +46,14 @@ test "added lines are read from a patch, also when code in it looks like a patch
     assert g[0].has(1) && g[0].has(3) && !g[0].has(4) && !g[0].has(9) && g[0].has(20) && !g[0].has(21)
     assert g[2].has(6) && !g[2].has(4)
     assert provide { Says([("git diff", ran("+++ somewhere\n@@ -1 +1 @@\n+a\n"))]) } { try gained("/", "base") }.is_err()
+    for mark in ["@@ -1", "@@ -1 ", "@@ -1 +x @@", "@@ -1 +1,x @@", "@@ -1 + @@", "@@ -99999999999999999999 +1 @@"] { assert provide { Says([("git diff", ran("+++ b/x\n$mark\n+a\n"))]) } { try gained("/", "base") }.is_err() }
 }
 
 test "tracked files are the ordinary ones, once each, and which of them run" {
     let rows = "100644 a 0\tplain\0100755 b 0\truns\0120000 c 0\tlink\0160000 d 0\tsubmodule\0100644 e 1\ttwo\0100644 f 2\ttwo\0100644 g 3\ttwo\0100644 h 0\ta\tb\0"
     let t = provide { Says([("git ls-files", ran(rows))]) } { tracked("/")? }
     assert ["${x.path} ${x.runs}" for x in t] == ["plain false", "runs true", "two false", "a\tb false"]
+    assert provide { Says([("git ls-files", ran("100644 a 0\tplain\0100644 b 0\0"))]) } { try tracked("/") }.is_err()
 }
 
 test "every old text is asked for, however many there are, and one that is missing is not a new file" {
@@ -115,6 +117,9 @@ test "another program sees no more than it should, and stopping early or saying 
             let slow = Programs.run(Call { program: "sh", args: ["-c", "echo so far; exec sleep 9"], folder: "/", seconds: 1, piecemeal })?
             assert slow.end == .TimeOut && slow.text() == if piecemeal { "so far\n" } else { "" }
         }
+        // Its time is up also when it never reads what it is given, or says it is done and stays.
+        for size in [1u64, 2_000_000u64] { assert Programs.run(Call { program: "sleep", args: ["9"], folder: "/", input: "x".repeat(size), seconds: 1 })?.end == .TimeOut }
+        assert Programs.run(Call { program: "sh", args: ["-c", "exec >&-; exec sleep 9"], folder: "/", input: "x", seconds: 1 })?.end == .TimeOut
         let much = std.sys.command("/bin/echo")
         std.sys.arg(mut much, "0123456789")
         assert quiet_run(much, 5)?.end == .Killed && quiet_run(much, 50)?.is_ok()
@@ -165,8 +170,13 @@ test "a reader sees nothing of the job, and has its limits" {
 }
 
 test "what fallow says it could not do is not a report" {
-    assert report_in(std.bytes.of_str("{\"check\":{}}"))?.is_object()
-    for bad in ["{\"error\":true,\"message\":\"no\"}", "[]", "", "{"] { assert (try report_in(std.bytes.of_str(bad))).is_err() }
+    let (whole, audit, none) = ("{\"check\":{},\"dupes\":{},\"health\":{}}", "{\"changed_files_count\":1,\"dead_code\":{},\"duplication\":{},\"complexity\":{}}", "{\"changed_files_count\":0}")
+    assert report_in(std.bytes.of_str(whole), false)?.is_object() && report_in(std.bytes.of_str(audit), true)?.is_object() && report_in(std.bytes.of_str(none), true)?.is_object()
+    for (bad, pull) in [(audit.clone(), false), (none.clone(), false), (whole.clone(), true)] { assert (try report_in(std.bytes.of_str(bad), pull)).is_err() }
+    for bad in ["{\"error\":true,\"message\":\"no\"}", "[]", "", "{", "{}"] { for pull in [true, false] { assert (try report_in(std.bytes.of_str(bad), pull)).is_err() } }
+    // One part missing, or not a part at all.
+    for part in ["check", "dupes", "health"] { for with in ["x", part.clone()] { assert (try report_in(std.bytes.of_str(whole.replace("\"$part\":{}", "\"$with\":[]")), false)).is_err() } }
+    for part in ["dead_code", "duplication", "complexity"] { assert (try report_in(std.bytes.of_str(audit.replace("\"$part\"", "\"x\"")), true)).is_err() }
 }
 
 test "no text can leave its place in the log, an output or a table" {
@@ -235,9 +245,9 @@ test "a script outside the repository is not read" {
 }
 
 test "what fallow says of a change is what the change brought in" {
-    let said = "{\"dead_code\":{\"unused_exports\":[{\"path\":\"b.ts\",\"line\":4,\"export_name\":\"n\",\"introduced\":true},{\"path\":\"old.ts\",\"introduced\":false},{\"path\":\"odd.ts\",\"introduced\":\"yes\"},{\"introduced\":true}],\"entry_points\":[{\"path\":\"e.ts\",\"introduced\":true}],\"workspace_diagnostics\":[{\"path\":\"w.ts\",\"introduced\":true}]},\"complexity\":{\"findings\":[{\"path\":\"c.ts\",\"line\":1,\"introduced\":true},{\"path\":\"d.ts\",\"line\":2,\"attribution\":\"worsened\"},{\"path\":\"f.ts\",\"attribution\":\"unchanged\"}]},\"duplication\":{\"clone_regions\":[{\"introduced\":true,\"instances\":[{\"file\":\"g.ts\",\"start_line\":7,\"added\":true},{\"file\":\"h.ts\",\"added\":false}]},{\"introduced\":false,\"instances\":[{\"file\":\"i.ts\",\"added\":true}]}]}}"
+    let said = "{\"dead_code\":{\"unused_exports\":[{\"path\":\"b.ts\",\"line\":4,\"export_name\":\"n\",\"introduced\":true},{\"path\":\"old.ts\",\"introduced\":false},{\"path\":\"odd.ts\",\"introduced\":\"yes\"},{\"introduced\":true},{\"files\":[\"r1.ts\",\"r2.ts\"],\"introduced\":true}],\"entry_points\":[{\"path\":\"e.ts\",\"introduced\":true}],\"workspace_diagnostics\":[{\"path\":\"w.ts\",\"introduced\":true}]},\"complexity\":{\"findings\":[{\"path\":\"c.ts\",\"line\":1,\"introduced\":true},{\"path\":\"d.ts\",\"line\":2,\"attribution\":\"worsened\"},{\"path\":\"f.ts\",\"attribution\":\"unchanged\"}]},\"duplication\":{\"clone_regions\":[{\"introduced\":true,\"instances\":[{\"file\":\"g.ts\",\"start_line\":7,\"added\":true},{\"file\":\"h.ts\",\"added\":false}]},{\"introduced\":false,\"instances\":[{\"file\":\"i.ts\",\"added\":true}]}]}}"
     let found = introduced(std.json.Value.parse_bytes(std.bytes.of_str(said))?)
-    assert ["${f.rule} ${f.path}:${f.line}" for f in found] == ["unused_exports b.ts:4", "complexity c.ts:1", "complexity d.ts:2", "duplication g.ts:7"]
+    assert ["${f.rule} ${f.path}:${f.line}" for f in found] == ["unused_exports b.ts:4", "unused_exports :1", "unused_exports r1.ts:1", "complexity c.ts:1", "complexity d.ts:2", "duplication g.ts:7"]
     let whole = "{\"check\":{\"unused_files\":[{\"path\":\"a\"},{\"path\":\"b\"}],\"entry_points\":[{\"path\":\"c\"}],\"workspace_diagnostics\":[{\"path\":\"c\"}]},\"health\":{\"findings\":[{\"path\":\"a\"}]},\"dupes\":{\"clone_groups\":[{}]}}"
     let counts = categories(std.json.Value.parse_bytes(std.bytes.of_str(whole))?)
     let total: u64 = 0
@@ -253,5 +263,20 @@ test "a finding's line is the one oxlint gives, or is counted from where it star
             let r = oxlint_report("{\"diagnostics\":[{\"message\":\"m\",\"code\":\"eslint(x)\",\"filename\":\"a.ts\",\"labels\":[$label]}],\"number_of_files\":1,\"number_of_rules\":$OXLINT_RULES}")?
             assert line_of("/r", r.diagnostics[0]) == want
         }
+    }
+}
+
+test "a disk is ready only when every look at it says so" {
+    let mounts = "36 35 0:0 / / rw - ext4 /dev/a rw\n"
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        for d in ["/lazy", "/w", "/proc/self"] { std.sys.Fs.make_dir_all(d)? }
+        assert disk_step("/lazy", "/w", "1") == NOT_YET
+        std.sys.write_text("/lazy/hydration-done", "")?
+        // The kernel's list cannot be read.
+        assert disk_step("/lazy", "/w", "1") == NOT_YET
+        std.sys.write_text("/proc/self/mountinfo", mounts)?
+        assert disk_step("/lazy", "/w", "1") == 0 && disk_step("/lazy", "/gone", "1") == NOT_YET
+        std.sys.write_text("/lazy/active", "")?
+        assert disk_step("/lazy", "/w", "1") == NOT_YET
     }
 }

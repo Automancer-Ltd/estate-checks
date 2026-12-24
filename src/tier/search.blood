@@ -10,9 +10,9 @@ pub service Checkout {
 }
 /// The checkout cannot be searched, so nothing is known.
 pub struct Lost { pub why: str }
-/// A sparse checkout leaves files out, and very large ones are data.
+/// A sparse checkout leaves files out, very large ones are data, and a link may lead to a folder or nowhere.
 @derive(Copy, Eq)
-pub enum Unread { Missing, TooLarge }
+pub enum Unread { Missing, TooLarge, NoFile }
 
 /// What the first look hands to the second.
 @derive(std.Json)
@@ -21,7 +21,9 @@ pub struct Pending { pub files: Vec<Changed>, pub labels: Vec<str>, pub tested_t
 /// Finishes a decision that hangs on what the code says.
 pub fn finish(r: Rules, p: Pending) -> Decision needs { Checkout } fails { Lost } {
     let tracked = Checkout.tracked()?
-    let readers = document_readers(r.documents(p.files), tracked)?
+    let search = document_readers(r.documents(p.files), tracked)?
+    if search.unsearched.len() > 0 { return p.decided(.Standard, "${search.unsearched.len()} file(s) that may read the changed docs are not in this checkout or too large to search, such as ${search.unsearched[0]}") }
+    let readers = search.found
     let read = [d.clone() for (d, _) in readers]
     let said = if readers.is_empty() { "" } else { "; docs read by code: ${std.text.join(["$d ($by)" for (d, by) in readers], ", ")}" }
     match r.lead(p.files, p.labels, read) {
@@ -38,8 +40,6 @@ pub fn finish(r: Rules, p: Pending) -> Decision needs { Checkout } fails { Lost 
 }
 
 fn Pending.decided(p: Pending, move tier: Tier, move reason: str) -> Decision { Decision { tier, reason, tested_tree: p.tested_tree.clone(), files: p.files.clone() } }
-
-fn text_of(path: str) -> Option<str> needs { Checkout } fails { Lost } { if Checkout.read(path)? is .Ok(b) { .Some(std.text.from_utf8_lossy(b)) } else { .None } }
 
 // Which tests name the changed code
 
@@ -168,7 +168,7 @@ fn setup_changes(files: Vec<Changed>, tracked: Vec<str>) -> Vec<str> needs { Che
     let out: Vec<str> = []
     for config in tracked {
         if !is_runner_config(config) { continue }
-        let .Some(text) = text_of(config)? else { continue }
+        let text = match Checkout.read(config)? { .Ok(b) => std.text.from_utf8_lossy(b), .Err(why) => { if why != .NoFile { out.push("$config, which may name test setup, could not be searched") }; continue } }
         for named in setup_files(text) {
             let base = paths.folder(config)
             let inside = if named.starts_with("<rootDir>/") { named[10..named.len()].clone() } else { named.clone() }

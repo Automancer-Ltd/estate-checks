@@ -116,7 +116,7 @@ fn perform(release: str, folder: str, c: Caller) -> Outcome needs { std.sys.Fs, 
     let job: Vec<str> = [
         "PATH=$folder/fakes:$path", "HOME=$folder", "LANG=C.UTF-8", "GIT_CONFIG_NOSYSTEM=1", "RUNNER_OS=Linux", "RUNNER_ARCH=${processor()?}", "RUNNER_TEMP=$folder/temp",
         "RUNNER_TOOL_CACHE=${std.sys.Env.var("JOURNEYS_TOOLS") ?? "$folder/tools"}", "GITHUB_ACTIONS=true", "GITHUB_WORKSPACE=$folder/work", "GITHUB_EVENT_PATH=$folder/event.json", "GITHUB_EVENT_NAME=${c.event_name}",
-        "GITHUB_REPOSITORY=$REPOSITORY", "GITHUB_STEP_SUMMARY=$folder/summary.md", "GITHUB_ACTION_PATH=$home",
+        "GITHUB_REPOSITORY=$REPOSITORY", "GITHUB_WORKFLOW_REF=$REPOSITORY/.github/workflows/ci.yml@refs/heads/main", "GITHUB_STEP_SUMMARY=$folder/summary.md", "GITHUB_ACTION_PATH=$home",
     ]
     // A machine behind a proxy still has to fetch oxlint and fallow.
     for k in ["https_proxy", "HTTPS_PROXY", "no_proxy", "NO_PROXY"] { if std.sys.Env.var(k) is .Some(v) { job.push("$k=$v") } }

@@ -6,7 +6,7 @@ pub struct TooMuch { pub at: u64, pub what: str }
 /// How deep a file may nest before it is refused. Real code stays under 60.
 pub const MAX_DEPTH: u64 = 600
 
-/// What reading one file may still cost.
+/// What reading one file may still cost. It is not `Copy`: a copy would spend the same steps twice.
 pub struct Allowance { priv steps: u64, priv depth: u64 = 0 }
 
 /// A free start, then so many steps for each byte.

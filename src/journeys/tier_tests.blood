@@ -17,12 +17,20 @@ fn tested() -> Vec<(str, str)> { [("src/cost.ts", CODE), ("tests/cost.test.ts", 
 /// The checkout that `tier` does for itself: the workspace starts empty, and this fills it.
 const CHECKOUT: str = "cp -r ../kept/. ."
 
+/// The event as GitHub sends it, with the number of files in it.
+fn counted(event: str, answers: Vec<Answer>) -> str {
+    let n: u64 = 0
+    for a in answers { if a.path.contains("/files?") { n += a.body.split("\"filename\"").len() - 1 } }
+    event.replace("\"number\":3,", "\"number\":3,\"changed_files\":$n,")
+}
+
 /// Runs `tier` on a workspace that holds nothing until it checks out. The commit under test is the one that was kept.
 fn World.tier(w: World, answers: Vec<Answer>, move c: Caller) -> Outcome needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.tasks.Tasks } fails { NotKnown, std.sys.IoError } {
     let _ = w.sh("mv work kept && mkdir work")?
     let head = w.sh("git -C kept rev-parse HEAD")?.trim().clone()
     c.action = "tier"
     c.env.push("GITHUB_SHA=$head")
+    c.event = counted(c.event, answers)
     let known = [Answer { path: a.path.replace("HEAD", head), ..a.clone() } for a in answers]
     w.anywhere(perform_with(GitHub { answers: known, repositories: w.folder.clone() }, w.release, w.folder, move c)?)
 }
@@ -116,12 +124,37 @@ test "a link counts as the file it leads to, and one to a folder is no file" {
     }
 }
 
-test "a file whose folder is not there is missing, and one that is there and shut is a doubt" {
+test "a program that the checkout left out may read the changed document, and a picture may not" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         // What a sparse checkout leaves out, and a file where the folder was.
-        for then in ["true", "echo x > tools"] {
-            let w = World.new("tier-gone", tested(), [("tools/a/b.sh", "true\n")], "")?
-            assert w.tier(changing(["docs/guide.md"]), Caller { event: w.pull(), checkout: "$CHECKOUT; mv tools ..; $then" })?.output("tier") == "none"
+        for (file, then, want) in [("b.sh", "true", "standard"), ("b.sh", "echo x > tools", "standard"), ("b.png", "true", "none"), ("b.png", "echo x > tools", "none")] {
+            let w = World.new("tier-gone", tested(), [("tools/a/$file", "true\n")], "")?
+            assert "$file: ${w.tier(changing(["docs/guide.md"]), Caller { event: w.pull(), checkout: "$CHECKOUT; mv tools ..; $then" })?.output("tier")}" == "$file: $want"
+        }
+        // A link to a folder and one that leads nowhere hold nothing to search.
+        let w = World.new("tier-gone", tested(), [], "ln -s src shared && ln -s nowhere lost")?
+        assert w.tier(changing(["docs/guide.md"]), Caller { event: w.pull(), checkout: CHECKOUT })?.output("tier") == "none"
+    }
+}
+
+/// What GitHub knows of a push that merged a pull request whose run passed, and left these notices.
+fn merged(notices: str) -> Vec<Answer> {
+    [
+        Answer { path: "git/commits/HEAD", body: "{\"tree\":{\"sha\":\"$TREE\"}}" }, Answer { path: "git/commits/branch", body: "{\"tree\":{\"sha\":\"$TREE\"}}" },
+        Answer { path: "commits/HEAD/pulls", body: "[{\"number\":3,\"head\":{\"sha\":\"branch\",\"repo\":{\"full_name\":\"$REPOSITORY\"}}}]" },
+        Answer { path: "actions/runs?head_sha=branch&event=pull_request&status=success&per_page=3", body: "{\"workflow_runs\":[{\"id\":7,\"event\":\"pull_request\",\"conclusion\":\"success\",\"path\":\".github/workflows/ci.yml\",\"head_repository\":{\"full_name\":\"$REPOSITORY\"}}]}" },
+        Answer { path: "actions/runs/7/jobs?per_page=100&page=1", body: "{\"jobs\":[{\"id\":9,\"conclusion\":\"success\"}]}" },
+        Answer { path: "check-runs/9/annotations?per_page=100&page=1", body: "[${std.text.join(["{\"title\":\"ci-tier\",\"message\":\"$n\"}" for n in notices.split("; ")], ",")}]" },
+    ]
+}
+test "a push uses the pass of its own workflow on the same tree again, and no other" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let real = "tier=standard tested-tree=$TREE"
+        for (notices, workflow, want) in [(real.clone(), "ci.yml", "none"), ("tier=core tested-tree=$TREE; $real", "ci.yml", "standard"), (real.clone(), "nightly.yml", "standard")] {
+            let w = World.new("tier-merged", tested(), [], "")?
+            let o = w.tier(merged(notices), Caller { event_name: "push", event: PUSH, env: ["GITHUB_WORKFLOW_REF=$REPOSITORY/.github/workflows/$workflow@refs/heads/main"] })?
+            assert "$workflow ${o.output("tier")}" == "$workflow $want"
+            if want == "none" { assert is_kept("tier-merged", o)? }
         }
     }
 }
@@ -132,12 +165,12 @@ test "a caller's own full checkout is kept, and one of another commit is not" {
         let head = w.sh("git -C work rev-parse HEAD")?.trim().clone()
         let answers = changing(["src/cost.ts"])
         answers[1].path = answers[1].path.replace("HEAD", head)
-        let c = Caller { action: "tier", event: w.pull(), checkout: "exit 9", env: ["GITHUB_SHA=$head"] }
+        let c = Caller { action: "tier", event: counted(w.pull(), answers), checkout: "exit 9", env: ["GITHUB_SHA=$head"] }
         assert is_kept("tier-reuse", w.anywhere(perform_with(GitHub { answers, repositories: "" }, w.release, w.folder, move c)?))?
 
         let other = World.new("tier-other", tested(), [], "")?
-        let d = Caller { action: "tier", event: other.pull(), env: ["GITHUB_SHA=$TREE"] }
         let elsewhere = changing(["src/cost.ts"])
+        let d = Caller { action: "tier", event: counted(other.pull(), elsewhere), env: ["GITHUB_SHA=$TREE"] }
         elsewhere[1].path = "git/commits/$TREE"
         let o = perform_with(GitHub { answers: elsewhere, repositories: "" }, other.release, other.folder, move d)?
         assert o.ran.any({ r => r.contains("actions/checkout, persist-credentials=false") })

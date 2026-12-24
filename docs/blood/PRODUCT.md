@@ -83,7 +83,7 @@ Entry points: `estate-checks@v1`, `/tier@v1`, `/disk-ready@v1` and `/fallow@v1`.
 | C8 | Install time limits | A step that installs packages with no `timeout-minutes` on it or its job |
 | C9 | Shared lint | 219 of oxlint's own rules and 44 of ours. Annotates added lines on a pull request; counts elsewhere |
 | C10 | fallow | Dead code, duplication and complexity. On a pull request, only where the repository has a `.fallowrc.json` |
-| C11 | Tier, first look | Reads the pull request's files from the API, or looks for a pass on the same tree after a merge |
+| C11 | Tier, first look | Reads the pull request's files from the API, or looks for a pass of the same workflow on the same tree after a merge |
 | C12 | Tier, second look | In a checkout: which code reads the changed documents, and which tests name the changed code |
 | C13 | Disk wait | On a virtual machine whose disk is still being swapped in, waits for the real one. Elsewhere, returns at once |
 
@@ -135,5 +135,6 @@ Decided here with the more ambitious choice, and easy to change:
 | With `fail-on-findings: true`, a file nobody could read fails the job. No repository sets it today | Only warn |
 | Any changed Blood file means `standard` | Let `tier` pick Blood tests, as it does for other languages |
 | Files that a sparse checkout leaves out are counted out loud, also in the install check. They fail nothing | Fail the install check for them |
+| A changed document is `standard` when a sparse checkout left out code that may read it. Two of the 84 repositories run more tests for it | Pass over what is not there, as before |
 | Fetching a Blood compiler is not added to the install gate, since that would turn green jobs red | Add it |
 | Messages no longer name people or past incidents, since the repository is public | |

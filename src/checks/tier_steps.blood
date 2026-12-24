@@ -37,12 +37,15 @@ layer InFolder(move root: str): tier.Checkout needs { Programs, std.sys.Fs } {
     fn tracked() -> Vec<str> fails { tier.Lost } { fields(git(root, ["ls-files", "-z"], "") catch { GitFailed { why } => fail tier.Lost { why } }) }
     fn read(path: str) -> Result<Vec<u8>, tier.Unread> fails { tier.Lost } {
         // A link counts as what it leads to: a script may read a document through one. It may also lead to a folder, or a device with no end.
-        let s = led_to("$root/$path") catch { std.sys.IoError { kind, .. } => { if kind == .NotFound || kind == .NotDir { return .Err(.Missing) }; fail tier.Lost { why: "$path could not be looked at" } } }
-        if s.kind != .File { return .Err(.Missing) }
+        let s = led_to("$root/$path") catch { std.sys.IoError { kind, .. } => { if kind == .NotFound || kind == .NotDir { return .Err(if is_there("$root/$path") { .NoFile } else { .Missing }) }; fail tier.Lost { why: "$path could not be looked at" } } }
+        if s.kind != .File { return .Err(.NoFile) }
         if s.len > MAX_SEARCHED { return .Err(.TooLarge) }
         .Ok(std.sys.Fs.read("$root/$path") catch { std.sys.IoError { .. } => fail tier.Lost { why: "$path could not be read" } })
     }
 }
+
+/// Whether something is there under this name, if only a link that leads nowhere.
+fn is_there(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.lstat(path)).is_ok() }
 
 fn tier_rules() -> tier.Rules needs { std.sys.Env } fails { tier.BadInput } {
     tier.Rules.of(tier.Inputs {
@@ -70,7 +73,7 @@ fn tier_plan_step(token: str) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, s
 fn first_look(token: str) -> tier.Plan needs { Programs, std.sys.Env, std.sys.Fs } fails { tier.NoAnswer, tier.BadInput } {
     let event = std.sys.Fs.read_text(variable("GITHUB_EVENT_PATH")) catch { _ => fail tier.NoAnswer { why: "the event could not be read" } }
     let repository = variable("GITHUB_REPOSITORY")
-    let o = tier.Occasion { event_name: variable("GITHUB_EVENT_NAME"), event, repository: repository.clone(), sha: variable("GITHUB_SHA"), ci_full: std.sys.Env.var_non_empty("INPUT_CI_FULL") ?? variable("CI_FULL") }
+    let o = tier.Occasion { event_name: variable("GITHUB_EVENT_NAME"), event, repository: repository.clone(), sha: variable("GITHUB_SHA"), ci_full: std.sys.Env.var_non_empty("INPUT_CI_FULL") ?? variable("CI_FULL"), workflow: variable("GITHUB_WORKFLOW_REF") }
     let rules = tier_rules()?
     provide { Api(std.sys.Env.var_non_empty("GITHUB_API_URL") ?? "https://api.github.com", repository, token.clone()) } { tier.plan(rules, o)? }
 }

@@ -33,7 +33,8 @@ fn tracked(folder: str) -> Vec<Tracked> needs { Programs } fails { GitFailed } {
     // `100644 <id> 0<tab>path`. A link, 120000, and a submodule, 160000, are other people's files.
     for f in fields(git(folder, ["ls-files", "-z", "-s"], "")?) {
         let tab = f.find("\t") ?? f.len()
-        if tab == f.len() || !f.starts_with("100") { continue }
+        if tab == f.len() { fail GitFailed { why: "git ls-files gave a line nobody can read" } }
+        if !f.starts_with("100") { continue }
         let path = f[tab + 1..f.len()].clone()
         if out.len() == 0 || out[out.len() - 1].path != path { out.push(Tracked { path, runs: f.starts_with("100755") }) }
     }
@@ -122,8 +123,8 @@ fn gained(folder: str, base: str) -> Vec<Gained> needs { Programs } fails { GitF
         }
         if row.starts_with("@@ ") && out.len() > 0 {
             let marks = row.split(" ")
-            if marks.len() < 3 { continue }
-            let (old, new) = (hunk(marks[1]), hunk(marks[2]))
+            if marks.len() < 3 { fail GitFailed { why: "git diff gave a mark nobody can read" } }
+            let (old, new) = (hunk(marks[1])?, hunk(marks[2])?)
             left = old.1 + new.1
             let g = out.len() - 1
             if new.1 > 0 { out[g].lines.push(new) }
@@ -152,8 +153,7 @@ fn unquoted(name: str) -> str {
     std.text.from_utf8_lossy(out)
 }
 /// `+12,3` is three lines from line 12; `+12` is one.
-fn hunk(mark: str) -> (u64, u64) {
-    let numbers = mark[1..mark.len()].clone()
-    let n = numbers.split(",")
-    (std.num.parse_u64(n[0]) ?? 0, if n.len() > 1 { std.num.parse_u64(n[1]) ?? 0 } else { 1 })
+fn hunk(mark: str) -> (u64, u64) fails { GitFailed } {
+    let numbers = [std.num.parse_u64(t) catch { _ => fail GitFailed { why: "git diff gave a mark nobody can read" } } for t in mark.replace("+", "").replace("-", "").split(",")]
+    (numbers[0], if numbers.len() > 1 { numbers[1] } else { 1 })
 }

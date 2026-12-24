@@ -194,7 +194,7 @@ The program lies on the disk it is waiting for. So the manifest's shell asks the
 | Vanishes while running | It looks once and ends, in a few milliseconds. If it dies, the shell tries again |
 | Runs out of time | The shell fails the job |
 
-Only the program's own "ready" ends the wait early, and only the time limit ends it in failure. `disk-ready/test-wait.sh` plays eleven such
+Only the program's own "ready" ends the wait early, and only the time limit ends it in failure. `disk-ready/test-wait.sh` plays sixteen such
 machines on every run.
 
 ## Tier
@@ -212,14 +212,19 @@ a short answer has nothing to make them from, so it becomes `Standard`.
 Properties, over made-up repositories, changes and API answers:
 
 1. Adding a file to a change never makes the tier cheaper.
-2. Any one failure, at any call, gives `standard`. So does a file that is there and cannot be read. One that a sparse checkout leaves out is
-   passed over, as before, except a test: then the list of tests is not whole.
+2. Any one failure, at any call, gives `standard`. So does a file that is there and cannot be read, and a program, setting, list or test that
+   the search needed and the checkout does not hold. Data that is left out is passed over. So is a list over 2 MB, as before.
 3. `core` lists every test that names a changed file.
 4. `none` for documents means no other tracked file uses their paths.
-5. A pass is reused only for the same tree, repository and conclusion.
+5. A pass is reused only for the same tree, repository, workflow file and conclusion, all read fresh from GitHub. The run's notice says which
+   tier it was. Any step can print a notice, so where two with that title differ, neither counts.
 6. The commit that is searched is the commit under test. A checkout that failed can leave another one behind.
 
-On real changes it gives the old answer every time. The one kind that differs is a change to a Blood file, which the old lists did not know.
+What property 5 cannot see: a workflow that prints a false notice in a job where `tier` itself does not run. Whoever can write that can also
+delete the tests.
+
+On real changes it gives the old answer every time, with two exceptions that run more. The old lists did not know Blood files. And the old
+version answered `none` for a document although a sparse checkout left out programs that may read it.
 
 ## Blood code
 
@@ -257,6 +262,8 @@ Nothing they write, and no name they read. These differ:
 | Findings | The differences listed [above](#same-findings-as-semgrep) and in [RULES.md](RULES.md) |
 | `fail-on-findings: true` | A file that could not be read now fails the job. Semgrep passed it in silence. None of the 84 repositories sets this |
 | Files over 1 MB, and files a sparse checkout leaves out | Still not read, and now counted in the summary and the log. The 84 repositories hold 5 large ones |
+| `tier` with a sparse checkout that leaves out code | A changed document is `standard`, because nobody could search that code for its readers. Two of the 84 repositories leave some out |
+| `disk-ready` with a `timeout` that is no number, or one over 999999 | A warning, and 180 is used. Bash made 0 of a word and could count past the largest number |
 | An older git with a partial clone | The old files were not fetched, and nobody was told. They are fetched now |
 | Message text | Titles stay. Some messages name people and past incidents; a public tool should not, so those say only the rule and the fix |
 | Python, `uv`, PyYAML, Semgrep | No longer appear on the runner. A job that used our copy by accident would notice. None was found |
@@ -282,7 +289,7 @@ Nothing they write, and no name they read. These differ:
 | Blood's check and lint | Types, ownership, handled failures | Always |
 | Rules, readers, patterns, tier properties | What each rule finds, and that nothing gets cheaper by mistake | When the code under them changed. Blood keeps each verdict and says "cached" |
 | All four actions, from their manifests, over made-up repositories | The contract with callers | Always |
-| `disk-ready` on eleven made-up machines | The wait | Always |
+| `disk-ready` on sixteen made-up machines | The wait | Always |
 | `verify-release` on eleven made-up releases | That a wrong release is refused | Always |
 | The four actions on GitHub's own runner | That the stand-in runner tells the truth | Always, from the trial release |
 | Both programs built again and compared | `v1` | Before `v1` moves: the workflow "Prove a release" |

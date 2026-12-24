@@ -114,43 +114,72 @@ test "one file that cannot be read never makes the tier cheaper, and one that wa
 
 /// A push, and what GitHub knows of the pull request it came from. Each number says what is wrong; 0 is nothing.
 @derive(Copy)
-struct Past { tree: u64, head: u64, event: u64, conclusion: u64, owner: u64, job: u64, note: u64, page: u64 }
+struct Past { tree: u64, head: u64, event: u64, conclusion: u64, owner: u64, file: u64, job: u64, note: u64, page: u64 }
+/// The workflow that asks.
+const OURS: str = "o/r/.github/workflows/ci.yml@refs/heads/main"
 
 layer Knows(move p: Past, move broken: str): GitHub {
     fn get(path: str) -> Page fails { NoAnswer } {
         if broken.len() > 0 && path.starts_with(broken) { fail NoAnswer { why: "planned" } }
-        let body = if path == "git/commits/pushed" { "{\"tree\":{\"sha\":\"same\"}}" } else if path == "git/commits/head" { "{\"tree\":{\"sha\":\"${if p.tree == 0 { "same" } else { "other" }}\"}}" } else if path == "commits/pushed/pulls" { "[{\"number\":3,\"head\":{\"sha\":\"head\",\"repo\":{\"full_name\":\"${if p.head == 0 { "o/r" } else { "fork/r" }}\"}}}]" } else if path.starts_with("actions/runs?") { "{\"workflow_runs\":[{\"id\":7,\"event\":\"${if p.event == 0 { "pull_request" } else { "push" }}\",\"conclusion\":\"${if p.conclusion == 0 { "success" } else { "failure" }}\",\"head_repository\":{\"full_name\":\"${if p.owner == 0 { "o/r" } else { "fork/r" }}\"}}]}" } else if path.starts_with("actions/runs/7/jobs") { "{\"jobs\":[{\"id\":9,\"conclusion\":\"${if p.job == 0 { "success" } else { "failure" }}\"}]}" } else if path.starts_with("check-runs/9/annotations") {
+        let body = if path == "git/commits/pushed" { "{\"tree\":{\"sha\":\"same\"}}" } else if path == "git/commits/head" { "{\"tree\":{\"sha\":\"${if p.tree == 0 { "same" } else { "other" }}\"}}" } else if path == "commits/pushed/pulls" { "[{\"number\":3,\"head\":{\"sha\":\"head\",\"repo\":{\"full_name\":\"${if p.head == 0 { "o/r" } else { "fork/r" }}\"}}}]" } else if path.starts_with("actions/runs?") { "{\"workflow_runs\":[{\"id\":7,\"event\":\"${if p.event == 0 { "pull_request" } else { "push" }}\",\"conclusion\":\"${if p.conclusion == 0 { "success" } else { "failure" }}\",\"path\":\"${match p.file { 0 => ".github/workflows/ci.yml", 1 => ".github/workflows/ci.yml@refs/pull/3/merge", 2 => ".github/workflows/other.yml", _ => "" }}\",\"head_repository\":${match p.owner { 0 => "{\"full_name\":\"o/r\"}", 1 => "{\"full_name\":\"fork/r\"}", _ => "null" }}}]}" } else if path.starts_with("actions/runs/7/jobs") {
+            // So may the job that left it.
+            if !path.ends_with("page=${p.page + 1}") { return Page { body: "{\"jobs\":[{\"id\":8,\"conclusion\":\"success\"}]}", more: true } }
+            "{\"jobs\":[{\"id\":9,\"conclusion\":\"${if p.job == 0 { "success" } else { "failure" }}\"}]}" } else if path.starts_with("check-runs/8/") { "[{\"title\":\"other\",\"message\":\"tier=core\"}]" } else if path.starts_with("check-runs/9/annotations") {
             // The notice may be on a later page.
-            if path.ends_with("page=${p.page + 1}") { "[{\"title\":\"ci-tier\",\"message\":\"${match p.note { 0 => "tier=standard tested-tree=same", 1 => "tier=core tested-tree=same", 2 => "tier=standard tested-tree=other", _ => "" }}\"}]" } else { return Page { body: "[]", more: true } }
+            if path.ends_with("page=${p.page + 1}") { "[{\"title\":\"ci-tier\",\"message\":\"${match p.note { 0 => "tier=standard tested-tree=same", 1 => "tier=core tested-tree=same", 2 => "tier=standard tested-tree=other", _ => "" }}\"}${match p.note { 4 => ",{\"title\":\"ci-tier\",\"message\":\"tier=standard tested-tree=same\"}", _ => "" }}]" } else { return Page { body: "[]", more: true } }
         } else { fail NoAnswer { why: "nothing at $path" } }
         Page { body }
     }
 }
 
 fn after_push(p: Past, broken: str) -> u64 {
-    let o = Occasion { event_name: "push", event: "{\"ref\":\"refs/heads/main\",\"repository\":{\"default_branch\":\"main\"}}", repository: "o/r", sha: "pushed", ci_full: "" }
+    let o = Occasion { event_name: "push", event: "{\"ref\":\"refs/heads/main\",\"repository\":{\"default_branch\":\"main\"}}", repository: "o/r", sha: "pushed", ci_full: "", workflow: OURS }
     try { let r = Rules.of(Inputs {})?; match provide { Knows(p, broken.clone()) } { plan(r, o)? } { .Decided { d } => d.tier.weight(), .Search { .. } => 9 } } catch { BadInput { .. } => 2, NoAnswer { .. } => 2 }
 }
 
 test "a pass is used again only for the same tree, repository, event and result" {
     verify.property(seed: 15, trials: 800) { mut t =>
-        let p = Past { tree: t.pick(4) / 3, head: t.pick(4) / 3, event: t.pick(4) / 3, conclusion: t.pick(4) / 3, owner: t.pick(4) / 3, job: t.pick(4) / 3, note: t.pick(8).saturating_sub(4), page: t.pick(3) }
-        let whole = p.tree + p.head + p.event + p.conclusion + p.owner + p.job + p.note == 0
+        let p = Past { tree: t.pick(4) / 3, head: t.pick(4) / 3, event: t.pick(4) / 3, conclusion: t.pick(4) / 3, owner: t.pick(6).saturating_sub(3), file: t.pick(8).saturating_sub(4), job: t.pick(4) / 3, note: t.pick(9).saturating_sub(4), page: t.pick(3) }
+        let whole = p.tree + p.head + p.event + p.conclusion + p.owner + p.file / 2 + p.job + p.note == 0
         after_push(p, "") == if whole { 0 } else { 2 }
     }
 }
 
 test "no answer from GitHub, wherever it happens, runs everything" {
-    let good = Past { tree: 0, head: 0, event: 0, conclusion: 0, owner: 0, job: 0, note: 0, page: 0 }
+    let good = Past { tree: 0, head: 0, event: 0, conclusion: 0, owner: 0, file: 0, job: 0, note: 0, page: 0 }
     assert after_push(good, "") == 0
     for broken in ["git/commits/pushed", "git/commits/head", "commits/pushed/pulls", "actions/runs?", "actions/runs/7/jobs", "check-runs/9/annotations"] { assert after_push(good, broken) == 2 }
 }
 
 test "only a push to the default branch looks for a pass" {
-    let good = Past { tree: 0, head: 0, event: 0, conclusion: 0, owner: 0, job: 0, note: 0, page: 0 }
+    let good = Past { tree: 0, head: 0, event: 0, conclusion: 0, owner: 0, file: 0, job: 0, note: 0, page: 0 }
     for (ref, weight) in [("refs/heads/main", 0u64), ("refs/heads/other", 2u64), ("refs/tags/main", 2u64), ("", 2u64)] {
-        let o = Occasion { event_name: "push", event: "{\"ref\":\"$ref\",\"repository\":{\"default_branch\":\"main\"}}", repository: "o/r", sha: "pushed", ci_full: "" }
+        let o = Occasion { event_name: "push", event: "{\"ref\":\"$ref\",\"repository\":{\"default_branch\":\"main\"}}", repository: "o/r", sha: "pushed", ci_full: "", workflow: OURS }
         assert provide { Knows(good, "") } { plan(Rules.of(Inputs {})?, o)? } is .Decided { d } && d.tier.weight() == weight
+    }
+}
+
+/// A run of one job, whose notices are these.
+layer Notices(move notes: Vec<str>): GitHub {
+    fn get(path: str) -> Page fails { NoAnswer } {
+        if path.starts_with("check-runs/") { return Page { body: "[${std.text.join(["{\"title\":\"ci-tier\",\"message\":\"$n\"}" for n in notes], ",")}]" } }
+        provide { Knows(Past { tree: 0, head: 0, event: 0, conclusion: 0, owner: 0, file: 0, job: 0, note: 0, page: 0 }, "") } { GitHub.get(path)? }
+    }
+}
+test "a notice that a step made up beside the real one is not believed, in any order" {
+    let real = "tier=standard tested-tree=same"
+    for (other, want) in [(real.clone(), true), ("tier=core tested-tree=same", false), ("tier=standard", false), ("$real reused-pr-run=1", false)] {
+        for notes in [[real.clone(), other.clone()], [other.clone(), real.clone()]] {
+        let o = Occasion { event_name: "push", event: "{\"ref\":\"refs/heads/main\"}", repository: "o/r", sha: "pushed", ci_full: "", workflow: OURS }
+        assert provide { Notices([n.clone() for n in notes]) } { plan(Rules.of(Inputs {})?, o)? } is .Decided { d } && (d.tier.weight() == 0) == want
+        }
+    }
+}
+test "a push that does not say which workflow asks uses no pass" {
+    let good = Past { tree: 0, head: 0, event: 0, conclusion: 0, owner: 0, file: 0, job: 0, note: 0, page: 0 }
+    for (workflow, want) in [(OURS, 0u64), ("", 2u64), ("o/r/", 2u64), ("o/other/.github/workflows/ci.yml@refs/heads/main", 2u64), ("o/r/.github/workflows/nightly.yml@refs/heads/main", 2u64)] {
+        let o = Occasion { event_name: "push", event: "{\"ref\":\"refs/heads/main\"}", repository: "o/r", sha: "pushed", ci_full: "", workflow: workflow.clone() }
+        assert provide { Knows(good, "") } { plan(Rules.of(Inputs {})?, o)? } is .Decided { d } && d.tier.weight() == want
     }
 }
 
@@ -161,8 +190,8 @@ layer One(added: u64, removed: u64): GitHub {
     fn get(path: str) -> Page fails { NoAnswer } { Page { body: if path.starts_with("git/") { "{\"tree\":{\"sha\":\"same\"}}" } else { "[{\"filename\":\"src/a.ts\",\"additions\":$added,\"deletions\":$removed,\"status\":\"modified\"}]" } } }
 }
 fn one_file(added: u64, removed: u64, label: str) -> Plan fails { NoAnswer, BadInput } {
-    let event = "{\"pull_request\":{\"number\":3,\"labels\":[{\"name\":\"$label\"}]}}"
-    provide { One(added, removed) } { plan(Rules.of(Inputs {})?, Occasion { event_name: "pull_request", event, repository: "o/r", sha: "m", ci_full: "" })? }
+    let event = "{\"pull_request\":{\"number\":3,\"changed_files\":1,\"labels\":[{\"name\":\"$label\"}]}}"
+    provide { One(added, removed) } { plan(Rules.of(Inputs {})?, Occasion { event_name: "pull_request", event, repository: "o/r", sha: "m", ci_full: "", workflow: OURS })? }
 }
 test "added and removed lines both count, and so does the label for everything" {
     assert one_file(25, 25, "bug")? is .Search { .. }
@@ -188,7 +217,7 @@ layer Lists(move names: Vec<str>, counted: u64, lost: u64): GitHub {
 }
 fn first_look(names: Vec<str>, counted: u64, lost: u64) -> Plan fails { NoAnswer, BadInput } {
     let event = "{\"pull_request\":{\"number\":3,\"labels\":[],\"changed_files\":$counted}}"
-    provide { Lists(names.clone(), counted, lost) } { plan(Rules.of(Inputs {})?, Occasion { event_name: "pull_request", event, repository: "o/r", sha: "m", ci_full: "" })? }
+    provide { Lists(names.clone(), counted, lost) } { plan(Rules.of(Inputs {})?, Occasion { event_name: "pull_request", event, repository: "o/r", sha: "m", ci_full: "", workflow: OURS })? }
 }
 
 fn is_unsure(names: Vec<str>, counted: u64, lost: u64) -> bool { try { first_look(names, counted, lost)?; false } catch { NoAnswer { .. } => true, BadInput { .. } => true } }
@@ -199,6 +228,11 @@ test "every page of a pull request counts" {
     assert first_look(names, 250, 0)? is .Search { .. }
     names.push("package.json")
     assert match first_look(names, 251, 0)? { .Decided { d } => d.tier.weight() == 2 && d.reason.contains("package.json"), .Search { .. } => false }
+}
+test "a pull request that does not say how many files it changes is not judged" {
+    let event = "{\"pull_request\":{\"number\":3,\"labels\":[]}}"
+    let r = Rules.of(Inputs {})?
+    assert provide { One(1, 0) } { try plan(r, Occasion { event_name: "pull_request", event, repository: "o/r", sha: "m", ci_full: "", workflow: OURS }) }.is_err()
 }
 test "a list of files that is short is not the list" {
     let names = ["docs/a$i.md" for i in 0..250]
@@ -218,7 +252,7 @@ test "a deleted or renamed source, and every kind of file on the full list, runs
 
 test "each read document is named once, with the first file that reads it" {
     let files: Vec<(str, str)> = [("a.sh", "cat runbook.md\n"), ("b.sh", "cat runbook.md\ncat other-guide.md\n"), ("c.sh", "cat other-guide.md\n")]
-    let found = provide { Made(files, "") } { document_readers(["docs/runbook.md", "docs/other-guide.md"], ["a.sh", "b.sh", "c.sh"])? }
+    let found = provide { Made(files, "") } { document_readers(["docs/runbook.md", "docs/other-guide.md"], ["a.sh", "b.sh", "c.sh"])? }.found
     assert found == [("docs/other-guide.md", "b.sh"), ("docs/runbook.md", "a.sh")]
 }
 
@@ -259,4 +293,23 @@ test "a document beside database tests is not one of them" {
     let r = Rules.of(Inputs {})?
     for path in ["supabase/tests/README.md", "supabase/tests/README.rst"] { assert !(r.lead([Changed { path: path.clone(), lines: 1 }], [], []) is .Full { .. }) }
     assert r.lead([Changed { path: "supabase/tests/a.sql", lines: 1 }], [], []) is .Full { .. }
+}
+
+/// A checkout where each of these is not there, too large, or a link to a folder.
+layer Without(move files: Vec<str>, why: Unread): Checkout {
+    fn tracked() -> Vec<str> fails { Lost } { [f.clone() for f in files] }
+    fn read(path: str) -> Result<Vec<u8>, Unread> fails { Lost } { if path == "docs/a.md" { .Ok([]) } else { .Err(why) } }
+}
+test "a program that could not be searched may read any document, and data does not" {
+    let a = Pending { files: [Changed { path: "docs/a.md", lines: 1 }], labels: [], tested_tree: "" }
+    let r = Rules.of(Inputs {})?
+    for (path, missing, large, link) in [("a.sh", 2u64, 2u64, 0u64), ("a.py", 2u64, 2u64, 0u64), ("Makefile", 2u64, 2u64, 0u64), (".github/workflows/a.yml", 2u64, 2u64, 0u64), ("a.blood", 2u64, 2u64, 0u64), ("package.json", 2u64, 2u64, 0u64), ("a.json", 2u64, 0u64, 0u64), ("a.txt", 2u64, 0u64, 0u64), ("a.png", 0u64, 0u64, 0u64), ("b.md", 0u64, 0u64, 0u64), ("a.csv", 0u64, 0u64, 0u64)] {
+        for (why, want) in [(Unread.Missing, missing), (Unread.TooLarge, large), (Unread.NoFile, link)] {
+            let d = provide { Without([path.clone(), "docs/a.md"], why) } { finish(r, a)? }
+            assert "$path ${d.tier.weight()}" == "$path $want"
+        }
+    }
+}
+test "a runner's config that could not be searched may name any file as setup" {
+    for (why, want) in [(Unread.Missing, true), (Unread.TooLarge, true), (Unread.NoFile, false)] { assert (provide { Without(["jest.config.js"], why) } { setup_changes([], ["jest.config.js"])? }.len() == 1) == want }
 }
