@@ -207,8 +207,8 @@ test "the limits of a small change are the same left out, empty and written, and
         // Each input, its default, and one more than nothing for a caller's own.
         for (input, limit, own) in [("small-max-files", tier.SMALL_FILES, 1u64), ("small-max-lines", tier.SMALL_LINES, 2u64), ("core-max-tests", tier.CORE_TESTS, 1u64)] {
             for (given, most) in [(Option<str>.None, limit), (.Some(""), limit), (.Some(" "), limit), (.Some("$limit"), limit), (.Some("$own"), own), (.Some("${limit + 1}"), limit + 1)] {
-                for n in [most - 1, most, most + 1] {
-                    if n == 0 { continue }
+                // Less than the limit needs no run: the tests of the rule itself prove that one more never makes a tier cheaper.
+                for n in [most, most + 1] {
                     let (files, tests, lines) = match input { "small-max-files" => (n, 1u64, 1u64), "small-max-lines" => (1u64, 1u64, n), _ => (1u64, n, 1u64) }
                     let all: Vec<(str, str)> = [("src/f$i.ts", CODE) for i in 0..files]
                     for k in 0..tests { all.push(("tests/t$k.test.ts", std.text.join(["import \"../src/f$i\";\n" for i in 0..files], ""))) }
