@@ -117,3 +117,13 @@ test "fallow leaves no copy of the source and no note of its own in the home fol
         assert w.sh("ls -A other; ls -A | grep '^\\.' || true")? == ""
     }
 }
+
+test "a file that may be run but is a picture, a library or a program is passed over, and nothing is said about it" {
+    provide { std.sys.Host } {
+        let w = World.new("pictures", spotless(), [("bin/deploy", "#!/bin/bash\ncurl https://example.invalid\n")], "")?
+        let _ = w.sh("cd work; printf '\\0asm\\1\\0' > lib.wasm; printf '\\377\\376P\\0' > logo.png; printf '\\177ELF\\0' > tool; chmod +x bin/deploy lib.wasm logo.png tool; git add .; git commit -q --amend --no-edit")?
+        let o = w.calls([])?
+        assert o.output("findings-count") == "1"
+        assert !o.log.contains("could not") && !o.summary.contains("could not") && !o.summary.contains("left out")
+    }
+}

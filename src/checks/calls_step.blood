@@ -103,13 +103,13 @@ fn pick_calls(r: Run, excludes: Vec<str>) -> Selection needs { Programs, std.sys
     for t in tracked(r.root)? {
         if !r.base.is_empty() && !before.contains(t.path) { continue }
         let known = calls.language(t.path, false, "").is_some()
-        // Any other file that may be run, or has no ending to its name, is perhaps a script: its first line says.
+        // Any other file that may be run, or has no ending to its name, is perhaps a script. Its first line says: a picture or a program is none.
         let perhaps = !known && (t.runs || paths.ending(t.path).is_empty())
         if (!known && !perhaps) || paths.ignored(t.path, skipped) { continue }
         let gone = size_of("${r.root}/${t.path}").is_none()
         if paths.ignored(t.path, hidden) { if known || t.runs { out.left_out += 1 }; continue }
         if gone { if known { out.absent += 1 } else { doubtful.push(t.path.clone()) }; continue }
-        if perhaps && !t.runs && !starts_as_script("${r.root}/${t.path}") { continue }
+        if perhaps && !starts_as_script("${r.root}/${t.path}") { continue }
         out.jobs.push(Job { asks: .Calls, path: t.path.clone(), runs: t.runs || perhaps, before_path: before.get_cloned(t.path) ?? "" })
     }
     // Git still has those that this checkout does not hold. One that it lacks as well may be a script.
