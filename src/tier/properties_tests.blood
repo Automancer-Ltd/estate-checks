@@ -180,6 +180,8 @@ test "a push that does not say which workflow asks uses no pass" {
     for (workflow, want) in [(OURS, 0u64), ("", 2u64), ("o/r/", 2u64), ("o/other/.github/workflows/ci.yml@refs/heads/main", 2u64), ("o/r/.github/workflows/nightly.yml@refs/heads/main", 2u64)] {
         let o = Occasion { event_name: "push", event: "{\"ref\":\"refs/heads/main\"}", repository: "o/r", sha: "pushed", ci_full: "", workflow: workflow.clone() }
         assert provide { Knows(good, "") } { plan(Rules.of(Inputs {})?, o)? } is .Decided { d } && d.tier.weight() == want
+        // Nor when the pass does not say which it was.
+        assert provide { Knows(Past { file: 3, ..good }, "") } { plan(Rules.of(Inputs {})?, o)? } is .Decided { d } && d.tier.weight() == 2
     }
 }
 

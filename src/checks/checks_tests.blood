@@ -174,6 +174,8 @@ test "what fallow says it could not do is not a report" {
     assert report_in(std.bytes.of_str(whole), false)?.is_object() && report_in(std.bytes.of_str(audit), true)?.is_object() && report_in(std.bytes.of_str(none), true)?.is_object()
     for (bad, pull) in [(audit.clone(), false), (none.clone(), false), (whole.clone(), true)] { assert (try report_in(std.bytes.of_str(bad), pull)).is_err() }
     for bad in ["{\"error\":true,\"message\":\"no\"}", "[]", "", "{", "{}"] { for pull in [true, false] { assert (try report_in(std.bytes.of_str(bad), pull)).is_err() } }
+    // It may say that it failed, and still be whole.
+    assert (try report_in(std.bytes.of_str("{\"error\":true,${whole[1..whole.len()]}"), false)).is_err()
     // One part missing, or not a part at all.
     for part in ["check", "dupes", "health"] { for with in ["x", part.clone()] { assert (try report_in(std.bytes.of_str(whole.replace("\"$part\":{}", "\"$with\":[]")), false)).is_err() } }
     for part in ["dead_code", "duplication", "complexity"] { assert (try report_in(std.bytes.of_str(audit.replace("\"$part\"", "\"x\"")), true)).is_err() }
@@ -279,4 +281,30 @@ test "a disk is ready only when every look at it says so" {
         std.sys.write_text("/lazy/active", "")?
         assert disk_step("/lazy", "/w", "1") == NOT_YET
     }
+}
+
+/// What a step says when git, or the disk, answers like this. The repository is on `root`.
+fn fallow_says(root: str, move git_: Ran) -> str fails { std.sys.IoError } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, Says([("git ls-files", git_)]) } {
+        std.sys.Env.Test.set("INPUT_CHECK_FALLOW", "true")
+        std.sys.Fs.make_dir_all("/r")?
+        std.sys.write_text("/r/package.json", "{}")?
+        let _ = fallow_step(Run { root: root.clone(), event: "", base: "", home: "", owner: "", branch: "", repository: "" })
+        std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+    }
+}
+test "fallow that cannot see the repository could not run, and is not skipped or clean" {
+    let said = fallow_says("/r", Ran { end: .TimeOut, out: [] })?
+    assert said.contains("title=Fallow could not run::git could not list the files")
+    let shut = fallow_says("/r\0", ran(""))?
+    assert shut.contains("title=Fallow could not run::the repository's own settings could not be looked at")
+}
+
+test "a partial clone whose changes git cannot list says so" {
+    let r = Run { root: "/r", event: "pull_request", base: "base", home: "", owner: "", branch: "", repository: "" }
+    let said = provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, Says([("git rev-parse", ran("base\n")), ("git config", ran("true\n")), ("git diff", Ran { end: .Killed, out: [] })]) } {
+        let _ = base_step(r, "")
+        std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+    }
+    assert said.contains("Could not see which old files this partial clone left out")
 }
