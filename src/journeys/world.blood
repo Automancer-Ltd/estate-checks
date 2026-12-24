@@ -56,8 +56,18 @@ fn World.pull(w: World) -> str {
 const PUSH: str = "{\"ref\":\"refs/heads/main\",\"repository\":{\"default_branch\":\"main\"}}"
 
 /// Runs an action and takes it apart from the machine it ran on.
-fn World.run(w: World, move c: Caller) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { NotKnown, flow.Broken, std.sys.IoError, std.json.Bad, std.Malformed } {
-    w.anywhere(perform(w.release, w.folder, c)?)
+fn World.run(w: World, move c: Caller) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { NotKnown, flow.Broken, std.sys.IoError, std.json.Bad, std.Malformed } {
+    let before = w.checkout()?
+    let o = perform(w.release, w.folder, c)?
+    // The caller's own steps go on with these files, and with git's settings, where a token could stay.
+    let after = w.checkout()?
+    for l in after.lines() { if !before.contains(l) { std.sys.Stdio.eprintln("changed in the caller's checkout: $l") } }
+    if after != before { fail NotKnown { what: "the run changed the caller's checkout" } }
+    w.anywhere(move o)
+}
+/// Every file and folder of the checkout with its mode, time and contents, and git's own settings.
+fn World.checkout(w: World) -> str needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
+    w.sh("(cd work && find . -path ./.git -prune -o -printf '%y %m %s %T@ %p %l\\n' | sort || true; find . -path ./.git -prune -o -type f -readable -print0 | sort -z | xargs -0 -r sha256sum || true; cat .git/config || true) 2>/dev/null")?
 }
 fn World.anywhere(w: World, move o: Outcome) -> Outcome {
     // Bash names the number of a process that a signal ended.

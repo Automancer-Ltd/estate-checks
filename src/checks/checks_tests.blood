@@ -16,11 +16,11 @@ const SOME: Engine = Engine { name: "oxlint", version: "1", url: "https://a.exam
 test "an engine past a limit, stopped, or with its own error gives no findings but a reason" {
     let ends: Vec<(End, str, str)> = [(.TimeOut, "", "over 60 seconds"), (.Killed, "", "was stopped"), (.Code { code: 2 }, "bad settings", "exited 2: bad settings"), (.Code { code: 137 }, "", "exited 137"), (.Code { code: 101 }, "{\"message\":\"it fell\"}", "exited 101: it fell")]
     for (end, out, why) in ends {
-        let r = provide { Says([("oxlint", Ran { end, out: std.bytes.of_str(out) })]) } { try ask(SOME, "/x/oxlint", "/", ["-c"]) }
+        let r = provide { std.sys.Env.Test, Says([("oxlint", Ran { end, out: std.bytes.of_str(out) })]) } { try ask(SOME, "/x/oxlint", "/", ["-c"]) }
         assert r is .Err(e) && e.why.contains(why)
     }
-    for code in [0u8, 1u8] { assert provide { Says([("oxlint", Ran { end: .Code { code }, out: [1] })]) } { ask(SOME, "/x/oxlint", "/", ["-c"])? } == [1] }
-    assert provide { Says([]) } { try ask(SOME, "/x/oxlint", "/", ["-c"]) }.is_err()
+    for code in [0u8, 1u8] { assert provide { std.sys.Env.Test, Says([("oxlint", Ran { end: .Code { code }, out: [1] })]) } { ask(SOME, "/x/oxlint", "/", ["-c"])? } == [1] }
+    assert provide { std.sys.Env.Test, Says([]) } { try ask(SOME, "/x/oxlint", "/", ["-c"]) }.is_err()
 }
 
 test "git that stops in the middle of an answer has failed, and is not a short list" {
@@ -134,7 +134,7 @@ test "another program sees no more than it should, and stopping early or saying 
 layer Careful(): Programs {
     fn run(c: Call) -> Ran fails { NoStart } { if c.sees is .Nothing && c.megabytes == .Some(4_096) && c.seconds == 60 { ran("fine") } else { fail NoStart { why: "it was given too much" } } }
 }
-test "an engine is shown nothing of the job, and has its limits" { assert provide { Careful() } { ask(SOME, "/x/oxlint", "/", ["-c"])? } == std.bytes.of_str("fine") }
+test "an engine is shown nothing of the job, and has its limits" { assert provide { std.sys.Env.Test, Careful() } { ask(SOME, "/x/oxlint", "/", ["-c"])? } == std.bytes.of_str("fine") }
 
 test "an engine runs only when both the archive and the program in it are the reviewed ones" {
     provide { std.sys.Host } {

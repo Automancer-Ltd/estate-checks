@@ -101,8 +101,11 @@ fn unpacked(archive: [u8], e: Engine) -> Vec<u8> fails { EngineFailed } {
 
 /// Runs an engine over the repository. Exit 0 and 1 are both answers. Past a limit there is no answer, since part of a list looks
 /// like all of it.
-fn ask(e: Engine, program: str, folder: str, args: Vec<str>) -> Vec<u8> needs { Programs } fails { EngineFailed } {
-    let r = Programs.run(Call { program: program.clone(), args: args.clone(), folder: folder.clone(), sees: .Nothing, with: ["FALLOW_TELEMETRY=off", "NO_COLOR=1", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0"], seconds: ENGINE_SECONDS, megabytes: .Some(ENGINE_MEGABYTES) }) catch { NoStart { why } => fail EngineFailed { why } }
+///
+/// fallow keeps a cache, by itself in the repository. It is kept in our own folder: the checkout stays as it was, and a cache that came with the
+/// repository is not believed.
+fn ask(e: Engine, program: str, folder: str, args: Vec<str>) -> Vec<u8> needs { Programs, std.sys.Env } fails { EngineFailed } {
+    let r = Programs.run(Call { program: program.clone(), args: args.clone(), folder: folder.clone(), sees: .Nothing, with: ["FALLOW_TELEMETRY=off", "FALLOW_CACHE_DIR=${scratch_folder()}/fallow/cache", "NO_COLOR=1", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0"], seconds: ENGINE_SECONDS, megabytes: .Some(ENGINE_MEGABYTES) }) catch { NoStart { why } => fail EngineFailed { why } }
     match r.end {
         .Code { code } if code < 2 => r.out.clone(),
         .Code { code } => {

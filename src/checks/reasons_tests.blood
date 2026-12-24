@@ -47,7 +47,7 @@ test "each engine answer that cannot be used says why" {
         assert why_engine(try oxlint_findings(r, ["a.ts"])) == "there is no oxlint for this kind of processor"
         assert why_engine(try fallow_report(r, "", false)) == "there is no fallow for this kind of processor"
     }
-    let late = provide { Says([("oxlint", Ran { end: .TimeOut, out: [] })]) } { try ask(SOME, "/x/oxlint", "/", ["-c"]) }
+    let late = provide { std.sys.Env.Test, Says([("oxlint", Ran { end: .TimeOut, out: [] })]) } { try ask(SOME, "/x/oxlint", "/", ["-c"]) }
     assert why_engine(late) == "oxlint took over 60 seconds, so its findings are not shown"
     assert why_engine(try oxlint_report("no")) == "oxlint gave an answer nobody can read"
     assert why_engine(try oxlint_report("{\"diagnostics\":[],\"number_of_files\":1,\"number_of_rules\":3}")) == "oxlint ran 3 rules where $OXLINT_RULES were asked for, so its findings are not shown"
