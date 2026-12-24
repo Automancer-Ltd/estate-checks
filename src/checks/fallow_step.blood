@@ -39,10 +39,12 @@ fn fallow_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, st
         return fallow_failed("the pull request base ${r.base} is not in the checkout. A pull request needs checkout with fetch-depth: 0.")
     }
     let files = tracked(r.root) catch { GitFailed { why } => { return fallow_failed("git could not list the files: $why") } }
+    // What the base got since is no work of this change.
+    let from = if r.is_pull() { parted(r) catch { GitFailed { why } => { return fallow_failed(why) } } } else { Parted { at: "", known: true } }
     let cover = Cover {}
     for t in files { if is_script(t.path) { if size_of("${r.root}/${t.path}").is_none() { cover.absent += 1 } else { cover.read += 1 } } }
     if cover.absent > 0 { cover.unknown.push("fallow follows imports from file to file, so without the files that are not here its answer may be wrong either way.") }
-    let report = try { fallow_report(r, own, has_own)? } catch { EngineFailed { why } => { return fallow_failed(why) } }
+    let report = try { fallow_report(r, from.at, own, has_own)? } catch { EngineFailed { why } => { return fallow_failed(why) } }
     let p = Page.titled(FALLOW_HEADING)
     p.line("Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs/fallow). **Warning only; this never blocks.**")
     p.line("")
@@ -53,6 +55,7 @@ fn fallow_step(r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, st
         total = found.len()
         annotate_first(found, "Fallow (warning only)")
         p.verdict(verdict(false, total, cover), cover, "this pull request introduces no finding.", "$total finding(s) that this pull request introduces.")
+        if total > 0 { p.doubt(from) }
         p.of_all(total, 0)
         p.line("")
         p.counts("Category", tally([f.rule.clone() for f in found]))
@@ -93,8 +96,8 @@ fn keep_report(report: std.json.Value) needs { std.sys.Env, std.sys.Fs, std.sys.
     if saved is .Some(folder) { output("report_dir", folder) } else { warn(FALLOW_TITLE, "the report could not be saved on the disk of this runner, so there is no artifact") }
 }
 
-/// Runs fallow with the shared settings, and the repository's own on top.
-fn fallow_report(r: Run, own: str, has_own: bool) -> std.json.Value needs { Programs, Desk, std.sys.Env, std.sys.Fs } fails { EngineFailed } {
+/// Runs fallow with the shared settings, and the repository's own on top. A pull request is compared with `base`.
+fn fallow_report(r: Run, base: str, own: str, has_own: bool) -> std.json.Value needs { Programs, Desk, std.sys.Env, std.sys.Fs } fails { EngineFailed } {
     let .Some(e) = fallow(processor()) else { fail EngineFailed { why: "there is no fallow for this kind of processor" } }
     let program = ready(e)?
     // fallow wants paths relative to the settings that name others, so the shared ones are copied beside them.
@@ -105,7 +108,7 @@ fn fallow_report(r: Run, own: str, has_own: bool) -> std.json.Value needs { Prog
         Desk.keep("settings.json", std.bytes.of_str("{\"extends\":${std.json.encode(extends)}}"))?
     }
     let .Some(settings) = written else { fail EngineFailed { why: "the shared settings could not be written to the disk of this runner" } }
-    let args: Vec<str> = if r.is_pull() { ["audit", "--base", r.base.clone()] } else { [] }
+    let args: Vec<str> = if r.is_pull() { ["audit", "--base", base.clone()] } else { [] }
     for a in ["--root", r.root.clone(), "--config", settings.clone(), "--format", "json", "--quiet"] { args.push(a.clone()) }
     report_in(ask(e, program, r.root, args)?, r.is_pull())?
 }

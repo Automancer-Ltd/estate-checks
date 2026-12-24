@@ -49,9 +49,14 @@ fn said(t: script.Tree, id: script.Id, rule: str) -> Said {
     for p in t.children(id, .Item) {
         let k = t.child(p, .Key)
         if t.kind(p) != .Property || t.node(p).flags.computed { continue }
-        if t.is(k, "signal") || t.says(k, "signal") { return .Limit }
-        // Node and axios take 0 for no limit.
-        if rule != "fetch-no-signal" && (t.is(k, "timeout") || t.says(k, "timeout")) && (rule == "got-no-timeout" || t.text(plain(t, t.child(p, .Value))) != "0") { return .Limit }
+        let is_time = t.is(k, "timeout") || t.says(k, "timeout")
+        if !(t.is(k, "signal") || t.says(k, "signal") || (is_time && rule != "fetch-no-signal")) { continue }
+        match t.text(plain(t, t.child(p, .Value))) {
+            "undefined" | "null" => {},
+            // Node and axios take 0 for no limit.
+            "0" if is_time && rule != "got-no-timeout" => {},
+            _ => return .Limit,
+        }
     }
     .NoLimit
 }

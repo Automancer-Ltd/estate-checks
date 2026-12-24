@@ -73,12 +73,7 @@ fn calls_step(move r: Run) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs
     output("findings_count", "$count")
     let p = Page.titled(CALLS_HEADING)
     p.verdict(v, cover, "No unbounded network or subprocess calls detected.", if count > 0 { "$what${if run.base.is_empty() { "" } else { " It is compared with ${code_cell(run.base[0..std.num.min(run.base.len(), 8)])}." }}" } else { "${cover.unread.len()} file(s) could not be read." })
-    if count > 0 && !from.known {
-        let doubt = "This clone's history does not reach the point where the branches parted, so this is compared with the base itself. A call that the base got rid of since then counts as new here. With fetch-depth: 0 it would not."
-        say(doubt)
-        p.line("")
-        p.line(cell(doubt))
-    }
+    if count > 0 { p.doubt(from) }
     if count > 0 {
         p.line("")
         p.of_all(count, others)

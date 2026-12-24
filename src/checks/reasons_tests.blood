@@ -45,7 +45,7 @@ test "each engine answer that cannot be used says why" {
     provide { std.sys.MemFs, Paper, std.sys.Env.Test, Says([]) } {
         std.sys.Env.Test.set("RUNNER_ARCH", "RISCV64")
         assert why_engine(try oxlint_findings(r, ["a.ts"])) == "there is no oxlint for this kind of processor"
-        assert why_engine(try fallow_report(r, "", false)) == "there is no fallow for this kind of processor"
+        assert why_engine(try fallow_report(r, "", "", false)) == "there is no fallow for this kind of processor"
     }
     let late = provide { Paper, Says([("oxlint", Ran { end: .TimeOut, out: [] })]) } { try ask(SOME, "/x/oxlint", "/", ["-c"]) }
     assert why_engine(late) == "oxlint took over 60 seconds, so its findings are not shown"

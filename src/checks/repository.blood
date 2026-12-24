@@ -161,6 +161,14 @@ fn at_base(folder: str, base: str, files: Vec<str>) -> Vec<Option<Vec<u8>>> need
     out
 }
 
+/// What the base got rid of since this branch left it would count as new, where nobody can see that point.
+fn Page.doubt(mut p: Page, from: Parted) needs { std.sys.Stdio } {
+    if from.known { return }
+    let doubt = "This clone's history does not reach the point where the branches parted, so this is compared with the base itself. What the base got rid of since then counts as new here. With fetch-depth: 0 it would not."
+    say(doubt)
+    p.line("")
+    p.line(cell(doubt))
+}
 /// Where this branch left the base. Not `known`: this clone's history does not reach that far, and it is the base itself.
 struct Parted { at: str, known: bool }
 fn parted(r: Run) -> Parted needs { Programs } fails { GitFailed } {

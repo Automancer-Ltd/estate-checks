@@ -8,8 +8,8 @@ const WGET_VALUES: str = "aABDeiIlnoOPQRtTUwX"
 fn in_shell(s: [u8]) -> Vec<Call> fails { source.TooMuch } {
     let out: Vec<Call> = []
     for c in shell.read(s, 0, s.len())? {
-        // What stands below a `<<` is text that this script hands on.
-        if c.place == .HereText { continue }
+        // What stands below a `<<` is text that this script hands on, but for a program that runs it: `bash <<END`.
+        if c.place == .HereText && !c.heard { continue }
         if endless(c) is .Some((tool, _)) { out.push(Call { rule: "shell-$tool-no-timeout", at: c.at, end: c.end }) }
     }
     out
@@ -20,6 +20,8 @@ fn endless(c: shell.Command) -> Option<(str, u64)> {
     let u = c.uses(["curl", "wget"])?
     if u.limited { return .None }
     let after = [c.words[i].text.clone() for i in u.word + 1..c.words.len()]
+    // `curl --version` asks nobody.
+    if after.any({ w => w == "--version" || w == "-V" || w == "--help" }) { return .None }
     // A name among the words of another program is a call only with an address after it.
     if !u.sure && !after.any({ w => w.contains("://") || w.contains("$") }) { return .None }
     if after.any({ w => names_limit(w) }) { return .None }

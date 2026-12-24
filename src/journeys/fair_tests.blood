@@ -29,6 +29,18 @@ test "a pull request is not blamed for calls that the base got rid of since it s
     }
 }
 
+test "fallow does not blame a pull request for dead code that the base got rid of since it started" {
+    provide { std.sys.Host } {
+        let old: Vec<(str, str)> = [("package.json", "{\"name\":\"x\",\"main\":\"i.ts\"}\n"), (".fallowrc.json", "{}\n"), ("i.ts", "import { u } from \"./u\"\nconsole.log(u)\n"), ("u.ts", "export const u = 1\nexport const old = 2\n"), ("dead.ts", "export const dead = 1\n")]
+        for (name, extra, want) in [("fallow-parted", ("i.ts", "import { u } from \"./u\"\nconsole.log(u + 1)\n"), "0"), ("fallow-parted-more", ("more.ts", "export const more = 1\n"), "1")] {
+            let w = World.new(name, old, [(extra.0.clone(), extra.1.clone())], "")?
+            w.base = w.sh("cd work; git checkout -q -b on HEAD~1; git rm -q dead.ts; echo 'export const u = 1' > u.ts; git commit -qam on; git rev-parse HEAD; git checkout -q main")?.trim().clone()
+            let o = w.run(Caller { action: "fallow", event: w.pull() })?
+            assert "$name ${o.output("findings-count")}\n${o.log}" == "$name $want\n${o.log}"
+        }
+    }
+}
+
 test "a sparse checkout is told of every script it lacks, also of one that only its first line gives away" {
     provide { std.sys.Host } {
         let w = World.new("sparse-scripts", spotless(), [("bin/deploy", "#!/bin/bash\ncurl https://example.invalid\n"), ("bin/plain", "#!/bin/sh\ncurl https://example.invalid\n"), ("bin/words", "words\n"), ("bin/x.zsh", "curl https://example.invalid\n")], "")?
