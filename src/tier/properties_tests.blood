@@ -409,3 +409,16 @@ test "a file that holds a zero byte was not searched, unless its kind only holds
         assert "$path ${small([("docs/a.md", ""), (path.clone(), "x\0")], ["docs/a.md"])?}" == "$path $want"
     }
 }
+
+test "a helper's own users are counted, also beside another changed file" {
+    let source = ("lib/a.ts", "export const a = 1;\n")
+    let helper = ("tests/helpers/make.ts", "export const m = 1;\n")
+    let both = "import '../lib/a';\nimport './helpers/make';\n"
+    // Two tests use the helper and one the source, and the other way round.
+    for (second, want) in [("import './helpers/make';\n", 2u64), ("import '../lib/a';\n", 1u64)] {
+        let files: Vec<(str, str)> = [(source.0.clone(), source.1.clone()), (helper.0.clone(), helper.1.clone()), ("tests/a.test.ts", both.clone()), ("tests/b.test.ts", second.clone())]
+        let changes = [Changed { path: p.clone(), lines: 1 } for p in ["lib/a.ts", "tests/helpers/make.ts"]]
+        let d = provide { Made(files, "") } { finish(Rules.of(Inputs {})?, Pending { files: changes, labels: [], tested_tree: "" })? }
+        assert (want, d.tier.weight()) == (want, want)
+    }
+}
