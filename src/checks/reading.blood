@@ -124,7 +124,7 @@ fn work(file: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Random } {
     provide { InRepository(w.place.root.clone()) } {
         for i in 0..w.jobs.len() {
             say("reading")
-            let t = try { if w.jobs[i].asks == .Blood { about_blood(w.place, i, w.jobs[i].path, std.sys.Fs.read("${w.place.root}/${w.jobs[i].path}")?)? } else { Told { job: i, found: look(w.place, w.jobs[i], limits, key)? } } } catch {
+            let t = try { if w.jobs[i].asks == .Blood { about_blood(w.place, i, w.jobs[i].path, text_at("${w.place.root}/${w.jobs[i].path}")?)? } else { Told { job: i, found: look(w.place, w.jobs[i], limits, key)? } } } catch {
                 Unread { why } => Told { job: i, unread: why },
                 source.TooMuch { what, .. } => Told { job: i, unread: "it needs $what" },
                 std.sys.IoError { .. } => Told { job: i, unread: "it could not be opened" },
@@ -137,8 +137,16 @@ fn work(file: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Random } {
 
 struct Unread { why: str }
 
+/// A file's bytes. In UTF-16 every second one is a zero, so no reader here would see a single word of it, and all of it would look clean.
+fn text_at(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Unread, std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    let (a, b) = (source.at(bytes, 0), source.at(bytes, 1))
+    if bytes.len() > 1 && ((a == 0xff && b == 0xfe) || (a == 0xfe && b == 0xff) || a == 0 || b == 0) { fail Unread { why: "it is not UTF-8" } }
+    bytes
+}
+
 fn look(place: Place, j: Job, limits: calls.Limits, key: std.crypto.SipKey) -> Vec<Found> needs { std.sys.Fs, workflows.Scripts } fails { Unread, source.TooMuch, std.sys.IoError } {
-    let bytes = std.sys.Fs.read("${place.root}/${j.path}")?
+    let bytes = text_at("${place.root}/${j.path}")?
     let where_ = workflows.Setting { owner: place.owner.clone(), default_branch: place.branch.clone(), repository: place.repository.clone() }
     match j.asks {
         .Calls => new_calls(j, move bytes, limits)?,

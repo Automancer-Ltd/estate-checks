@@ -10,7 +10,7 @@ Each line has a number, so the rebuild can be checked against it.
 
 | # | Promise |
 |---|---|
-| P1 | A finding warns. Only the three cases under [What can fail a job](#what-can-fail-a-job) turn a job red |
+| P1 | A finding warns. Only the four cases under [What can fail a job](#what-can-fail-a-job) turn a job red |
 | P2 | A check that could not run says so loudly, in the log and the summary. It never looks like a clean result |
 | P3 | `tier` never fails a job, and anything it is unsure of runs the full suite |
 | P4 | On a pull request, only what the pull request adds is reported. Elsewhere, everything is |
@@ -30,7 +30,7 @@ Entry points: `estate-checks@v1`, `/tier@v1`, `/disk-ready@v1` and `/fallow@v1`.
 | I2 | root | `fail-on-findings` | `false` | `true` makes hanging-call findings, or that check not running, fail the job. `auto` means `false` |
 | I3 | root | `exclude-paths` | empty | Paths or globs, split by commas or lines. Applies to the hanging-call check and the shared lint |
 | I4 | root | `exclude-test-paths` | `*.test.*, *_test.py, tests/**, __tests__/**` | The same, for tests; hanging-call check only |
-| I5 | root | `check-workflows`, `check-installs`, `check-lint`, `check-fallow` | `true` | `false` skips that check |
+| I5 | root | `check-workflows`, `check-installs`, `check-lint`, `check-fallow`, `check-blood` | `true` | `false` skips that check |
 | I6 | root | `token` | the job's token | Only for fetching the base commit |
 | I7 | root | `rules-path`, `semgrep-version` | empty | Left from Semgrep. The first makes the calls check say that it could not run; the second is ignored |
 | I8 | tier | `docs-paths`, `docs-exclude`, `docs-include`, `full-paths`, `test-globs` | built-in lists | What counts as documentation, as always-full, and as a test |
@@ -44,7 +44,7 @@ Entry points: `estate-checks@v1`, `/tier@v1`, `/disk-ready@v1` and `/fallow@v1`.
 
 | # | Action | Outputs |
 |---|---|---|
-| O1 | root | `findings-count`, `workflow-warnings-count`, `lint-findings-count`, `fallow-findings-count`, `install-timeout-count` |
+| O1 | root | `findings-count`, `workflow-warnings-count`, `lint-findings-count`, `fallow-findings-count`, `blood-findings-count`, `install-timeout-count` |
 | O2 | tier | `tier` (`none`, `core` or `standard`), `reason`, `changed-files`, `touched-files`, `direct-tests` (the last three are JSON lists) |
 | O3 | fallow | `findings-count`, `report-dir` |
 
@@ -68,6 +68,7 @@ Entry points: `estate-checks@v1`, `/tier@v1`, `/disk-ready@v1` and `/fallow@v1`.
 | S3 | `oxlint-disable` and `eslint-disable` comments, with a reason after `--` |
 | S4 | A row in the install allowlist kept in this repository |
 | S5 | The pull request label `ci:full` and the variable `CI_FULL`, which force the full suite |
+| S6 | `// estate-checks-allow: RULE - reason` in Blood code. The report shows the reason |
 
 ## The checks
 
@@ -86,6 +87,7 @@ Entry points: `estate-checks@v1`, `/tier@v1`, `/disk-ready@v1` and `/fallow@v1`.
 | C11 | Tier, first look | Reads the pull request's files from the API, or looks for a pass of the same workflow on the same tree after a merge |
 | C12 | Tier, second look | In a checkout: which code reads the changed documents, and which tests name the changed code |
 | C13 | Disk wait | On a virtual machine whose disk is still being swapped in, waits for the real one. Elsewhere, returns at once |
+| C14 | Blood code | New. Tests that nothing runs, packages nobody listed, waiting without an end, unreadable files taken as empty |
 
 Each step shows at most ten warnings, which is GitHub's limit, so every check keeps a step of its own.
 
@@ -96,6 +98,7 @@ Each step shows at most ten warnings, which is GitHub's limit, so every check ke
 | F1 | `fail-on-findings: 'true'`, when hanging calls are found or that check could not run |
 | F2 | The install check, when it finds an unbounded install, cannot read a workflow, or its allowlist is damaged |
 | F3 | `disk-ready`, when the real disk does not arrive in time |
+| F4 | New: Blood tests that nothing runs, a Blood package that is used and not listed, or a Blood manifest nobody can read |
 
 Before, installing Semgrep could fail the job too, which broke P1.
 
@@ -136,5 +139,9 @@ Decided here with the more ambitious choice, and easy to change:
 | Any changed Blood file means `standard` | Let `tier` pick Blood tests, as it does for other languages |
 | Files that a sparse checkout leaves out are counted out loud, also in the install check. They fail nothing | Fail the install check for them |
 | A changed document is `standard` when a sparse checkout left out code that may read it. Two of the 84 repositories run more tests for it | Pass over what is not there, as before |
+| Two rules for Blood code fail the job, in every repository that has such code | Only warn |
+| Hanging calls are looked for in tracked files only | Also in what an earlier step of the job made, as Semgrep did |
+| `execSync` and `execFileSync` with no time limit are not found, as before | Add them, which would warn in many repositories at once |
+| oxlint and fallow stay as outside programs. [DESIGN.md](DESIGN.md#oxlint-and-fallow-outside-programs) has both views | Rebuild their rules here one day |
 | Fetching a Blood compiler is not added to the install gate, since that would turn green jobs red | Add it |
 | Messages no longer name people or past incidents, since the repository is public | |

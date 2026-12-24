@@ -5,7 +5,7 @@ the action. A job needs no Python, Node, npm or Semgrep for them.
 
 | Action | What it does | Can it fail your job? |
 |---|---|---|
-| [`estate-checks`](#the-five-checks) | Calls that can hang, risky workflow files, shared lint, dead code, installs with no time limit | Only for an install with no time limit, unless you ask for more |
+| [`estate-checks`](#the-six-checks) | Calls that can hang, risky workflow files, shared lint, dead code, Blood code, installs with no time limit | For an install with no time limit, and for two faults in Blood code. For more if you ask |
 | [`estate-checks/tier`](tier/README.md) | Decides how much testing a change needs | No |
 | [`estate-checks/fallow`](#dead-code-duplication-and-complexity) | The dead-code check alone | No |
 | [`estate-checks/disk-ready`](#disk-ready) | Waits for a virtual machine's real disk | Yes, when the disk never comes |
@@ -31,6 +31,7 @@ Follow `@v1`. Its releases are commits that hold only the action and its program
 there says so and checks nothing.
 
 A check that could not run, or a file that could not be read, is always a warning that says "could not", and never looks like a clean result.
+The summary also says which checks did not run, and why. One check that fails does not stop the others.
 
 ### Inputs
 
@@ -40,16 +41,17 @@ A check that could not run, or a file that could not be read, is always a warnin
 | `exclude-paths` | | Paths or patterns to leave out of the calls check and the lint, split by commas or lines |
 | `exclude-test-paths` | `*.test.*, *_test.py, tests/**, __tests__/**` | Test files to leave out of the calls check. Set it to nothing to read them too |
 | `baseline-commit` | the pull request's base | The commit to compare with |
-| `check-workflows`, `check-installs`, `check-lint`, `check-fallow` | `true` | `false` switches that check off |
+| `check-workflows`, `check-installs`, `check-lint`, `check-fallow`, `check-blood` | `true` | `false` switches that check off |
 | `token` | the job's own | Used once, by `git`, to fetch the base commit when the checkout lacks it. It is never written down or shown to another program |
 | `semgrep-version` | | No longer used, and ignored |
 | `rules-path` | | No longer used. Setting it makes the calls check say that it could not run |
 
 ### Outputs
 
-`findings-count`, `workflow-warnings-count`, `lint-findings-count`, `fallow-findings-count` and `install-timeout-count`.
+`findings-count`, `workflow-warnings-count`, `lint-findings-count`, `fallow-findings-count`,
+`blood-findings-count` and `install-timeout-count`.
 
-## The five checks
+## The six checks
 
 On a pull request each one shows what the change adds. On any other event it looks at the whole repository. Findings are annotations on the
 lines they are about, and rows in the job's summary.
@@ -68,7 +70,6 @@ A call to the outside with no time limit can hold a job, a worker or a page for 
 | `python-subprocess-no-timeout` | `subprocess.run`, `check_output`, `check_call` with none | `timeout=seconds` |
 | `shell-curl-no-timeout`, `workflow-curl-no-timeout` | `curl` with no `--max-time` or `-m` | `--max-time seconds` |
 | `shell-wget-no-timeout`, `workflow-wget-no-timeout` | `wget` with no `--timeout` or `-T` | `--timeout=seconds` |
-| `blood-process-no-timeout`, `blood-connect-no-timeout`, `blood-http-no-timeout` | Blood code that runs a program, connects or calls with no limit | The message says |
 
 If a call is meant to have no limit, say why on its line, or alone on the line above:
 
@@ -76,8 +77,8 @@ If a call is meant to have no limit, say why on its line, or alone on the line a
 // nosemgrep: fetch-no-signal - a long poll with its own watchdog
 ```
 
-It does not look at: SDKs that bring their own limits, long-lived `spawn(...)` processes, wrappers you wrote yourself, raw sockets, files over
-1 MB (they are counted), and folders such as `node_modules`, `vendor`, `dist` and `test`.
+It does not look at: SDKs that bring their own limits, long-lived `spawn(...)` processes, wrappers you wrote yourself, raw sockets, and
+folders such as `node_modules`, `vendor`, `dist` and `test`.
 
 When `exclude-paths` hides a file that clearly runs on a server, such as `app/api/` or a file that says `"use server"`, that is a warning:
 exclusions are for code that runs in a browser.
@@ -108,6 +109,30 @@ Warnings about `.github/workflows`. On a pull request it runs only when the chan
 Three accept a reason, on the line or in the two above it: `# estate-checks-allow: pr-job-fanout <reason>`, and the same for
 `oversized-paid-runner` and `checkout-persists-credentials`. Expressions whose value cannot be known are not judged.
 
+### Blood code
+
+What `blood check`, `blood lint` and `blood test` accept, and should not. A repository without Blood code pays nothing for it.
+
+| Rule | It finds | Fails the job |
+|---|---|---|
+| `blood-tests-never-run` | Tests in a package that its workspace does not name, so `blood test` passes whatever they say. A script, a workflow or a Dockerfile that tests the folder by name counts | Yes |
+| `blood-package-unlisted` | A package that is used and not listed in `package.blood`. Blood then holds it to no limit, even under `caps: []` | Yes |
+| `blood-process-no-timeout` | A function that makes a command and waits for it with no limit. One that arrives as an argument is its maker's business | No |
+| `blood-process-late-timeout` | A limit that starts only after the input is written. Whether the input is small enough to be safe cannot be seen, so the message says when it is | No |
+| `blood-connect-no-timeout`, `blood-http-no-timeout` | `Net.connect` given `.None`, and `total_ms: 0` | No |
+| `blood-unreadable-taken-as-empty` | `Fs.read_text(..) ?? ""` and its like: a refused permission looks like an empty file | No |
+| `blood-closure-keeps-its-layer` | A closure called inside `provide`, which never sees what is provided there. Often harmless, and nobody can tell from outside | No |
+| `blood-toolchain-unpinned` | A project that names no compiler version | No |
+
+On a pull request the warnings are only for added lines. If a finding is meant, say why on its line or right above. The report shows the reason:
+
+```blood
+// estate-checks-allow: blood-process-no-timeout - a server, and it is meant to run
+```
+
+For a package that must stay as it came, the reason stands in `workspace.blood`:
+`// estate-checks-allow: blood-tests-never-run <folder> - <reason>`.
+
 ### Installs with no time limit
 
 **This one fails the job**, whatever `fail-on-findings` says: a `run:` step that installs packages (`pip install`, `uv pip install`, `npm ci`,
@@ -119,7 +144,7 @@ A command inside `timeout 300 ...` is fine. An exception is a row, with its reas
 
 263 rules for JavaScript and TypeScript, warnings only: 219 of [oxlint](https://oxc.rs)'s own, run by oxlint, and 44 about types, Effect and
 tests from the [Rat Stack](https://github.com/joelhooks/rat-stack), which this program runs itself. [docs/blood/RULES.md](docs/blood/RULES.md)
-lists the 44. One more warns when a Blood project does not say which compiler it needs. On a pull request only added lines count. Your own lint
+lists the 44. On a pull request only added lines count. Your own lint
 settings are not used here, and `oxlint-disable` and `eslint-disable` comments work as usual.
 
 ### Dead code, duplication and complexity

@@ -25,8 +25,9 @@ Each is a package under `src/`, and only the last two touch the world.
 | `flow` | A workflow file as jobs, steps and triggers, with the line of each |
 | `source` | Lines, characters, and the allowance of steps and depth that every reader works within |
 | `paths` | The three kinds of patterns that callers write |
-| `calls` | Calls that can hang, in scripts, Python, shell, workflows and Blood |
+| `calls` | Calls that can hang, in scripts, Python, shell and workflows |
 | `lint` | Our 44 lint rules |
+| `blood_rules` | Reads Blood, and finds what its own tools let through |
 | `workflows` | The rules for workflow files, and the install gate |
 | `tier` | How much testing a change needs, as one decision with its proof |
 | `checks` | The commands, and everything outside: git, `curl`, the engines, the worker processes, and the one file that writes logs, summaries and outputs |
@@ -97,7 +98,7 @@ program is in that download, so there is no second one.
   source that holds the manifests, `run.sh`, two settings files, the allowlist, the README, `bin/Linux-X64`, `bin/Linux-ARM64`, and the name of
   the source commit. The numbered tag points there, and so does `v1`.
 - **Size:** 2.6 MB and 2.2 MB, 2.5 MB together in the download. Every job that waits for its disk downloads this too, so the release holds
-  nothing else. The download before was 0.6 MB, and then fetched 336 MB more. The build prints every file's size and refuses 3 MB.
+  nothing else. The download before was 0.6 MB, and then fetched 336 MB more.
 - **What a pin fixes.** A pin to a release commit fixes every byte that runs. oxlint and fallow are fixed too: their addresses, sizes and
   SHA-256 sums are compiled in. `@v1` fixes nothing. It means "whatever this repository's writers last released", as before. A pin to a source
   commit finds no program and says so.
@@ -148,9 +149,9 @@ versions of Ubuntu, gave the same X64 program, and two gave the same Arm one.
 - oxlint and fallow start with a clean environment: a path, a home, a temporary folder and nothing else. Today they inherit the
   job's.
 - Git runs with no external diff, no text conversion and no prompts, so a repository's settings cannot start a program.
-- **Every call to the network goes through the runner's `curl`**, and a token is given to it on standard input. Blood's TLS has had
-  no outside review, and this program runs inside jobs that can read private code. Downloads do not need that care, since the
-  checksum decides, but a second way out would double the program (3.6 MB, not 1.8) and cannot use a proxy.
+- **Every call to the network goes through the runner's `curl`**, and a token is given to it on standard input. Blood's own
+  encryption has had no outside review, so no token goes through it. Downloads would be safe there, since the checksum decides, but one way out is
+  clearer than two. `curl` also reads the usual proxy variables, as npm and pip did.
 
 ## Hostile files
 
@@ -159,7 +160,7 @@ Workflow files and source come from the pull request.
 | A crafted file could try to | What stops it |
 |---|---|
 | Use up time | Each reader has an allowance of steps, set by the file's size. Each worker has 120 s, and the whole step four minutes |
-| Use up memory or the stack | Files over 1 MB are not read, and counted. Each worker has 2 GB. Nesting stops at 600. YAML has limits on depth, nodes and aliases |
+| Use up memory or the stack | Files of any size are read. Each worker has 2 GB, and one that needs more loses only its own file, by name. Nesting stops at 600. YAML has limits on depth, nodes and aliases |
 | Crash the reader | Reading happens in a worker process. If it dies, that file is reported as unread and a new worker takes the rest |
 | Write its own log commands | One function writes annotations. It escapes `%`, line ends, `:` and `,` in every part: path, title and message |
 | Break the summary | One function writes table cells. It escapes pipes, line ends and markup, and stops at 1 MB, GitHub's limit |
@@ -167,20 +168,23 @@ Workflow files and source come from the pull request.
 | Hide a finding | Only by the comments under S1 to S3, which a reviewer sees |
 | Make us run something | Nothing from the repository is run. P7 |
 
-335 crafted files were tried: deep nesting, unclosed text, alias bombs and random bytes. The JavaScript and YAML readers
-came through all of them, the slowest in 0.3 s. Now all the readers share one kind of allowance, and the tests cut, double and swap parts of real code thousands of times on every run.
+The largest things somebody can commit went through every step: files of 200 MB, a line of 50 MB, brackets 100,000 deep, a million functions,
+text that is not UTF-8, 100,000 findings in one file, and 100,000 files. No step crashed or took over 12 s. Each file was read, or named as not
+read. A file that ends oxlint costs oxlint's findings for the whole run, which is said. The smaller of these run as a journey (`giants`) on every
+change, and the tests cut, double and swap parts of real code thousands of times.
 
 ## When something goes wrong
 
 | What happened | Warning checks | Install check | Hanging calls with `fail-on-findings` | `tier` | `disk-ready` |
 |---|---|---|---|---|---|
-| Findings | warn | **fail** | **fail** | | |
+| Findings | warn. Two rules for Blood code **fail** | **fail** | **fail** | | |
 | Could not run, or lost a file | warn, by name | **fail** | **fail** | `standard` | |
 | The program itself died | warn, from the manifest | **fail** | **fail** | `standard` | **fail** |
 | The disk never came | | | | | **fail** |
 
 `run.sh`, one short file that every manifest calls, covers the third row. The program answers 0 for "carry on" and 10 for "fail this job".
-Anything else means that it is missing or died, and is loud. Installing an engine can no longer fail a job.
+Anything else means that it is missing or died, and is loud. Installing an engine can no longer fail a job. A step that
+fails does not stop the checks after it. A check that did not run at all has a line of its own in the summary, so that its 0 is not taken for a pass.
 
 ### `disk-ready` on a disk that is being swapped
 
@@ -228,14 +232,16 @@ version answered `none` for a document although a sparse checkout left out progr
 
 ## Blood code
 
-| Question | Answer |
-|---|---|
-| Which rules have a Blood version? | **`blood-process-no-timeout`**: a command made and run in one function with no `std.sys.timeout`, `timeout_ns` or `with_timeout`. **`blood-connect-no-timeout`**: `Net.connect` given `.None`. **`blood-http-no-timeout`**: an HTTP limit set to 0 |
-| Which do not need one? | HTTP calls: Blood's client has a 60 s limit unless it is turned off |
-| Tried on real code? | Yes, the first two, on 3,778 files: Blood's own source, a framework, and Blood projects in progress. 43 findings. All 16 that were read fit the rule; one hands over to a person on purpose and would be silenced. A command that arrives as a parameter is left to its maker |
-| What do `blood check` and `blood lint` cover? | Types, ownership, handled failures and effects. Lint has unused names, swallowed failures, to-dos, sleeping in tests and tests that assert nothing, so our matching lint rules are not repeated. An out-of-date `package.lock` is refused by `blood check` |
-| What do they miss that we add? | Time limits, and **`blood-toolchain-unpinned`**: a project whose manifest names no compiler version, which `blood check` accepts |
-| Test files? | `*_tests.blood`, `*_spec.blood`, `tests.blood` and `test` blocks are skipped, as other tests are |
+`blood check` and `blood lint` already cover types, ownership, handled failures, unused names, sleeping in tests and tests that assert nothing.
+`blood_rules` looks only for what they let through. [README.md](../../README.md#blood-code) lists the rules.
+
+- **One reader.** It splits Blood as its compiler does, so code inside a string's `${..}` counts and text in quotes does not. Every rule works
+  on that. Between functions nothing is guessed: a rule judges one function, one manifest, or the list of packages.
+- **What fails a job, and what warns.** Two rules fail it, because each is a fact about the manifests: tests that nothing runs, and a package
+  nobody listed. The others read what code seems to do, so they warn.
+- **Tried on real code:** Blood projects in progress. Every finding was read. The totals are in the hand-over, and no name is here.
+- **`blood-closure-keeps-its-layer` is about a fault in Blood 0.0.20** and goes when Blood mends it.
+- **Test files** are only read for the two rules about packages, and for closures: `blood test` ends a test that hangs.
 
 **Tier.** Today's lists do not know Blood. The new ones do:
 
@@ -253,7 +259,7 @@ Fetching a Blood toolchain is not added to the install gate. That would turn gre
 
 ## What changes for callers
 
-Nothing they write, and no name they read. These differ:
+Nothing they write, and no name they read. [BESIDE-TODAY.md](BESIDE-TODAY.md) has a row for everything there was. These differ:
 
 | What | Change |
 |---|---|
@@ -261,7 +267,12 @@ Nothing they write, and no name they read. These differ:
 | `semgrep-version` | Accepted and ignored, with one log line |
 | Findings | The differences listed [above](#same-findings-as-semgrep) and in [RULES.md](RULES.md) |
 | `fail-on-findings: true` | A file that could not be read now fails the job. Semgrep passed it in silence. None of the 84 repositories sets this |
-| Files over 1 MB, and files a sparse checkout leaves out | Still not read, and now counted in the summary and the log. The 84 repositories hold 5 large ones. The lint reads up to 5 MB, and above that oxlint still does |
+| Files over 1 MB | Read now. Semgrep passed over them without a word |
+| Files a sparse checkout leaves out | Still not read, and now counted in the summary and the log |
+| Files that Git does not track | Not read by any check. Semgrep looked for hanging calls in them. In a job, they are what an earlier step made |
+| Text that is not UTF-8 | Named as not read, when it is UTF-16 or the reader cannot get through it |
+| A step that fails | The checks after it still run |
+| Blood code | A check of its own, which two of its rules can fail |
 | `tier` with a sparse checkout that leaves out code | A changed document is `standard`, because nobody could search that code for its readers. Two of the 84 repositories leave some out |
 | `disk-ready` with a `timeout` that is no number, or one over 999999 | A warning, and 180 is used. Bash made 0 of a word and could count past the largest number |
 | An older git with a partial clone | The old files were not fetched, and nobody was told. They are fetched now |
@@ -312,7 +323,17 @@ moves and every caller has it on its next run. Going back is moving `v1` to the 
 | `actions/checkout`, `actions/upload-artifact` | Only they can use the runner's checkout and artifact services in the ways we need |
 | `git` | Fetching, partial clones and sparse checkouts. `pkg/git` reads local repositories only |
 | `curl`, for every call to the network | A choice, not a limit: see [the token](#next-to-the-callers-token) |
-| oxlint and fallow | Other people's software that we take updates for |
+| oxlint and fallow | Other people's software that we take updates for. See [below](#oxlint-and-fallow-outside-programs) |
+
+## oxlint and fallow: outside programs
+
+They stay, for the TypeScript that remains. Two views, for the owner:
+
+- **Keep them** (what this design does). They are other people's products, like Git. Copying 219 rules means following TypeScript and React for
+  ever, and most of our TypeScript goes away as projects move to Blood.
+- **Rebuild them one day** (the builder's wish). One program could read each file once, download nothing and lose nothing when a file is too
+  much for oxlint. It is large: the 219 rules are 31,656 lines of Rust with 58,954 lines of tests, and fallow is far larger. It is worth
+  it only if much TypeScript is still here in a year.
 
 ## Not yet known
 

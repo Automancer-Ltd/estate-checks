@@ -58,6 +58,22 @@ test "which files are read: ordinary ones of ours, however large and whatever th
     }
 }
 
+/// Bash that writes the largest things somebody can commit: brackets 100,000 deep, a line of 40 MB, and text that is not UTF-8.
+const GIANTS: str = "many() { head -c $$2 /dev/zero | tr '\\0' \"$$1\"; }
+(echo 'fetch(\"https://example.invalid\")'; printf 'const v = '; many '[' 100000; many ']' 100000) > deep.ts
+(printf 'import requests\\nrequests.get(\"https://example.invalid\")\\nv = '; many '(' 100000; many ')' 100000) > deep.py
+(printf 'namespace a\\nfn f() { let r = std.sys.Process.run(std.sys.command(\"make\")) }\\nconst V: u64 = '; many '(' 100000; many ')' 100000) > deep.blood
+(printf 'echo '; many x 40000000; printf '\\ncurl https://example.invalid\\n') > long.sh
+for e in py sh blood; do echo 'curl https://example.invalid' | iconv -f UTF-8 -t UTF-16LE > wide.$$e; done
+printf 'curl https://example.invalid # \\351\\n' > latin.sh"
+
+test "the largest and strangest files are read, or named as not read" {
+    provide { std.sys.Host } {
+        let w = World.new("giants", [("a.txt", "Words\n")], [], GIANTS)?
+        assert is_kept("giants", w.run(Caller { event_name: "push", event: PUSH })?)?
+    }
+}
+
 test "a file or folder that nobody may look into is named, and the gate fails for it" {
     provide { std.sys.Host } {
         let files: Vec<(str, str)> = [("a.sh", "true\n"), ("shut/b.sh", "true\n"), ("shut/b.ts", "export {}\n"), (".github/workflows/ci.yml", CLEAN_WORKFLOW.clone())]
