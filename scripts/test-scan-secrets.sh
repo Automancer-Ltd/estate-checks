@@ -37,6 +37,8 @@ expect() {
 none='2:08PM INF 0 commits scanned.
 2:08PM INF no leaks found'
 
+expect 0 "a clean history, coloured" $'2:08PM \033[32mINF\033[0m \033[1m312 commits scanned.\033[0m
+2:08PM INF no leaks found' 0
 expect 0 "a clean history" '2:08PM INF 312 commits scanned.
 2:08PM INF no leaks found' 0
 expect 1 "a secret" '2:08PM INF 312 commits scanned.

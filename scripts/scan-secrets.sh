@@ -38,8 +38,12 @@ if [ "$#" -eq 0 ]; then
   set -- git --redact --no-banner --log-opts=HEAD
 fi
 
-said="$(gitleaks "$@" 2>&1)"
+said="$(NO_COLOR=1 gitleaks "$@" 2>&1)"
 code=$?
+# Colour codes hide the digits the check below looks for, so drop them. The
+# plain text is what gets printed too: a log that names a secret stays redacted
+# because gitleaks itself was run with --redact by the caller.
+said="$(printf '%s\n' "$said" | sed -E 's/\x1B\[[0-9;]*[A-Za-z]//g')"
 printf '%s\n' "$said"
 [ "$code" -eq 0 ] || exit "$code"
 if grep -q ' ERR ' <<<"$said"; then
