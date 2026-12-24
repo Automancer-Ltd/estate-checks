@@ -55,8 +55,7 @@ jobs:
         run: |
           set -euo pipefail
           # Bounded per attempt, digest-pinned and retried, so a stalled or truncated transfer
-          # retries here instead of reddening Check (19 Oct 2026, gdp-maia run 39339817582
-          # stalled at 3.7 MB of 8.2 MB, and the scan then read a truncated archive).
+          # retries here instead of reddening Check and the scan reading a truncated archive.
           scripts/fetch-gitleaks.sh "$GITLEAKS_VERSION" "$RUNNER_TEMP"
           "$RUNNER_TEMP/gitleaks" version
       - name: Scan commit for secrets

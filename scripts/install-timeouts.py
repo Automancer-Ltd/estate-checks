@@ -48,24 +48,41 @@ WILDCARD = "*"
 # The command set is the tracker card's (t4456): the install commands the
 # estate's workflows actually run. Adding a tool here trades recall for false
 # positives on every consumer, so a new tool is a deliberate change with tests.
+#
+# Options may stand between the tool and its verb (t44703): ``npm --prefix web
+# ci``, ``apt-get -y install x``, ``pip3 --quiet install x``. The gap pattern
+# accepts flag tokens and a flag's separate value, but never swallows the verb
+# itself as a value, so ``--quiet install`` still finds its install.
+_VERB_OR_CI = r"(?!(?:install|ci)\b)"
+_OPTION_GAP = (
+    rf"(?:\s+--[\w-]+(?:=\S+)?|\s+--[\w-]+\s+{_VERB_OR_CI}\S+|\s+-(?!-)\S+(?:\s+{_VERB_OR_CI}\S+)?)*"
+)
 INSTALL_COMMANDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "pip install",
-        re.compile(r"(?<!uv\s)\b(?:python3?(?:\.\d+)?\s+-m\s+)?pip3?\s+install\b"),
+        re.compile(
+            rf"(?<!uv\s)(?<!uv\s\s)\b(?:python3?(?:\.\d+)?\s+-m\s+)?pip3?{_OPTION_GAP}\s+install\b"
+        ),
     ),
-    ("uv pip install", re.compile(r"\buv\s+pip\s+install\b")),
-    ("npm ci / npm install", re.compile(r"\bnpm\s+(?:ci|install)\b")),
-    ("apt-get install", re.compile(r"\b(?:apt-get|apt)\s+install\b")),
-    ("go install", re.compile(r"\bgo\s+install\b")),
+    ("uv pip install", re.compile(rf"\buv{_OPTION_GAP}\s+pip{_OPTION_GAP}\s+install\b")),
+    ("npm ci / npm install", re.compile(rf"\bnpm{_OPTION_GAP}\s+(?:ci|install)\b")),
+    ("apt-get install", re.compile(rf"\b(?:apt-get|apt){_OPTION_GAP}\s+install\b")),
+    ("go install", re.compile(rf"\bgo{_OPTION_GAP}\s+install\b")),
 )
 
-# A line whose first word is a comment or an echo is not a command that runs,
-# so an install mentioned in prose or a comment is not an install.
+# A segment whose first word is a comment or an echo is not a command that
+# runs, so an install mentioned in prose or a comment is not an install.
 _NON_COMMAND = re.compile(r"^\s*(?:#|echo\b)")
 # coreutils ``timeout`` in front of the command bounds it, options and all:
 # ``timeout 300``, ``timeout 5m``, ``timeout -k 5 300``, ``timeout --signal=KILL 5m``.
 _BOUNDED_BY_TIMEOUT = re.compile(
     r"(?:^|[\s;&|])timeout(?:\s+(?:-[ks]|--kill-after|--signal)\s+\S+|\s+-\S+)*\s+\d+(?:\.\d+)?[smhd]?\b")
+# Separators between commands on one line (t44703): the limit must belong to
+# the same command as the install, so ``timeout 5 true; npm ci`` leaves the
+# ``npm ci`` unbounded and ``timeout 5 npm ci; pip install x`` bounds only
+# the first. A pipe is a separator too: what runs after it runs unbounded.
+_SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|]")
+_COMMENT_START = re.compile(r"\s#")
 
 TITLES = {
     "install-unbounded": "Step installs packages with no timeout",
@@ -88,20 +105,46 @@ def _scalar(node: Node | None) -> str:
 
 
 def _declares_timeout(node: Node | None) -> bool:
-    """True when a mapping declares any ``timeout-minutes`` value at all.
+    """True when a mapping declares a ``timeout-minutes`` limit.
 
     An expression such as ``${{ matrix.timeout }}`` still declares a limit the
-    job's owner chose; judging its value is not this check's business.
+    job's owner chose; judging its value is not this check's business. A null
+    value (``timeout-minutes: ~`` or ``null``) declares nothing, so it is not
+    a limit (t44703).
     """
     timeout, _line = find(node, "timeout-minutes")
-    return timeout is not None and _scalar(timeout).strip() != ""
+    if timeout is None or getattr(timeout, "tag", None) == "tag:yaml.org,2002:null":
+        return False
+    return _scalar(timeout).strip() != ""
+
+
+def _segments(command: str) -> list[str]:
+    """The commands on one (possibly continued) line, comments dropped.
+
+    Split at ``;``, ``&&``, ``||`` and ``|`` so a limit is credited only to
+    the command it wraps (t44703). A trailing `` # ...`` comment is not a
+    command either: ``npm ci # timeout 5`` bounds nothing.
+    """
+    segments: list[str] = []
+    for segment in _SEGMENT_SPLIT.split(command):
+        if segment.lstrip().startswith("#"):
+            continue
+        comment = _COMMENT_START.search(segment)
+        if comment:
+            segment = segment[: comment.start()]
+        if _NON_COMMAND.match(segment):
+            continue
+        segments.append(segment)
+    return segments
 
 
 def _unbounded_installs(text: str) -> list[tuple[int, str]]:
     """(0-based line offset in text, command label) for every unbounded install.
 
     A command continued with ``\\`` is read as one line, reported on its first:
-    ``timeout 300 \\`` bounds the install on the next line.
+    ``timeout 300 \\`` bounds the install on the next line. Each command on
+    the line is judged on its own: a ``timeout`` wrapping another command, or
+    sitting in a comment, bounds no install (t44703).
     """
     found: list[tuple[int, str]] = []
     lines = text.splitlines()
@@ -114,9 +157,10 @@ def _unbounded_installs(text: str) -> list[tuple[int, str]]:
             offset += 1
             command = command.rstrip()[:-1] + " " + lines[offset]
         offset += 1
-        if _NON_COMMAND.match(command) or _BOUNDED_BY_TIMEOUT.search(command):
-            continue
-        found.extend((start, label) for label, pattern in INSTALL_COMMANDS if pattern.search(command))
+        for segment in _segments(command):
+            if _BOUNDED_BY_TIMEOUT.search(segment):
+                continue
+            found.extend((start, label) for label, pattern in INSTALL_COMMANDS if pattern.search(segment))
     return found
 
 

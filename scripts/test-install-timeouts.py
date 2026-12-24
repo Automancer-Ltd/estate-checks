@@ -108,6 +108,19 @@ class BoundedWorkflow(unittest.TestCase):
         )
         self.assertEqual(run(text), [])
 
+    def test_a_timeout_wrapping_a_later_install_still_bounds_it(self):
+        # Each install wrapped in its own ``timeout`` is bounded, even when
+        # several commands share the line (t44703).
+        for bounded in (
+            "timeout 5 npm ci; timeout 5 pip install requests",
+            "timeout 5 pip install requests && timeout 5 npm ci",
+            "sudo timeout 5 npm ci",
+        ):
+            with self.subTest(bounded=bounded):
+                self.assertEqual(
+                    run(UNBOUNDED_PIP.replace("pip install requests", bounded)), [], bounded
+                )
+
     def test_reusable_workflow_caller_job_is_exempt(self):
         text = (
             UNBOUNDED_PIP.split("    steps:")[0]
@@ -144,12 +157,53 @@ class UnboundedWorkflow(unittest.TestCase):
             "sudo apt-get install -y shellcheck": "apt-get install",
             "sudo apt install -y shellcheck": "apt-get install",
             "go install golang.org/x/tools/cmd/goimports@latest": "go install",
+            # Options between the tool and its verb (t44703).
+            "pip3 --quiet install requests": "pip install",
+            "pip --quiet install requests": "pip install",
+            "python3 -m pip --quiet install requests": "pip install",
+            "npm --prefix web ci": "npm ci / npm install",
+            "npm --prefix web install": "npm ci / npm install",
+            "apt-get -y install x": "apt-get install",
+            "apt-get -qq install x": "apt-get install",
+            "apt-get --yes install x": "apt-get install",
+            "apt -y install x": "apt-get install",
         }
         for command, label in commands.items():
             with self.subTest(command=command):
                 findings = run(UNBOUNDED_PIP.replace("pip install requests", command))
                 self.assertEqual(rules(findings), ["install-unbounded"], command)
                 self.assertIn(label, findings[0].message)
+
+    def test_a_limit_must_belong_to_the_install_command(self):
+        # The forms shown on main bc79655 (t44703): a ``timeout`` on this line
+        # bounds only the command it wraps, a comment bounds nothing, and an
+        # ``echo`` first command does not hide the install after it.
+        commands = [
+            "timeout 5 true; npm ci",
+            "timeout 60 ./wait.sh && npm ci",
+            "timeout 10 curl x || npm ci",
+            "npm ci # timeout 5",
+            "pip install requests # timeout 5",
+            "echo start; npm ci",
+            "timeout 5 pip install requests; npm ci",
+            "timeout 5 pip install requests && npm ci",
+            "npm ci; timeout 5 true",
+        ]
+        for command in commands:
+            with self.subTest(command=command):
+                findings = run(UNBOUNDED_PIP.replace("pip install requests", command))
+                self.assertEqual(rules(findings), ["install-unbounded"], command)
+
+    def test_a_null_timeout_minutes_is_no_limit(self):
+        # ``timeout-minutes: ~`` sets no limit, so it does not bound an
+        # install (t44703).
+        for value in ("~", "null"):
+            with self.subTest(value=value):
+                text = UNBOUNDED_PIP.replace(
+                    "    runs-on: ubuntu-latest\n",
+                    f"    runs-on: ubuntu-latest\n    timeout-minutes: {value}\n",
+                )
+                self.assertEqual(rules(run(text)), ["install-unbounded"])
 
     def test_two_unbounded_lines_report_twice(self):
         text = UNBOUNDED_PIP.replace(

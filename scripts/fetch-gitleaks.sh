@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Fetch the pinned gitleaks release in bounded, retried attempts.
 #
-# A download that stops moving prints nothing and never errors. On 19 Oct 2026 that step
-# in gdp-maia (run 39339817582) stalled at 3.7 MB of 8.2 MB: curl reached its --max-time,
-# tar read the truncated archive, and Check went red on a main SHA whose release then
-# stopped. One attempt cannot tell a slow mirror from a broken one, and a step with no
-# per-attempt bound can hold the job until the job timeout kills it.
+# A download that stops moving prints nothing and never errors: curl reaches its
+# --max-time, tar reads the truncated archive, and Check goes red. One attempt
+# cannot tell a slow mirror from a broken one, and a step with no per-attempt bound
+# can hold the job until the job timeout kills it.
 #
 # So each attempt is bounded, the loop retries, and the archive is checked against the
 # pinned digest inside the loop, so a truncation retries instead of failing the job.
