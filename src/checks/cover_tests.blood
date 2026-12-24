@@ -42,3 +42,23 @@ test "a check that could not run fails the job exactly when it says so" {
         }
     }
 }
+
+test "each first look at a tier is taken from its own folder, whoever else left one" {
+    provide { std.sys.Host } {
+        let (look, other) = (a_look("a"), a_look("b"))
+        let (a, b) = (leave(look)?, leave(other)?)
+        assert a != b
+        assert collect(b)?.labels == other.labels && collect(a)?.labels == look.labels
+        // Taken once, it is gone, with its folder.
+        for file in [a, b] { assert !std.sys.Fs.exists(paths.folder(file))? && (try collect(file)) is .Err(_) }
+        // One that cannot be read is taken away too, and any other folder is left alone.
+        let c = leave(look)?
+        std.sys.write_text(c, "{")?
+        assert (try collect(c)) is .Err(_) && !std.sys.Fs.exists(paths.folder(c))?
+        let own = std.r#test.TempDir.new_in("/tmp", "not-ours")?
+        defer std.r#test.TempDir.close_quiet(move own)
+        std.sys.write_text("${own.path()}/pending.json", "{")?
+        assert (try collect("${own.path()}/pending.json")) is .Err(_) && std.sys.Fs.exists(own.path())?
+    }
+}
+fn a_look(label: str) -> tier.Pending { tier.Pending { files: [], labels: [label.clone()], tested_tree: "" } }
