@@ -85,7 +85,7 @@ file was left out. It cannot say what line a value is on, so 80 lines of ours wo
 
 **Pull requests** compare as before: a finding is new unless the base has one with the same rule on the same text. Both sides are read by the
 same code. A renamed file is compared with its old self. 346 pull requests rebuilt from history went through both: 171 findings in both,
-none only here, and one only in Semgrep, which was wrong.
+one only in Semgrep (a limit on a continued line), and one only here (`promisify(execFile)`).
 
 ## How the program reaches the runner
 
