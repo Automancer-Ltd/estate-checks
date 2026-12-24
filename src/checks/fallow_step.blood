@@ -14,6 +14,8 @@ fn fallow_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.
     if skipped.len() > 0 { output("findings_count", "0"); say(skipped); say("fallow-count=0"); return 0 }
     if r.is_pull() && !has_commit(r.root, r.base) { return fallow_failed("the pull request base ${r.base} is not in the checkout. A pull request needs checkout with fetch-depth: 0.") }
     let report = try { fallow_report(r, own, has_own)? } catch { EngineFailed { why } => { return fallow_failed(why) } }
+    let absent: u64 = 0
+    for t in tracked(r.root) ?? [] { if is_script(t.path) && size_of("${r.root}/${t.path}").is_none() { absent += 1 } }
     let p = Page.titled(FALLOW_HEADING)
     p.line("Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs/fallow). **Warning only; this never blocks.**")
     p.line("")
@@ -37,6 +39,12 @@ fn fallow_step(r: Run) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.
         say("Fallow: $total finding(s) across the repository.")
         for (name, n) in counts { say("  ${padded(n)}  $name") }
         if !r.branch.is_empty() && variable("REF_NAME") == r.branch { keep_report(report) }
+    }
+    if absent > 0 {
+        let what = "fallow did not see $absent file(s) that this checkout does not hold, so its answer may be wrong."
+        say(what)
+        p.line("")
+        p.line(what)
     }
     p.publish()
     output("findings_count", "$total")

@@ -26,14 +26,12 @@ fn base_step(r: Run, token: str) -> u8 needs { Programs, std.sys.Env, std.sys.Fs
         }
     }
     if !is_partial(r.root) || !has_commit(r.root, r.base) { return 0 }
-    // fallow writes out the whole base. The others only read the files that changed.
-    let whole = is_on("INPUT_CHECK_FALLOW") && (std.sys.Fs.exists("${r.root}/$FALLOW_CONFIG") ?? false)
-    let missing = missing_files(r, whole) catch { GitFailed { why } => { say("Could not see which old files this partial clone left out: ${escaped(why)}"); return 0 } }
+    let missing = missing_files(r) catch { GitFailed { why } => { say("Could not see which old files this partial clone left out: ${escaped(why)}"); return 0 } }
     if missing.is_empty() { return 0 }
     for way in ways {
         // One request for all of them. Left to itself, git would ask for each on its own.
         fetch(r.root, ["origin", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "--filter=blob:none", "--stdin"], "${std.text.join(missing, "\n")}\n", way)
-        if (missing_files(r, whole) ?? missing).is_empty() { say("Fetched the old files that this partial clone left out."); return 0 }
+        if (missing_files(r) ?? missing).is_empty() { say("Fetched the old files that this partial clone left out."); return 0 }
     }
     say("Could not fetch all the old files that this partial clone left out.")
     0
@@ -53,8 +51,9 @@ fn is_partial(folder: str) -> bool needs { Programs } {
     source.text(said, 0, said.len()).trim() == "true"
 }
 
-/// The files, by their ids in git, that a comparison needs and this clone lacks.
-fn missing_files(r: Run, whole: bool) -> Vec<str> needs { Programs } fails { GitFailed } {
+/// The files, by their ids in git, that a comparison needs and this clone lacks: the changed ones. Every other old file is also a new one, and
+/// the checkout brought those.
+fn missing_files(r: Run) -> Vec<str> needs { Programs } fails { GitFailed } {
     let ids: Vec<str> = []
     let ranges: Vec<Vec<str>> = [[r.base.clone(), "HEAD"], ["${r.base}...HEAD"]]
     for range in ranges {
@@ -66,13 +65,6 @@ fn missing_files(r: Run, whole: bool) -> Vec<str> needs { Programs } fails { Git
             let parts = f.split(" ")
             if !f.starts_with(":") || parts.len() != 5 { continue }
             for id in [parts[2].clone(), parts[3].clone()] { if !id.starts_with("0000000000") { ids.push(id.clone()) } }
-        }
-    }
-    if whole {
-        for f in fields(git(r.root, ["ls-tree", "-r", "-z", "--full-tree", r.base.clone()], "")?) {
-            // `<mode> blob <id><tab>path`
-            let parts = f.split("\t")[0].clone().split(" ")
-            if parts.len() == 3 && parts[1] == "blob" { ids.push(parts[2].clone()) }
         }
     }
     ids.sort()

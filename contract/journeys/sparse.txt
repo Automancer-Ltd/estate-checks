@@ -31,6 +31,7 @@ Shared lint: no JavaScript or TypeScript files to check.
 shared-lint-count=0
 ## Run Fallow
 Fallow: 0 finding(s) introduced by this pull request.
+fallow did not see 4 file(s) that this checkout does not hold, so its answer may be wrong.
 fallow-count=0
 ## Run Install Timeout Check
 ::warning title=Install timeout check could not run::1 file(s) in .github/workflows are not in this checkout, so nothing is known about them.
@@ -49,6 +50,8 @@ Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs
 
 0 finding(s) this pull request introduces.
 
+
+fallow did not see 4 file(s) that this checkout does not hold, so its answer may be wrong.
 ## Install timeouts: no unbounded installs
 
 Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
