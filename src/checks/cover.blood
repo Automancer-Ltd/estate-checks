@@ -39,7 +39,7 @@ fn verdict(fails: bool, found: u64, c: Cover) -> Verdict {
     if fails { .Fails } else if found > 0 { .Warns } else if !c.is_whole() { .Incomplete } else if c.read == 0 { .Nothing } else { .Passed }
 }
 fn Verdict.exit(v: Verdict) -> u8 { if v == .Fails { FAIL_JOB } else { 0 } }
-fn Verdict.ended(v: Verdict, c: Cover) -> Ended { Ended { code: v.exit(), missed: !c.is_whole() } }
+fn Verdict.ended(v: Verdict, c: Cover) -> Ended { Ended { code: v.exit(), missed: !c.is_whole(), unread: [path.clone() for (path, _) in c.unread] } }
 /// How loud the note is that sums it up.
 fn Verdict.level(v: Verdict) -> Level { if v == .Fails { .Error } else { .Warning } }
 

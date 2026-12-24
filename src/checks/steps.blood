@@ -4,9 +4,9 @@ namespace checks
 /// The answer of a step that fails its job on purpose. A program that dies gives some other number, and the step's shell can tell.
 const FAIL_JOB: u8 = 10
 
-/// How a step ended. The action asks for the code alone; `check` also asks whether the step `missed` something it should have looked at.
-@derive(Copy)
-struct Ended { code: u8 = 0, missed: bool = false }
+/// How a step ended. The action asks for the code alone; `check` also asks whether the step `missed` something it should have looked at,
+/// and which files it could not read that a caller may leave out.
+struct Ended { code: u8 = 0, missed: bool = false, unread: Vec<str> = [] }
 
 /// What a step was told, by its manifest and the runner.
 struct Run {

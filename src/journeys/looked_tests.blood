@@ -111,3 +111,23 @@ test "without its own settings, or a file it can read, nothing looks clean" {
         ])? == ""
     }
 }
+
+test "a file that is broken on purpose can be left out by its name, and every run says so" {
+    provide { std.sys.Host } {
+        let w = looked_at("meant", "mkdir work/samples; printf 'a: [\\n' > work/samples/a.yml; printf 'namespace s\\n\"' > work/samples/b.blood; printf 'let a = \"\\377\"\\n' > work/samples/c.js; git -C work add .")?
+        let said = w.looks("", "")?
+        assert said.ends_with("\ncode 11\n") && said.contains("These 3 files cannot be read: ") && said.contains(". If that is meant, name them in INPUT_EXCLUDE_PATHS, with commas between")
+        // One that is still not named is still refused, by its name.
+        let two = w.looks("INPUT_EXCLUDE_PATHS=samples/a.yml,samples/c.js", "")?
+        assert two.ends_with("\ncode 11\n") && two.contains("::blood could not look at everything") && two.contains("This file cannot be read: samples/b.blood. If that is meant, name it in INPUT_EXCLUDE_PATHS")
+        for all in ["samples/a.yml,samples/b.blood,samples/c.js", "samples/**"] {
+            let out = w.looks("INPUT_EXCLUDE_PATHS='$all'", "")?
+            assert out.ends_with("\nEvery check looked at everything it is for, less what INPUT_EXCLUDE_PATHS leaves out.\ncode 0\n")
+            assert out.contains("The exclusions leave out 2 file(s), and nobody read those.") && out.contains("1 file(s) could not be read, so nothing is known about them: samples/b.blood")
+        }
+        // GitHub reads a workflow whatever anybody leaves out.
+        let _ = w.sh("printf 'a: [\\n' > work/.github/workflows/ci.yml")?
+        let gate = w.looks("INPUT_EXCLUDE_PATHS='**'", "")?
+        assert gate.ends_with("\ncode 11\n") && gate.contains("::workflows, installs could not look at everything") && !gate.contains("If that is meant")
+    }
+}

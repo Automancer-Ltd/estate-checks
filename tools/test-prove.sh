@@ -16,7 +16,7 @@ mkdir "$tmp/packed/v" && cp "$tmp/packed/actionlint" "$tmp/packed/v/shellcheck" 
 good_curl="for a in \"\$@\"; do [ \"\$p\" = -o ] && out=\$a; case \$a in https:*) name=\$(echo \"\$a\" | grep -oE 'actionlint|shellcheck|gitleaks' | head -n 1);; esac; p=\$a; done; cat '$tmp/packed/'\$name.tgz > \"\$out\""
 # shellcheck disable=SC2016  # it is text for another script
 good_sum='for a in "$@"; do last=$a; done; case $last in --quiet) cat > /dev/null;; *) echo "$GITLEAKS_SHA256  $last";; esac'
-fresh() { fake curl "$good_curl"; fake sha256sum "$good_sum"; fake blood 'exit 0'; fake clang 'exit 0'; }
+fresh() { fake curl "$good_curl"; fake sha256sum "$good_sum"; fake blood 'exit 0'; fake clang 'exit 0'; }  # nosemgrep: shell-curl-no-timeout - a made-up curl
 
 cd "$tmp/r" || exit 1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
@@ -55,8 +55,8 @@ for t in git curl tar sha256sum blood clang; do
   mv "$tmp/away" "$tmp/bin/$t"
 done
 fake curl 'exit 6';                         expect 11 "actionlint could not be fetched" "no download"
-fake curl "case \"\$*\" in *shellcheck*) exit 6;; esac; $good_curl"; expect 11 "shellcheck could not be fetched" "no shellcheck"
-fake curl "case \"\$*\" in *gitleaks*) exit 6;; esac; $good_curl";   expect 11 "gitleaks could not be fetched" "no gitleaks"
+fake curl "case \"\$*\" in *shellcheck*) exit 6;; esac; $good_curl"; expect 11 "shellcheck could not be fetched" "no shellcheck"  # nosemgrep: shell-curl-no-timeout - a made-up curl
+fake curl "case \"\$*\" in *gitleaks*) exit 6;; esac; $good_curl";   expect 11 "gitleaks could not be fetched" "no gitleaks"  # nosemgrep: shell-curl-no-timeout - a made-up curl
 fresh; fake sha256sum 'exit 1';             expect 11 "actionlint could not be fetched" "a download that is something else"
 fresh; fake blood 'exit 1';                 expect 11 "the packages could not be fetched" "no packages"
 fresh

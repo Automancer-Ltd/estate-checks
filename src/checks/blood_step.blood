@@ -137,7 +137,10 @@ fn blood_step(r: Run) -> Ended needs { Programs, Desk, std.sys.Env, std.sys.Fs, 
     p.publish()
     output("findings_count", "${found.len()}")
     say("Blood: ${found.len()} finding(s) in ${cover.read} file(s), and ${meant.len()} meant.")
-    v.ended(cover)
+    // Broken Blood may be a sample for a test. It is named above on every run, and one that the exclusions name as well is meant. A manifest never is.
+    let excludes = paths.listed(variable("INPUT_EXCLUDE_PATHS"))
+    let odd = [path.clone() for (path, _) in read.unread if !paths.ignored(path, excludes)]
+    Ended { code: v.exit(), missed: absent > 0 || cover.unknown.len() > 0 || first.unread.len() > 0 || odd.len() > 0, unread: odd }
 }
 /// Git did not answer. That fails the job only where Blood code is plain to see: many a repository has none, and this step is not for it.
 fn blood_unlisted(r: Run, why: str) -> Ended needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {

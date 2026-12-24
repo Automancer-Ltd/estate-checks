@@ -160,17 +160,20 @@ fn lint_step(r: Run) -> Ended needs { Programs, Desk, std.sys.Env, std.sys.Fs, s
     p.publish()
     output("findings_count", "${found.len()}")
     say("shared-lint-count=${found.len()}")
-    v.ended(cover)
+    let ended = v.ended(cover)
+    if !cover.unknown.is_empty() { ended.unread.append_move(not_utf8(r, scripts)) }
+    ended
 }
 /// The files that oxlint did not read, as sentences. It never names one: it cannot open what is not UTF-8, and passes over names such as `a-min.js`.
 fn not_opened(r: Run, l: Linted, scripts: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
     let left = scripts.len().saturating_sub(l.read)
     if left == 0 { return [] }
-    let named = [f.clone() for f in scripts if (try std.sys.Fs.read("${r.root}/$f")) is .Ok(b) && !is_utf8(b)]
+    let named = not_utf8(r, scripts)
     let out = ["${named[i]} is not UTF-8, so oxlint did not read it." for i in 0..std.num.min(named.len(), SHOWN)]
     if left > out.len() { out.push("oxlint did not read ${left - out.len()}${if out.is_empty() { "" } else { " more" }} of the files it was given, and did not say which.") }
     out
 }
+fn not_utf8(r: Run, scripts: Vec<str>) -> Vec<str> needs { std.sys.Fs } { [f.clone() for f in scripts if (try std.sys.Fs.read("${r.root}/$f")) is .Ok(b) && !is_utf8(b)] }
 fn lint_failed(why: str) -> Ended needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     output("findings_count", "0")
     say("shared-lint-count=0")

@@ -55,9 +55,18 @@ fn check_folder(told: Run, folder: str, base: Option<str>) -> u8 needs { Program
     let missed = [name.clone() for (name, e) in steps if e.missed]
     let failed = [name.clone() for (name, e) in steps if e.code != 0]
     if missed.len() > 0 {
-        annotate(if refuses { .Error } else { .Warning }, "", 0, "Not everything was checked", "${std.text.join(missed, ", ")} could not look at everything, so nobody knows whether all is well. The reasons are above.")
+        annotate(if refuses { .Error } else { .Warning }, "", 0, "Not everything was checked", "${std.text.join(missed, ", ")} could not look at everything, so nobody knows whether all is well. The reasons are above.${way_past(steps)}")
     }
     if failed.len() > 0 { say("These fail the job: ${std.text.join(failed, ", ")}.") }
-    if missed.is_empty() { say("Every check looked at everything it is for.") }
+    if missed.is_empty() { say("Every check looked at everything it is for${if variable("INPUT_EXCLUDE_PATHS").is_empty() { "" } else { ", less what INPUT_EXCLUDE_PATHS leaves out" }}.") }
     if missed.len() > 0 && refuses { NOT_LOOKED } else if failed.len() > 0 { 1 } else { 0 }
+}
+
+/// What to do about a file that is broken on purpose. No setting leaves out a workflow: GitHub reads it as well.
+fn way_past(steps: [(str, Ended)]) -> str {
+    let odd: Vec<str> = []
+    for (_, e) in steps { for path in e.unread { if !is_workflow(path) && !odd.contains(path) { odd.push(path.clone()) } } }
+    if odd.is_empty() { return "" }
+    let named = [odd[i].clone() for i in 0..std.num.min(odd.len(), 3)]
+    " ${if odd.len() == 1 { "This file" } else { "These ${odd.len()} files" }} cannot be read: ${std.text.join(named, ", ")}${if odd.len() > 3 { ", and more" } else { "" }}. If that is meant, name ${if odd.len() == 1 { "it" } else { "them" }} in INPUT_EXCLUDE_PATHS, with commas between: it is then left out, and every run says so."
 }

@@ -289,6 +289,8 @@ Fetching a Blood toolchain is not added to the install gate. That would turn gre
   then ends with the action's own 0 or 1. `fail` is the same as leaving it out, and any other word is refused.
 - "Everything" is every file the check is for. One that nobody can read, or that a sparse checkout leaves out, ends in 11; one that
   `INPUT_EXCLUDE_PATHS` leaves out, or a check that is switched off, does not.
+- **A file that is broken on purpose,** such as a sample for a test, is named in `INPUT_EXCLUDE_PATHS`, as a path or a pattern with commas between.
+  The refusal says so and names the file. Every run then says that something was left out. A workflow or a package's manifest has no such way.
 - An empty base commit is refused with 11. A script hands that over when its own git found no `origin/main`.
 
 It needs git and the base in the clone, and the network once, for oxlint and fallow; `RUNNER_TOOL_CACHE` names a folder that keeps them.

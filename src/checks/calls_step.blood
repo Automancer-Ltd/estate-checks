@@ -89,7 +89,7 @@ fn calls_step(move r: Run) -> Ended needs { Programs, Desk, std.sys.Env, std.sys
     say("Total findings: $count")
     if v == .Fails { say("::error::Estate check failed: ${if count > 0 { "$count unbounded outside call(s) detected" } else { "${cover.unread.len()} file(s) could not be read" }}.") }
     let ended = v.ended(cover)
-    Ended { code: ended.code, missed: ended.missed || hidden.unknown }
+    Ended { missed: ended.missed || hidden.unknown, ..ended }
 }
 
 /// Which files to read for calls: every tracked file in a language we know, or on a comparison those that changed.
