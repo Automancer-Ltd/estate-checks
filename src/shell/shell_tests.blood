@@ -89,7 +89,7 @@ test "a bracket, a quote and a text are closed where the shell closes them" {
     // A pattern of a `case` runs nothing.
     assert npm_in("case $$x in npm) true;; (npm ci) true;; esac")? == ""
     // Nor does what stands in the brackets of a pattern or of a sum.
-    for text in ["case $$x in ?(-)npm | a) true;; esac", "ls ?(a|npm)", "ls !(a|npm ci)", "x=$$[1 * npm]", "[[ $$a == @(b|npm) ]]"] { assert "$text ${all(text)?.any({ c => c.uses(["npm"]) is .Some(_) })}" == "$text false" }
+    for text in ["case $$x in ?(-)npm | a) true;; esac", "case $$x in -!(-*)npm) true;; esac", "ls ?(a|npm)", "ls !(a|npm ci)", "x=$$[1 * npm]", "[[ $$a == @(b|npm) ]]"] { assert "$text ${all(text)?.any({ c => c.uses(["npm"]) is .Some(_) })}" == "$text false" }
 }
 
 test "text that a shell is given is read as its commands, and text that is kept is not" {

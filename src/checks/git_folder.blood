@@ -129,7 +129,7 @@ fn bring_in(h: Home, from: str, before: Vec<str>) needs { std.sys.Fs, std.sys.Cl
     let names = [f.name.clone() for f in std.sys.Fs.list("$from/objects/pack")? if f.name.starts_with("pack-") && !f.name.ends_with(".keep")]
     let into = "${h.shared}/objects/pack"
     std.sys.Fs.make_dir_all(into)?
-    for n in in_order(names) {
+    for n in as_they_arrive(names) {
         if !is_gone("$into/$n") { continue }
         std.sys.Fs.rename("$from/objects/pack/$n", "$into/$n") catch { std.sys.IoError { .. } => {
             // On another disk. Git removes a file with such a name itself, if this is stopped.
@@ -141,7 +141,7 @@ fn bring_in(h: Home, from: str, before: Vec<str>) needs { std.sys.Fs, std.sys.Cl
     cut_off(h, [], [l.clone() for l in before if !now.contains(l)])?
 }
 /// The files of a pack in the order in which they may arrive. Git takes a pack for whole as soon as its index is there.
-fn in_order(names: Vec<str>) -> Vec<str> {
+fn as_they_arrive(names: Vec<str>) -> Vec<str> {
     let out = [n.clone() for n in names if !n.ends_with(".idx")]
     out.append_move([n.clone() for n in names if n.ends_with(".idx")])
     out

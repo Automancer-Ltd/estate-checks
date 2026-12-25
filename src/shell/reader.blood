@@ -462,7 +462,7 @@ fn Shell.word(mut r: Shell, s: [u8], from: u64, stop: u8) -> u64 fails { source.
             i = r.closed(s, i + 2, '[', ']')?
         } else if b == '(' && !r.plain {
             // `?(a|b)`, `@(..)`: a pattern. `!(a)`, where a command may start, is one in brackets.
-            if i > from && is_choice(s[i - 1]) && (i < from + 2 || s[i - 2] != '$') { i = r.closed(s, i + 1, '(', ')')?; continue }
+            if i > from && (is_choice(s[i - 1]) || (s[i - 1] == '!' && i > from + 1)) && (i < from + 2 || s[i - 2] != '$') { i = r.closed(s, i + 1, '(', ')')?; continue }
             // `list=( .. )` holds words, perhaps with commands in them; `name()` opens a function.
             if i == from || s[i - 1] != '=' { return i }
             i = r.list(s, i + 1)?

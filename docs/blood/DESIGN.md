@@ -308,7 +308,7 @@ It needs git and the base in the clone, and the network once, for oxlint and fal
 
 ## What changes for callers
 
-Nothing they write, and no name they read. [BESIDE-TODAY.md](BESIDE-TODAY.md) has a row for everything there was. These differ:
+Nothing they write, and no name they read. [BESIDE-TODAY.md](BESIDE-TODAY.md) has a row for everything there was, and [KNOWN.md](KNOWN.md) for what is left as it is. These differ:
 
 | What | Change |
 |---|---|
@@ -338,8 +338,8 @@ Nothing they write, and no name they read. [BESIDE-TODAY.md](BESIDE-TODAY.md) ha
 - **Programs set for git.** A journey sets a hook, a file watcher, a filter, a diff program and a text converter in the checkout, sees each of them
   start when git is asked plainly, and then runs every step: none starts. The token's own test tries addresses that only look like the server.
 - **Shell.** The reader was compared with a full shell parser on 3,588 scripts that Ubuntu's packages bring along. Both see some 237,000 commands start at the
-  same places. One command, in backticks inside backticks, is not followed, and that script is named as not read. The reader sees 464 more, and none
-  is a mistake: they stand in text that the shell runs later, as in `trap 'rm -f x' EXIT` and `eval "$cmd"`, which a parser leaves as text.
+  same places. One command, in backticks inside backticks, is not followed, and that script is named as not read. The reader also sees
+  some 400 in text that a shell runs later, as in `trap "stop now" EXIT`, `eval`, `ssh` and `sh -c`, which a parser leaves as text.
 - **Runs at once.** Every command is started twice at the same moment in one temporary folder, on the same repository and on two, and must
   say what it says alone. Two runs also fetch one base into one shallow checkout: git turns one away, which asks again.
 - **Whole answers.** `contract/journeys/` holds the log, summary, outputs, steps and result of all four actions on made-up repositories, word
