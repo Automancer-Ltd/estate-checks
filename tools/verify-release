@@ -21,6 +21,8 @@ git archive "$source" | tar -x -C "$work/source"
 git archive "$release" | tar -x -C "$work/release"
 # The compiler decides what the bytes are, so any other one proves nothing.
 (cd "$work/source" && blood --version)
+# A machine that never built this has none of its packages. Blood checks each against package.lock.
+(cd "$work/source" && blood pkg fetch)
 SOURCE_COMMIT="$source" "$work/source/tools/build" "$work/built"
 # Two empty folders are the same too.
 compgen -G "$work/built/bin/Linux-*" > /dev/null || fail "the build made no program, so there is nothing to compare"
