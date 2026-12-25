@@ -176,8 +176,13 @@ fn cover(r: Rules, files: Vec<Changed>, readers: Vec<Read>, tracked: Vec<str>) -
     for f in files { for p in f.paths() {
         if r.is_test(p) && here.contains(p) { listed.push(p.clone()); continue }
         let (named, perhaps): (Vec<str>, Vec<str>) = if readers.find_index({ x => x.document == p }) is .Some(i) { (readers[i].named.clone(), readers[i].perhaps.clone()) } else { ([], []) }
-        // The tests of what perhaps reads it are run too, and nothing hangs on whether there are any.
         for t in perhaps { if r.is_test(t) { listed.push(t.clone()) } else { others.push(t.clone()) } }
+        if named.is_empty() && r.is_document(p) && perhaps.len() > 0 {
+            // Nobody knows which of these does read it, so one with a test will do. With none, a quick job would test nothing.
+            let by: Vec<Vec<str>> = [[p.clone()].to_vec()]
+            for t in perhaps { by.push([t.clone()].to_vec()) }
+            wanted.push(Vouched { path: p.clone(), by, serves: false, doubt: "no test names $p or what perhaps reads it (${std.text.join(perhaps, ", ")})" })
+        }
         if named.is_empty() && (r.is_document(p) || (is_media(p) && !serves_tests(p))) { continue }
         wanted.push(vouched(r, p, named, mut listed))
     } }

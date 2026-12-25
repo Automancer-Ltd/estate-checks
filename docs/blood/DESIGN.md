@@ -236,8 +236,8 @@ Properties, over made-up repositories, changes and API answers:
 1. Adding a file to a change never makes the tier cheaper.
 2. Any one failure, at any call, gives `standard`. So does a file that is there and cannot be read, and a program, setting, list or test that
    the search needed and the checkout does not hold. Data that is left out is passed over. So is a list over 2 MB, as before.
-3. `core` lists every test that names a changed file, or that names a program which reads a changed document. Every changed file must have one,
-   but for a document that a file only might read. That gives `core` too, and the answer says when no test names such a file.
+3. `core` lists every test that names a changed file, or that names a program which reads a changed document. Every changed file must have one.
+   For a document that several files only might read, a test of any one of them will do.
 4. `none` for documents means that no other file holds their path, their name or their folder's path, and that no file which reads or lists
    others holds a pattern, an ending or a folder's name that could mean them. [What it cannot see](../../tier/README.md#what-counts-as-a-document) is written down.
 5. A pass is reused only for the same tree, repository, workflow file and conclusion, all read fresh from GitHub. The run's notice says which
@@ -247,8 +247,8 @@ Properties, over made-up repositories, changes and API answers:
 What property 5 cannot see: a workflow that prints a false notice in a job where `tier` itself does not run. Whoever can write that can also
 delete the tests.
 
-On real changes it gives the old answer every time, with two exceptions that run more. The old lists did not know Blood files. And the old
-version answered `none` for a document although a sparse checkout left out programs that may read it.
+On real changes to code it gives the old answer, but for Blood files, which the old lists did not know, and for a sparse checkout that left out
+programs which may read a changed document. For documents see [BESIDE-TODAY.md](BESIDE-TODAY.md#tier-every-answer).
 
 ## Blood code
 

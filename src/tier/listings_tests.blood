@@ -145,6 +145,27 @@ test "a list of what to pass over, a word that is no path, and what a workflow s
     assert read_by("docs/x.md", "a.js", "glob('docs/$choices')") == "perhaps" && read_by("docs/x.md", "a.js", "/'x/.test(y)?docs/$choices;f='g'") == "no"
 }
 
+/// The eight ways of naming a document that a search for paths alone passes over (t44824), each with no test beside it.
+test "a document that is named sideways runs the whole suite when no test names it" {
+    let all: Vec<(str, str, str)> = [
+        ("docs/GUIDE.md", "src/lib.rs", "const G: &str = include_str!(\"../docs/GUIDE.md\");\n"), ("docs/GUIDE.md", "cmd/main.go", "package main\n//go:embed docs/GUIDE.md\nvar guide string\n"),
+        ("README.md", "src/load.py", "NAME = \"README.md\"\nopen(os.path.join(ROOT, NAME))\n"), ("handbook/chapter.md", "src/load.py", "DIR = \"handbook\"\nos.listdir(DIR)\n"),
+        ("docs/GUIDE.md", "web/page.js", "fs.readFileSync(path.join(__dirname, \"/docs\"))\n"), ("docs/GUIDE.md", "pytest.ini", "[pytest]\naddopts = --doctest-glob=*.md\n"),
+        ("docs/GUIDE.md", ".markdownlint-cli2.jsonc", "{ \"globs\": [\"*.md\", \"docs/**/*.md\"] }\n"), ("docs/GUIDE.md", "src/load.py", "open(\"docs/GUIDE.md\").read()\n"),
+    ]
+    let p = Pending { files: [], labels: [], tested_tree: "t" }
+    for (document, path, text) in all {
+        p.files = [Changed { path: document.clone(), lines: 2 }]
+        for (tested, want) in [(false, "Standard"), (true, "Core")] {
+            let files = [Kept { path: document.clone(), text: .Some("") }, Kept { path: path.clone(), text: .Some(text.clone()) }].to_vec()
+            if tested { files.push(Kept { path: "tests/one.test.ts", text: .Some("readFileSync(\"$document\")") }) }
+            let d = provide { Holds(.Some(files)) } { finish(Rules.of(Inputs {})?, p)? }
+            let said = match d.tier { .Standard => "Standard", .Core { tests } => { assert tests.tests == ["tests/one.test.ts"].to_vec(); "Core" }, .None { .. } => "None" }
+            assert "$path $tested: $said ${d.reason}" == "$path $tested: $want ${d.reason}"
+        }
+    }
+}
+
 /// How the changelog is read, with one file beside another.
 fn who_reads(a: Kept, path: str, text: str) -> str {
     let files: Vec<Kept> = []
@@ -170,7 +191,7 @@ test "settings that belong to no program here read nothing, and those that anoth
         ("scripts/notes.sh", "git -C \"$$repo\" show \"$$release:CHANGELOG.md\" | grep -q x", "Named"),
         ("scripts/lint.py", "for rel in git('ls-files'):\n    if rel.endswith(\".md\"): check(open(rel).read())", "Perhaps"),
     ] {
-        assert "$path $text: ${who_reads(settings.clone(), path, text)}" == "$path $text: $want"
+        assert "$path $text: ${who_reads(settings, path, text)}" == "$path $text: $want"
     }
     assert who_reads(Kept { path: "docs.json", text: .Some("{\"pages\": [\"CHANGELOG.md\"]}") }, "a.ts", "let x = 1") == "Named"
     // One in a folder may be found by whatever lists that folder, and a package is known to its own tools.

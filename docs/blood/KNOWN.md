@@ -4,7 +4,7 @@ What it is, when somebody meets it, and why it stays. None of it lets a token ou
 
 | What | When | Why it stays |
 |---|---|---|
-| A document gets the quick job though nothing reads it | A script sorts changed files by `.endsWith(".md")`, or a name with a hole gives no folder | Minutes of a runner. The other way round a test would be skipped |
+| A document gets tests though nothing reads it | A script sorts changed files by `.endsWith(".md")`, or a name with a hole gives no folder | Minutes of a runner. The other way round a test would be skipped |
 | A document gets `none` though something reads it | The reader is another markdown file, a lock file, a record such as `.csv`, or a program from outside the repository. [The whole list](../../tier/README.md#what-counts-as-a-document) | Today's version sees fewer readers than this one |
 | `tier` run by hand always answers `standard` | Without a pull request | It has no list of changed files and no labels to go by |
 | Commands in backticks inside backticks are not followed | A shell script that nests them | The script is named as not read, so nothing passes unseen. `$(..)` is followed |

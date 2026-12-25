@@ -62,6 +62,7 @@ the workflow passes it.
 - A file that no test names, whatever it is: source in any language, settings, data. Only a document or a picture that no code names is let
   off.
 - A document, picture or font that code reads, unless a test names it, or names every file that reads it.
+- A document that code only might read, unless a test names it or one of those files.
 - A test file that could not be read.
 
 ## What counts as a document
@@ -75,7 +76,7 @@ kinds apart:
 | What the other file holds | What the changed document gets |
 |---|---|
 | Its path or its name, or the path of a folder it is in, such as `docs/` | It counts as code: the tests of what reads it, or the whole suite |
-| Only a hint: an ending such as `*.md`, a name with a hole such as `${name}.md`, or the bare word `"docs"`, in a file that also reads or lists files | `core`, with the tests that hold the hint or name such a file |
+| Only a hint: an ending such as `*.md`, a name with a hole such as `${name}.md`, or the bare word `"docs"`, in a file that also reads or lists files | The tests that name it, hold the hint or name such a file, or the whole suite when there is none |
 | Neither | Nothing. When this holds for every changed file, `none` |
 
 Names in prose and in comments do not count, and neither does a list of what to leave out. A path that a program only compares, as in
@@ -97,7 +98,7 @@ What it cannot see, so `none` does not speak for it:
 - A tool that goes through every file by itself, such as `prettier --check .`.
 - An order to include a document that stands only in the prose of another document.
 
-It also runs `core` for some documents that nothing reads: a script that sorts changed files by `.endsWith(".md")`, a file name made up inside a test, or
+It also runs tests for some documents that nothing reads: a script that sorts changed files by `.endsWith(".md")`, a file name made up inside a test, or
 a name with a hole whose folder is not written beside it.
 
 ## How tests are found

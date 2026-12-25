@@ -1,6 +1,6 @@
 # Today's version beside ours
 
-Every input, output, message, rule, comment and exit code of today's version, `bb2bae2`, built from its source, and what ours does with it.
+Every input, output, message, rule, comment and exit code of today's version, `ffe0b59`, built from its source, and what ours does with it.
 
 **Seen in** names where a run of the action itself, with the built program, shows it. `push` stands for `contract/journeys/push.txt`: all that such a
 run printed, kept word for word. A name ending in `.blood` is a file of tests. A test fails if a line here names something that is not there, or if
