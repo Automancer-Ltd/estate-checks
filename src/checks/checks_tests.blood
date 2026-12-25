@@ -553,17 +553,6 @@ test "up to five unread files are named in the log, and more are said to be more
     }
 }
 
-test "a file is searched up to the size that is said, and one byte more is not taken for searched" {
-    provide { std.sys.MemFs, Says([]) } {
-        std.sys.Fs.make_dir_all("/r")?
-        for (more, searched) in [(0u64, true), (1u64, false)] {
-            std.sys.write_text("/r/a", "x".repeat(MAX_SEARCHED + more))?
-            let got = provide { InFolder("/r") } { tier.Checkout.read("a")? }
-            assert (got is .Ok(_)) == searched && (searched || got is .Err(.TooLarge))
-        }
-    }
-}
-
 test "names are asked for in groups, and none falls between two of them" {
     for n in [NAMES_AT_ONCE - 1, NAMES_AT_ONCE, NAMES_AT_ONCE + 1, 2 * NAMES_AT_ONCE] {
         let answers: Vec<Ran> = [many(std.num.min(NAMES_AT_ONCE, n - i * NAMES_AT_ONCE)) for i in 0..(n + NAMES_AT_ONCE - 1) / NAMES_AT_ONCE]

@@ -92,6 +92,7 @@ test "no letter at any place of Blood code ends the program" {
 
 /// A checkout with the one of `READERS` with this number, spoiled.
 layer OneFile(k: u64, move bytes: Vec<u8>): tier.Checkout {
+    fn links() -> Vec<(str, str)> fails { tier.Lost } { [] }
     fn tracked() -> Vec<str> fails { tier.Lost } { [READERS[k].0.clone(), "docs/x.md", "docs/é.md", "src/a.ts"] }
     fn read(asked: str) -> Result<Vec<u8>, tier.Unread> fails { tier.Lost } { .Ok(if asked == READERS[k].0 { bytes.clone() } else { std.bytes.of_str("x\n") }) }
 }

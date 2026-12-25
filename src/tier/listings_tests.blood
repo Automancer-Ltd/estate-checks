@@ -1,10 +1,12 @@
-// Documents that a program reads without naming them, and lists of things to pass over, which read nothing.
+// What files say of a document that they do or do not read.
 namespace tier
 
-/// Whether a file with this text, at this path, makes `document` code.
-fn read_by(document: str, path: str, text: str) -> bool {
-    let found = provide { Holds(.Some([Kept { path: path.clone(), text: .Some(text.clone()) }])) } { try { document_readers([document.clone()], [path.clone()])? } catch { Lost { .. } => Readers { found: [], unsearched: [] } } }
-    found.found.len() == 1
+/// How surely a file with this text, at this path, reads `document`.
+fn read_by(document: str, path: str, text: str) -> str {
+    let own: Set<str> = Set.new()
+    if path.ends_with(".md") { let _ = own.insert(path.clone()) }
+    let found = provide { Holds(.Some([Kept { path: path.clone(), text: .Some(text.clone()) }])) } { try { document_readers([document.clone()], [path.clone()], own)?.found } catch { Lost { .. } => { return "lost" } } }
+    if found.is_empty() { "no" } else if found[0].named.len() > 0 { "yes" } else { "perhaps" }
 }
 
 test "a program that lists a folder or uses a pattern reads every document it could match" {
@@ -12,12 +14,35 @@ test "a program that lists a folder or uses a pattern reads every document it co
         ("docs/x.md", "src/docs.test.ts", "for (const f of readdirSync(\"docs\")) check(f)"),
         ("docs/x.md", "src/docs.test.ts", "for (const f of readdirSync(\"docs/\")) check(f)"),
         ("docs/x.md", "src/docs.test.ts", "const files = await fs.readdir('./docs')"),
-        ("docs/x.md", "src/a.ts", "const DIR = \"../docs\"\nfs.readdirSync(DIR)"),
         ("docs/x.md", "src/a.ts", "readdirSync(join(root, \"docs\"))"),
         ("docs/x.md", "src/a.ts", "readdirSync(`$${root}/docs`)"),
         ("docs/x.md", "src/a.js", "fs.readdirSync(__dirname + '/docs')"),
         ("docs/a/b/x.md", "src/a.ts", "readdirSync(\"docs\", { recursive: true })"),
         ("web/docs/x.md", "web/src/a.ts", "readdirSync(\"docs\")"),
+        ("docs/x.md", "a.py", "for p in Path('docs').iterdir(): print(p)"),
+        ("docs/x.md", "a.py", "for p in (ROOT / \"docs\").rglob(\"*.md\"): print(p)"),
+        ("docs/x.md", "a.ts", "readFileSync(\"docs/\" + slug + \".md\")"),
+        ("docs/x.md", "a.ts", "readFileSync(join(root, \"docs\", name))"),
+        ("docs/a/x.md", "a.ts", "readFileSync(path.resolve(\"docs\", name))"),
+        ("docs/x.md", "a.py", "(ROOT / \"docs\" / name).read_text()"),
+        ("docs/x.md", "a.py", "(Path(\"docs\") / name).read_text()"),
+        ("docs/x.md", "a.go", "os.ReadFile(filepath.Join(\"docs\", name))"),
+        ("docs/x.md", "a.rs", "for e in walkdir::WalkDir::new(\"docs\") {}"),
+        ("docs/x.md", "a.py", "os.listdir(\"docs\")"),
+        ("docs/x.md", "a.go", "filepath.WalkDir(\"docs\", f)"),
+        ("docs/x.md", "a.rs", "std::fs::read_dir(\"docs\")"),
+        ("docs/x.md", "a.blood", "let all = std.sys.Fs.list(\"docs\")?"),
+        ("docs/x.md", "Dockerfile", "FROM a\nCOPY docs/ /srv/docs\n"),
+        ("docs/x.md", "a.sh", "cat docs/x.md;"),
+        ("docs/x.md", "a.sh", "pandoc --from=docs/"),
+    ]
+    let wrong = [("$document | $path | $text | ${read_by(document, path, text)}") for (document, path, text) in all if read_by(document, path, text) != "yes"]
+    assert std.text.join(wrong, "\n~~") == ""
+}
+
+test "an ending, a pattern or a folder's bare name may mean a document, in a file that opens or lists files" {
+    let all: Vec<(str, str, str)> = [
+        ("docs/x.md", "src/a.ts", "const DIR = \"../docs\"\nfs.readdirSync(DIR)"),
         ("docs/x.md", "src/site.ts", "const all = import.meta.glob(\"../docs/*.md\")"),
         ("docs/x.md", "src/site.ts", "const all = import.meta.glob('../docs/**/*.md')"),
         ("docs/guide/y.md", "src/s.ts", "glob(\"docs/guide/*.md\")"),
@@ -27,38 +52,22 @@ test "a program that lists a folder or uses a pattern reads every document it co
         ("docs/guide/y.md", "src/s.ts", "glob(\"docs/[a-g]*/?.md\")"),
         ("docs/guide/y.md", "src/s.ts", "for f in walk(root) { if f.endsWith(\".md\") { check(f) } }"),
         ("docs/guide/y.md", "src/s.ts", "exec(\"prettier --check docs/guide/*.md\")"),
-        ("docs/x.md", "a.py", "for p in Path('docs').iterdir(): print(p)"),
-        ("docs/x.md", "a.py", "for p in (ROOT / \"docs\").rglob(\"*.md\"): print(p)"),
         ("docs/x.md", "a.ts", "readFileSync(`docs/$${slug}.md`)"),
         ("docs/x.md", "a.ts", "readFileSync(`$${root}/docs/$${ slug ?? 'x' }.md`)"),
-        ("docs/x.md", "a.ts", "readFileSync(\"docs/\" + slug + \".md\")"),
-        ("docs/x.md", "a.ts", "readFileSync(join(root, \"docs\", name))"),
-        ("docs/a/x.md", "a.ts", "readFileSync(path.resolve(\"docs\", name))"),
         ("docs/x.md", "a.py", "open(f\"docs/{slug}.md\")"),
         ("docs/x.md", "a.py", "open(\"docs/%s.md\" % slug)"),
-        ("docs/x.md", "a.py", "(ROOT / \"docs\" / name).read_text()"),
-        ("docs/x.md", "a.py", "(Path(\"docs\") / name).read_text()"),
-        ("docs/x.md", "a.go", "os.ReadFile(filepath.Join(\"docs\", name))"),
         ("docs/x.md", "a.sh", "cat docs/$$1.md"),
         ("docs/x.md", "a.sh", "cat \"$$ROOT/docs/$${name}.md\""),
         ("SPEC.md", "a.ts", "globSync(\"SP*\")"),
-        ("docs/x.md", "a.rs", "for e in walkdir::WalkDir::new(\"docs\") {}"),
-        ("docs/x.md", "a.py", "os.listdir(\"docs\")"),
-        ("docs/x.md", "a.go", "filepath.WalkDir(\"docs\", f)"),
-        ("docs/x.md", "a.rs", "std::fs::read_dir(\"docs\")"),
         ("docs/x.md", "a.rb", "Dir.glob(\"docs/*.md\")"),
-        ("docs/x.md", "a.blood", "let all = std.sys.Fs.list(\"docs\")?"),
         ("docs/x.md", "Taskfile", "build:\n\tpandoc docs/*.md -o out.pdf\n"),
         ("docs/x.md", "Makefile", "build:\n\tpandoc -d docs -o out.pdf\n"),
-        ("docs/x.md", "Dockerfile", "FROM a\nCOPY docs/ /srv/docs\n"),
         ("docs/x.md", "a.sh", "for f in docs/*; do cat \"$$f\"; done"),
         ("docs/x.md", "a.sh", "ls docs | wc -l"),
         ("docs/x.md", "a.sh", "cd docs && cat *.md"),
-        ("docs/x.md", "a.sh", "cat docs/x.md;"),
         ("docs/x.md", "a.sh", "find ./docs -type f -exec wc {} +"),
         ("docs/x.md", "a.sh", "find . -name '*.md' | xargs wc"),
         ("docs/x.md", "a.sh", "DOCS=$$ROOT/docs\ntar cf x.tar \"$$DOCS\""),
-        ("docs/x.md", "a.sh", "pandoc --from=docs/"),
         ("docs/x.md", "a.sh", "git ls-files '*.md' | xargs wc"),
         ("docs/x.md", "package.json", "{\"scripts\":{\"check\":\"markdownlint 'docs/**/*.md'\"}}"),
         ("docs/x.md", "package.json", "{\"scripts\":{\"check\":\"cspell docs\"}}"),
@@ -67,8 +76,11 @@ test "a program that lists a folder or uses a pattern reads every document it co
         ("docs/x.md", ".github/workflows/a.yml", "jobs:\n  a:\n    steps:\n      - uses: a/b@v1\n        with:\n          path: |\n            dist\n            docs/*.md\n"),
         ("docs/x.md", "mkdocs.yml", "docs_dir: docs\n"),
         ("docs/x.md", "compose.yml", "services:\n  a:\n    volumes:\n      - ./docs:/srv/docs:ro\n"),
+        ("web/docs/x.md", "src/a.ts", "readdirSync(\"docs\")"),
+        ("docs/x.md", "a.ts", "readFileSync(join(\"src\", name))\nconst t = [\"docs\", name]"),
     ]
-    for (document, path, text) in all { assert "$path: $text: ${read_by(document, path, text)}" == "$path: $text: true" }
+    let wrong = [("$document | $path | $text | ${read_by(document, path, text)}") for (document, path, text) in all if read_by(document, path, text) != "perhaps"]
+    assert std.text.join(wrong, "\n~~") == ""
 }
 
 test "a list of what to pass over, a word that is no path, and what a workflow starts on read nothing" {
@@ -113,7 +125,6 @@ test "a list of what to pass over, a word that is no path, and what a workflow s
         ("docs/x.md", "a.ts", "glob(\"docs/*.txt\")"),
         ("docsx/x.md", "a.ts", "readdirSync(\"docs\")"),
         ("docs/x.md", "web/a.ts", "readdirSync(\"web/docs\")"),
-        ("web/docs/x.md", "src/a.ts", "readdirSync(\"docs\")"),
         ("docs/x.md", "README.md", "glob(\"docs/*.md\")"),
         ("docs/x.md", ".gitignore", "docs/*.md"),
         ("docs/x.md", "a.csv", "docs/*.md"),
@@ -122,14 +133,14 @@ test "a list of what to pass over, a word that is no path, and what a workflow s
         ("docs/x.md", "a.ts", "writeFileSync(`$${slug}.md`, text)"),
         ("docs/x.md", "a.ts", "fetch(`https://example.invalid/docs/$${slug}`)\nlink(`/docs/$${slug}`)"),
         ("docs/x.md", "a.ts", "add(\"docs\", icon)\nconst a = \"docs\" // name"),
-        ("docs/x.md", "a.ts", "readFileSync(join(\"src\", name))\nconst t = [\"docs\", name]"),
         ("SPEC.md", "a.ts", "const spared = [\"SP*\", \"* hound\"]"),
         ("docs/x.md", "a.ts", "<input pattern=\"[0-9]*\" />\nglob(\"src/*.ts\")"),
         ("docs/x.md", "a.ts", "globalThis.kinds = [\"docs\", \"walks\"]\nstartWalkthrough(\"docs\")"),
         ("content/x.md", "LICENSE", "see the content of this file"),
     ]
-    for (document, path, text) in all { assert "$path: $text: ${read_by(document, path, text)}" == "$path: $text: false" }
+    let wrong = [("$document | $path | $text | ${read_by(document, path, text)}") for (document, path, text) in all if read_by(document, path, text) != "no"]
+    assert std.text.join(wrong, "\n~~") == ""
     // More choices than anybody follows could be any document. Code between two quotes that do not belong together only looks like that.
     let choices = "{a,b}".repeat(40)
-    assert read_by("docs/x.md", "a.js", "glob('docs/$choices')") && !read_by("docs/x.md", "a.js", "/'x/.test(y)?docs/$choices;f='g'")
+    assert read_by("docs/x.md", "a.js", "glob('docs/$choices')") == "perhaps" && read_by("docs/x.md", "a.js", "/'x/.test(y)?docs/$choices;f='g'") == "no"
 }

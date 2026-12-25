@@ -24,7 +24,7 @@ pub fn read(s: [u8], from: u64, to: u64) -> Vec<Command> fails { source.TooMuch 
 }
 
 /// The command being read, and where the variables set before it start.
-struct Reading { words: Vec<Word> = [], set_at: Option<u64> = .None }
+struct Reading { words: Vec<Word> = [], fed: Vec<Word> = [], set_at: Option<u64> = .None }
 
 /// How deep text inside text is followed: `ssh host "bash -c 'npm ci'"`.
 const INSIDE: u64 = 3
@@ -34,7 +34,7 @@ fn Shell.finish(mut r: Shell, s: [u8], move c: Reading, end: u64) fails { source
     let last = end
     let at_ = c.set_at.unwrap_or(c.words[0].at)
     while last > at_ && source.is_space(s[last - 1]) { last -= 1 }
-    let made = Command { at: at_, end: last, words: c.words.clone(), place: r.place, limited: r.limited, heard: r.heard }
+    let made = Command { at: at_, end: last, words: c.words.clone(), fed: c.fed.clone(), place: r.place, limited: r.limited, heard: r.heard }
     let (first, limited) = made.program()
     let name = if first < made.words.len() { program_name(made.words[first].text) } else { "" }
     for h in mut r.waiting { if h.limited.is_none() { h.limited = .Some(limited); h.runs = runs_text(name) } }
@@ -82,7 +82,8 @@ fn sets_variable(word: str) -> bool {
 fn Shell.commands(mut r: Shell, s: [u8], from: u64, stop: u8) -> u64 fails { source.TooMuch } {
     r.may.deeper(from)?
     let c = Reading {}
-    let place_next = false             // after `>`, before the file
+    let place_next = false             // after `>` or `<`, before the file
+    let feeds = false                  // whether that was `<`
     let cases: u64 = 0
     let i = from
     while i < s.len() {
@@ -109,8 +110,13 @@ fn Shell.commands(mut r: Shell, s: [u8], from: u64, stop: u8) -> u64 fails { sou
         i = r.word(s, i, stop)?
         if i == start { i += 1; continue }
         let word = source.text(s, start, i)
-        if place_next { place_next = false; continue }
-        if redirects(word) is .Some(next) { place_next = next; continue }
+        if place_next { place_next = false; if feeds { c.fed.push(word_of(s, start, i)) }; continue }
+        if redirects(word) is .Some(next) {
+            place_next = next
+            feeds = next && !word.contains(">") && !word.contains("<<")
+            if !next && word.starts_with("<") && !word.starts_with("<<") && !word.starts_with("<(") && !word.starts_with("<&") { c.fed.push(word_of(s, start + 1, i)) }
+            continue
+        }
         if c.words.is_empty() {
             if word == "case" { cases += 1 }
             if word == "esac" && cases > 0 { cases -= 1 }
@@ -185,6 +191,8 @@ fn Shell.word(mut r: Shell, s: [u8], from: u64, stop: u8) -> u64 fails { source.
     while i < s.len() {
         r.may.step(i)?
         let (b, next) = (s[i], source.at(s, i + 1))
+        // `cat a>b` is two words and where the output goes. `2>b` and `<(..)` are one.
+        if (b == '<' || b == '>') && next != '(' && i > from && !is_number(s, from, i) && s[i - 1] != '<' && s[i - 1] != '>' { return i }
         if source.is_space(b) || b == ';' || b == '|' || b == '&' || b == ')' || (b == '`' && stop == '`') { return i }
         if b == '\\' {
             i += 2
@@ -208,6 +216,7 @@ fn Shell.word(mut r: Shell, s: [u8], from: u64, stop: u8) -> u64 fails { source.
     }
     s.len()
 }
+fn is_number(s: [u8], from: u64, to: u64) -> bool { for i in from..to { if !source.is_digit(s[i]) { return false } }; true }
 fn past(s: [u8], from: u64, close: u8) -> u64 { let i = from; while i < s.len() && s[i] != close { i += 1 }; std.num.min(i + 1, s.len()) }
 
 /// The word after `<<` or `<<-`.

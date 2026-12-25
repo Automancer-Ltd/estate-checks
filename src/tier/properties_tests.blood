@@ -39,6 +39,7 @@ fn World.change(w: World, mut t: std.Tape) -> Vec<Changed> {
 
 /// The repository, where one path cannot be read. `LIST` stands for the list of files.
 layer Made(move files: Vec<(str, str)>, move broken: str): Checkout {
+    fn links() -> Vec<(str, str)> fails { Lost } { [] }
     fn tracked() -> Vec<str> fails { Lost } { if broken == LIST { fail Lost { why: "planned" } }; [f.0.clone() for f in files] }
     fn read(path: str) -> Result<Vec<u8>, Unread> fails { Lost } {
         if broken == path { fail Lost { why: "planned" } }
@@ -200,12 +201,6 @@ test "a pass whose notices were not all read is not used" {
     }
 }
 
-test "a search is of what a line reads, not of what it leaves out" {
-    assert without_skipped("find . -not -name 'a.md' -o ! -iname b.md --exclude=c.md --exclude-dir=d --exclude e.md --exclude-dir f.md g.md") == "find . -o g.md"
-    assert without_skipped("a -not b ! c") == "a -not b ! c"
-    assert ends_bare("x.md a/b", 4) && ends_bare("x.md b.md", 4) && !ends_bare("x.md is.", 4) && !ends_bare("x.md is/ here", 4) && !ends_bare("x.md is here", 4)
-}
-
 test "a file serves tests by its folder or its name, and one with no ending does not" {
     for path in ["src/helpers/a.ts", "a/fixtures/Makefile", "src/db-setup.ts", "src/userFactory.ts"] { assert ("$path", serves_tests(path)) == ("$path", true) }
     for path in ["src/setup", "Makefile", "src/a.ts", "helpers.d/a.ts"] { assert ("$path", serves_tests(path)) == ("$path", false) }
@@ -301,8 +296,8 @@ test "a deleted or renamed source, and every kind of file on the full list, runs
 
 test "each read document is named once, with every file that reads it" {
     let files: Vec<(str, str)> = [("a.sh", "cat runbook.md\n"), ("b.sh", "cat runbook.md\ncat other-guide.md\n"), ("c.sh", "cat other-guide.md\n")]
-    let found = provide { Made(files, "") } { document_readers(["docs/runbook.md", "docs/other-guide.md"], ["a.sh", "b.sh", "c.sh"])? }.found
-    assert found == [("docs/other-guide.md", ["b.sh", "c.sh"].to_vec()), ("docs/runbook.md", ["a.sh", "b.sh"].to_vec())]
+    let found = provide { Made(files, "") } { document_readers(["docs/runbook.md", "docs/other-guide.md"], ["a.sh", "b.sh", "c.sh"], Set.new())? }.found
+    assert [(x.document.clone(), std.text.join(x.named, " ")) for x in found] == [("docs/other-guide.md", "b.sh c.sh"), ("docs/runbook.md", "a.sh b.sh")]
 }
 
 test "a module that stands for its folder is imported by the folder's name" {
@@ -344,23 +339,24 @@ test "a document beside database tests is not one of them" {
     assert r.lead([Changed { path: "supabase/tests/a.sql", lines: 1 }], [], []) is .Full { .. }
 }
 
-/// A checkout where each of these is not there, too large, or a link to a folder.
+/// A checkout where each of these is not there, or a link to a folder.
 layer Without(move files: Vec<str>, why: Unread): Checkout {
+    fn links() -> Vec<(str, str)> fails { Lost } { [] }
     fn tracked() -> Vec<str> fails { Lost } { [f.clone() for f in files] }
     fn read(path: str) -> Result<Vec<u8>, Unread> fails { Lost } { if path == "docs/a.md" { .Ok([]) } else { .Err(why) } }
 }
 test "a program that could not be searched may read any document, and data does not" {
     let a = Pending { files: [Changed { path: "docs/a.md", lines: 1 }], labels: [], tested_tree: "" }
     let r = Rules.of(Inputs {})?
-    for (path, missing, large, link) in [("a.sh", 2u64, 2u64, 0u64), ("a.py", 2u64, 2u64, 0u64), ("Makefile", 2u64, 2u64, 0u64), (".github/workflows/a.yml", 2u64, 2u64, 0u64), ("a.blood", 2u64, 2u64, 0u64), ("package.json", 2u64, 2u64, 0u64), ("a.json", 2u64, 0u64, 0u64), ("a.txt", 2u64, 0u64, 0u64), ("a.cpp", 2u64, 2u64, 0u64), ("a.made-up", 2u64, 2u64, 0u64), ("tool", 2u64, 2u64, 0u64), ("a.sqlite", 0u64, 0u64, 0u64), ("a.png", 0u64, 0u64, 0u64), ("b.md", 0u64, 0u64, 0u64), ("a.csv", 0u64, 0u64, 0u64)] {
-        for (why, want) in [(Unread.Missing, missing), (Unread.TooLarge, large), (Unread.NoFile, link)] {
+    for (path, missing) in [("a.sh", 2u64), ("a.py", 2u64), ("Makefile", 2u64), (".github/workflows/a.yml", 2u64), ("a.blood", 2u64), ("package.json", 2u64), ("a.json", 2u64), ("a.txt", 2u64), ("a.made-up", 2u64), ("tool", 2u64), ("a.sqlite", 0u64), ("a.png", 0u64), ("b.md", 0u64), ("a.csv", 0u64), (".prettierignore", 0u64)] {
+        for (why, want) in [(Unread.Missing, missing), (Unread.NoFile, 0u64)] {
             let d = provide { Without([path.clone(), "docs/a.md"], why) } { finish(r, a)? }
             assert "$path ${d.tier.weight()}" == "$path $want"
         }
     }
 }
 test "a runner's config that could not be searched may name any file as setup" {
-    for (why, want) in [(Unread.Missing, true), (Unread.TooLarge, true), (Unread.NoFile, false)] { assert (provide { Without(["jest.config.js"], why) } { setup_changes([], ["jest.config.js"])? }.len() == 1) == want }
+    for (why, want) in [(Unread.Missing, true), (Unread.NoFile, false)] { assert (provide { Without(["jest.config.js"], why) } { setup_changes([], ["jest.config.js"])? }.len() == 1) == want }
 }
 
 /// What a small change to these files comes to in a repository that holds them all.
@@ -404,9 +400,11 @@ test "what is only seen or heard needs no test until code names it" {
     }
 }
 
-test "a file that holds a zero byte was not searched, unless its kind only holds data" {
-    for (path, want) in [("a.py", "standard"), ("a.cpp", "standard"), ("tool", "standard"), ("a.sqlite", "none"), ("a.zip", "none"), ("a.xlsx", "none"), ("a.json", "none"), ("package.json", "standard"), ("a.png", "none")] {
-        assert "$path ${small([("docs/a.md", ""), (path.clone(), "x\0")], ["docs/a.md"])?}" == "$path $want"
+test "a file that is no text is searched for the names alone" {
+    let wide: Vec<u8> = []
+    for b in std.bytes.of_str("Get-Content docs/a.md") { wide.push(b); wide.push(0) }
+    for (path, text, want) in [("a.pyc", "x\0", "none"), ("a.fbx", "x\0", "none"), ("tool", "x\0docs", "none"), ("a.py", "x\0*.md", "none"), ("tool", "x\0a.md", "standard"), ("a.py", "x\0docs/a.md", "standard"), ("a.ps1", source.text(wide, 0, wide.len()), "standard"), ("a.zip", "x\0docs/a.md", "none")] {
+        assert "$path ${small([("docs/a.md", ""), (path.clone(), text.clone())], ["docs/a.md"])?}" == "$path $want"
     }
 }
 

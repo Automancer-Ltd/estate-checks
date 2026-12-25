@@ -7,12 +7,14 @@ pub service Checkout {
     fn tracked() -> Vec<str> fails { Lost }
     /// A file's bytes, or why it has none to give. A file that is there and cannot be read is `Lost`.
     fn read(path: str) -> Result<Vec<u8>, Unread> fails { Lost }
+    /// Every tracked link, and the path in the repository that it leads to.
+    fn links() -> Vec<(str, str)> fails { Lost }
 }
 /// The checkout cannot be searched, so nothing is known.
 pub struct Lost { pub why: str }
-/// A sparse checkout leaves files out, very large ones are data, and a link may lead to a folder or nowhere.
+/// A sparse checkout leaves files out, and a link may lead to a folder or nowhere.
 @derive(Copy, Eq)
-pub enum Unread { Missing, TooLarge, NoFile }
+pub enum Unread { Missing, NoFile }
 
 /// What the first look hands to the second.
 @derive(std.Json)
@@ -24,26 +26,33 @@ pub fn finish(r: Rules, p: Pending) -> Decision needs { Checkout } fails { Lost 
     // Media too: a picture that code names is part of what that code does.
     let asked = r.documents(p.files)
     for f in p.files { for path in f.paths() { if is_media(path) { asked.push(path.clone()) } } }
-    let search = document_readers(sorted(asked), tracked)?
+    let own: Set<str> = Set.new()
+    for t in tracked { if r.is_document(t) { let _ = own.insert(t.clone()) } }
+    let search = document_readers(sorted(asked), tracked, own)?
     if search.unsearched.len() > 0 {
         return p.decided(.Standard, "${search.unsearched.len()} file(s) that may read the changed docs or media could not be searched, such as ${search.unsearched[0]}")
     }
-    let readers = search.found
-    let read = [d.clone() for (d, _) in readers]
-    let said = if readers.is_empty() { "" } else { "; ${if read.all({ d => r.is_document(d) }) { "docs" } else { "files" }} read by code: ${std.text.join(["$d (${by[0]})" for (d, by) in readers], ", ")}" }
-    match r.lead(p.files, p.labels, read) {
+    let named = [x.clone() for x in search.found if x.named.len() > 0]
+    let perhaps = [x.clone() for x in search.found if x.named.is_empty()]
+    let said = if named.is_empty() { "" } else { "; ${if named.all({ x => r.is_document(x.document) }) { "docs" } else { "files" }} read by code: ${std.text.join(["${x.document} (${x.named[0]})" for x in named], ", ")}" }
+    if perhaps.len() > 0 { said = "$said; perhaps read by code: ${std.text.join(["${x.document} (${x.perhaps[0]})" for x in perhaps], ", ")}" }
+    match r.lead(p.files, p.labels, [x.document.clone() for x in named]) {
         .Full { why } => p.decided(.Standard, "$why$said"),
-        .Documents { why } => p.decided(.None { why: NoneNeeded { because: .OnlyDocuments } }, "$why$said"),
-        .Small { why } => match cover(r, p.files, readers, tracked)? {
-            .Doubtful { doubts } => p.decided(.Standard, "$why$said, but ${std.text.join(doubts, "; ")}; running the full suite"),
-            .Whole { tests } => {
-                let n = tests.tests.len()
-                if n > r.core_tests {
-                    p.decided(.Standard, "$why$said, but $n test files name the changed code (quick limit ${r.core_tests}); running the full suite")
-                } else {
-                    p.decided(.Core { tests }, "$why$said; ${if n == 0 { "only media changed, and no code names it" } else { "$n test file(s) name the changed code" }}")
-                }
-            },
+        .Documents { why } => if perhaps.is_empty() { p.decided(.None { why: NoneNeeded { because: .OnlyDocuments } }, "$why$said") } else { p.quick(r, "all ${p.files.len()} changed file(s) are documentation", said, search.found, tracked)? },
+        .Small { why } => p.quick(r, why, said, search.found, tracked)?,
+    }
+}
+/// The quick job with the tests that vouch for a change, or the full suite when nobody can say which do.
+fn Pending.quick(p: Pending, r: Rules, why: str, said: str, readers: Vec<Read>, tracked: Vec<str>) -> Decision needs { Checkout } fails { Lost } {
+    match cover(r, p.files, readers, tracked)? {
+        .Doubtful { doubts } => p.decided(.Standard, "$why$said, but ${std.text.join(doubts, "; ")}; running the full suite"),
+        .Whole { tests } => {
+            let n = tests.tests.len()
+            if n > r.core_tests {
+                p.decided(.Standard, "$why$said, but $n test files name the changed code (quick limit ${r.core_tests}); running the full suite")
+            } else {
+                p.decided(.Core { tests }, "$why$said; ${if n > 0 { "$n test file(s) name the changed code" } else if readers.is_empty() { "only media changed, and no code names it" } else { "no test names what perhaps reads it" }}")
+            }
         },
     }
 }
@@ -155,23 +164,26 @@ enum Coverage { Whole { tests: Named }, Doubtful { doubts: Vec<str> } }
 struct Vouched { path: str, by: Vec<Vec<str>>, serves: bool, doubt: str }
 
 /// Finds the tests for each changed file. One file without any is enough to doubt the whole list, whatever kind of file it is.
-fn cover(r: Rules, files: Vec<Changed>, readers: Vec<(str, Vec<str>)>, tracked: Vec<str>) -> Coverage needs { Checkout } fails { Lost } {
+fn cover(r: Rules, files: Vec<Changed>, readers: Vec<Read>, tracked: Vec<str>) -> Coverage needs { Checkout } fails { Lost } {
     let doubts = setup_changes(files, tracked)?
     if doubts.len() > 0 { return .Doubtful { doubts } }
     let here: Set<str> = Set.new()
     for p in tracked { let _ = here.insert(p.clone()) }
     let listed: Vec<str> = []
     let wanted: Vec<Vouched> = []
+    let others: Vec<str> = []
     for f in files { for p in f.paths() {
         if r.is_test(p) && here.contains(p) { listed.push(p.clone()); continue }
-        let by_code = readers.find({ x => x.0 == p })
-        if by_code is .None && r.is_document(p) { continue }
-        if is_media(p) && by_code is .None && !serves_tests(p) { continue }
-        wanted.push(vouched(r, p, if by_code is .Some((_, by)) { by.clone() } else { [] }, mut listed))
+        let (named, perhaps): (Vec<str>, Vec<str>) = if readers.find_index({ x => x.document == p }) is .Some(i) { (readers[i].named.clone(), readers[i].perhaps.clone()) } else { ([], []) }
+        // The tests of what perhaps reads it are run too, and nothing hangs on whether there are any.
+        for t in perhaps { if r.is_test(t) { listed.push(t.clone()) } else { others.push(t.clone()) } }
+        if named.is_empty() && (r.is_document(p) || (is_media(p) && !serves_tests(p))) { continue }
+        wanted.push(vouched(r, p, named, mut listed))
     } }
     // For each file that may carry a change, how many tests name it.
     let carriers: Vec<str> = []
     for v in wanted { for all in v.by { for c in all { carriers.push(c.clone()) } } }
+    carriers.append_move(move others)
     carriers = sorted(move carriers)
     let keys = [reference_keys(c) for c in carriers]
     let named = std.Vec.filled(carriers.len(), 0u64)

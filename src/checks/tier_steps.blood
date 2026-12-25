@@ -53,9 +53,6 @@ fn answer_in(said: str) -> tier.Page fails { Refused } {
 }
 fn is_link(line: str) -> bool { line.starts_with("link:") || line.starts_with("Link:") }
 
-/// Files over this are not searched.
-const MAX_SEARCHED: u64 = 2_000_000
-
 /// The checkout, by git's list and by reading.
 layer InFolder(move root: str): tier.Checkout needs { Programs, std.sys.Fs } {
     fn tracked() -> Vec<str> fails { tier.Lost } { fields(git(root, ["ls-files", "-z"], "") catch { GitFailed { why } => fail tier.Lost { why } }) }
@@ -63,8 +60,21 @@ layer InFolder(move root: str): tier.Checkout needs { Programs, std.sys.Fs } {
         // A link counts as what it leads to: a script may read a document through one. It may also lead to a folder, or a device with no end.
         let s = led_to("$root/$path") catch { std.sys.IoError { kind, .. } => { if kind == .NotFound || kind == .NotDir { return .Err(if is_there("$root/$path") { .NoFile } else { .Missing }) }; fail tier.Lost { why: "$path could not be looked at" } } }
         if s.kind != .File { return .Err(.NoFile) }
-        if s.len > MAX_SEARCHED { return .Err(.TooLarge) }
         .Ok(std.sys.Fs.read("$root/$path") catch { std.sys.IoError { .. } => fail tier.Lost { why: "$path could not be read" } })
+    }
+    fn links() -> Vec<(str, str)> fails { tier.Lost } {
+        let out: Vec<(str, str)> = []
+        for line in fields(git(root, ["ls-files", "-s", "-z"], "") catch { GitFailed { why } => fail tier.Lost { why } }) {
+            let split = line.find("\t") ?? 0
+            if !line.starts_with("120000 ") || split == 0 { continue }
+            let from = line[split + 1..line.len()].clone()
+            // One that a sparse checkout left out leads nowhere here.
+            let to = std.sys.Fs.read_link("$root/$from") catch { std.sys.IoError { .. } => { continue } }
+            let folder = paths.folder(from)
+            let real = std.path.normalize(if folder.is_empty() { to.clone() } else { "$folder/$to" })
+            if !to.starts_with("/") && !real.starts_with("..") { out.push((from, real)) }
+        }
+        out
     }
 }
 

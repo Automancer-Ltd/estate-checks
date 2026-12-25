@@ -22,8 +22,9 @@ layer Answers(move routes: Vec<Route>): GitHub {
 }
 /// A checkout that is only its files, or none at all.
 layer Holds(move files: Option<Vec<Kept>>): Checkout {
+    fn links() -> Vec<(str, str)> fails { Lost } { [] }
     fn tracked() -> Vec<str> fails { Lost } { let .Some(all) = files else { fail Lost { why: "no checkout" } }; [f.path.clone() for f in all] }
-    fn read(path: str) -> Result<Vec<u8>, Unread> fails { Lost } { if files is .Some(all) { for f in all { if f.path == path { let .Some(text) = f.text else { return .Err(.TooLarge) }; return .Ok(std.bytes.of_str(text)) } } }; .Err(.Missing) }
+    fn read(path: str) -> Result<Vec<u8>, Unread> fails { Lost } { if files is .Some(all) { for f in all { if f.path == path { let .Some(text) = f.text else { return .Err(.Missing) }; return .Ok(std.bytes.of_str(text)) } } }; .Err(.Missing) }
 }
 
 /// Both looks, as the action runs them.
@@ -44,7 +45,7 @@ test "a file reads a document exactly when the version before said so, but where
     assert all.len() > 80
     let wrong: Vec<str> = []
     for c in all {
-        let found = provide { Holds(.Some([Kept { path: c.path.clone(), text: .Some(c.text.clone()) }])) } { document_readers([c.document.clone()], [c.path.clone()])? }.found
+        let found = provide { Holds(.Some([Kept { path: c.path.clone(), text: .Some(c.text.clone()) }])) } { document_readers([c.document.clone()], [c.path.clone()], Set.new())? }.found
         let want = if c.ours is .Some(why) { assert why.len() > 0; !c.reads } else { c.reads }
         if (found.len() == 1) != want { wrong.push("${c.path}: ${c.text}: ${found.len() == 1}") }
     }

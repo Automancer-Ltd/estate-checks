@@ -20,6 +20,8 @@ pub struct Command {
     pub end: u64
     pub words: Vec<Word>
     pub place: Place
+    /// The files after `<`.
+    pub fed: Vec<Word> = []
     /// Not below the `<<` of a program that only keeps or prints the text: `cat <<END`.
     pub heard: bool = true
     /// Whether what runs it is itself under a time limit: `timeout 60 bash -c "npm ci"`.
