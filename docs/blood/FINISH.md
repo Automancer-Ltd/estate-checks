@@ -6,4 +6,4 @@
 - [ ] The lead's comparison with today's version on five repositories: nothing that today finds is missing without a written reason
 - [x] `docs/blood/KNOWN.md` has what is known and left, one line each
 - [ ] The one GitHub run by hand on the final commit is green on Arm, and publishes nothing (the lead starts it)
-- [ ] The old code, its tests, its CI and its documents are gone; `main` is merged in; the short check is `proved`; the hand-over page is written
+- [x] The old code, its tests, its CI and its documents are gone; `main` is merged in; the short check is `proved`; the hand-over page is written

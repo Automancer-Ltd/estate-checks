@@ -155,35 +155,43 @@ i=0; for ms in 005 010 015 020 025 030 035 040 045 050 055 060 070 080 100 150; 
 one last base 20; one full fallow 60; grep -q got stopped && grep -q not stopped || echo "it was never stopped half way"
 """
 
+/// Builds a world for `fixture` and runs `script` in it, naming the operation and fixture on failure.
+fn asks_in(fixture: str, script: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { NotKnown } {
+    let w = World.new(fixture, faulty(), telling(), "") catch {
+        NotKnown { what } => fail NotKnown { what: "World.new ($fixture): $what" },
+        e => fail NotKnown { what: "World.new ($fixture): $e" },
+    }
+    w.asks(script) catch {
+        NotKnown { what } => fail NotKnown { what: "World.asks ($fixture): $what" },
+        e => fail NotKnown { what: "World.asks ($fixture): $e" },
+    }
+}
+
 test "git's own settings, every one of them, change no answer and start no program" {
-    provide { std.sys.Host } { let w = World.new("every-setting", faulty(), telling(), "")?; assert is_silent(w.asks(EVERY_SETTING)?) }
+    provide { std.sys.Host } { assert is_silent(asks_in("every-setting", EVERY_SETTING)?) }
 }
 test "git's own variables, every one of them, change no answer and start no program" {
-    provide { std.sys.Host } { let w = World.new("every-variable", faulty(), telling(), "")?; assert is_silent(w.asks(EVERY_VARIABLE)?) }
+    provide { std.sys.Host } { assert is_silent(asks_in("every-variable", EVERY_VARIABLE)?) }
 }
 test "every kind of checkout gives the same answers, and stays as it was" {
     provide { std.sys.Host } {
-        let w = World.new("checkouts", faulty(), telling(), "")?
-        assert is_silent(w.asks(KINDS)?)
-        let l = World.new("long-names", faulty(), telling(), "")?
-        assert l.asks(LONG_NAMES)? == "Fetching baseline commit COMMIT...\n"
+        assert is_silent(asks_in("checkouts", KINDS)?)
+        assert asks_in("long-names", LONG_NAMES)? == "Fetching baseline commit COMMIT...\n"
     }
 }
 test "an old file that a partial clone left out is named, and only the step for it fetches it" {
-    provide { std.sys.Host } { 
-        let w = World.new("left-out", faulty(), telling(), "")?
-        assert w.asks(LEFT_OUT)? == "code 11\nthe base's ops/new.sh is not in this checkout\ncode 11\nFetched the old files that this partial clone left out.\ncode 0\n"
+    provide { std.sys.Host } {
+        assert asks_in("left-out", LEFT_OUT)? == "code 11\nthe base's ops/new.sh is not in this checkout\ncode 11\nFetched the old files that this partial clone left out.\ncode 0\n"
     }
 }
 test "a repository that is stored in a way nobody here knows is not guessed at" {
     provide { std.sys.Host } {
-        let w = World.new("stored", faulty(), telling(), "")?
-        let said = w.asks("git -C work config extensions.mine 1; ask work | grep -oE 'code [0-9]+|this repository is stored in a way that is not known here .extensions.mine.' | sort -u")?
+        let said = asks_in("stored", "git -C work config extensions.mine 1; ask work | grep -oE 'code [0-9]+|this repository is stored in a way that is not known here .extensions.mine.' | sort -u")?
         assert said == "code 11\nthis repository is stored in a way that is not known here (extensions.mine)\n"
     }
 }
 test "a run that is stopped at any moment leaves nothing half done in the checkout" {
-    provide { std.sys.Host } { let w = World.new("stopped", faulty(), telling(), "")?; assert is_silent(w.asks(STOPPED)?) }
+    provide { std.sys.Host } { assert is_silent(asks_in("stopped", STOPPED)?) }
 }
 
 /// A job that signs in with programs of its own, and has git write down all that it sends.
