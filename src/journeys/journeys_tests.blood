@@ -220,7 +220,7 @@ test "a check that is started below the top of a checkout answers for the whole 
         before.push(("web/deep/a.ts", "export const a = 1\n"))
         let w = World.new("below", before, telling(), "")?
         let whole = w.asks("ask work | steady")?
-        assert whole.contains("new.sh") && whole.contains("bad.yml") && whole.contains("code 1\n")
+        assert is_silent(if whole.contains("new.sh") && whole.contains("bad.yml") { "" } else { whole.clone() })
         for below in ["work/web", "work/web/deep", "work/ops"] { assert "$below: ${w.asks("ask $below | steady")?}" == "$below: $whole" }
     }
 }

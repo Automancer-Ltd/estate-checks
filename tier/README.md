@@ -80,7 +80,7 @@ kinds apart:
 
 Names in prose and in comments do not count, and neither does a list of what to leave out. A path that a program only compares, as in
 `path.startsWith("docs/")`, does not count either, unless that program goes through a whole tree. Settings at the top of the repository that no
-other file knows of, such as `.release-notes.json`, read nothing here: the answer names them.
+other file knows of, such as `.release-notes.json`, read nothing here: the answer names them. The menu of a documentation site, `docs.json` or `mint.json`, does count.
 
 A common name such as `README.md` counts only at the top of the repository. Files that are not text are searched for the name and the path too. A file that cannot be opened means `standard`.
 

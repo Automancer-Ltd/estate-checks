@@ -166,6 +166,7 @@ test "settings that belong to no program here read nothing, and those that anoth
     ] {
         assert "$path $text: ${who_reads(settings.clone(), path, text)}" == "$path $text: $want"
     }
+    assert who_reads(Kept { path: "docs.json", text: .Some("{\"pages\": [\"CHANGELOG.md\"]}") }, "a.ts", "let x = 1") == "Named"
     // One in a folder may be found by whatever lists that folder, and a package is known to its own tools.
     assert who_reads(Kept { path: "config/pages.json", text: .Some("[\"CHANGELOG.md\"]") }, "a.ts", "let x = 1") == "Named"
     assert who_reads(Kept { path: "package.json", text: .Some("{\"scripts\":{\"a\":\"cat CHANGELOG.md\"}}") }, "a.ts", "let x = 1") == "Named"

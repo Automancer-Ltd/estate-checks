@@ -77,3 +77,19 @@ test "options in a constant are looked up, and options nobody can see into are l
         ("$http const r = request({ host })\nr.setTimeout(5)", false), ("$http const r = request({ host })\nr.end()", true),
     ] { assert "$text: ${broken(text)?.is_empty()}" == "$text: ${!wrong}" }
 }
+
+test "a step whose script ends inside a quote is not read, when bash runs it" {
+    let step = "jobs:\n  a:\n    runs-on: OS\n    steps:\n      - run: |\n          echo it's here\n"
+    for (os, more, read) in [("ubuntu-24.04", "", false), ("windows-2025", "", true), ("windows-2025", "        shell: bash\n", false), ("ubuntu-24.04", "        shell: pwsh\n", true)] {
+        let found: Option<Vec<Call>> = try unbounded(std.bytes.of_str("${step.replace("OS", os)}$more"), .Yaml, std.crypto.SipKey.from_bytes([7; 16]), false)
+        let told = found.is_some()
+        assert "$os $more $told" == "$os $more $read"
+    }
+}
+
+test "the value of an option is no limit, whatever it looks like" {
+    for (text, calls) in [("wget -o -T5 u://x", 1u64), ("wget -O -T5 u://x", 1u64), ("wget -T5 -o log u://x", 0u64), ("curl -o -m5 u://x", 1u64), ("curl -m5 -o log u://x", 0u64)] {
+        let found = unbounded(std.bytes.of_str(text), .Shell, std.crypto.SipKey.from_bytes([7; 16]), false)?
+        assert "$text ${found.len()}" == "$text $calls"
+    }
+}

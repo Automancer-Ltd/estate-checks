@@ -85,7 +85,7 @@ fn document_readers(documents: Vec<str>, tracked: Vec<str>, own: Set<str>) -> Re
 /// `release-notes`. A program from outside may read them, and no test here is about that program.
 fn settings_alone(all: Vec<Read>, tracked: Vec<str>, own: Set<str>) -> Vec<str> needs { Checkout } fails { Lost } {
     let out: Vec<str> = []
-    for o in all { for p in o.named { if !p.contains("/") && p.ends_with(".json") && p != "package.json" && !out.contains(p) { out.push(p.clone()) } } }
+    for o in all { for p in o.named { if !p.contains("/") && p.ends_with(".json") && p != "package.json" && !is_menu(p) && !out.contains(p) { out.push(p.clone()) } } }
     for path in tracked {
         if out.is_empty() { break }
         if is_record(path) || is_data(path) || own.contains(path) { continue }
@@ -95,6 +95,8 @@ fn settings_alone(all: Vec<Read>, tracked: Vec<str>, own: Set<str>) -> Vec<str> 
     }
     out
 }
+/// The menu of a site that a service builds from the documents in it. A page that is gone or broken breaks that site.
+fn is_menu(path: str) -> bool { match path { "docs.json" | "mint.json" => true, _ => false } }
 /// The program that settings are named after: `typedoc` for `typedoc.json`, `markdownlint` for `.markdownlintrc.json`.
 fn called_for(path: str) -> str {
     let name = paths.without_ending(path).replace(".config", "")

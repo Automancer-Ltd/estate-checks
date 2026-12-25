@@ -61,8 +61,11 @@ fn World.run(w: World, move c: Caller) -> Outcome needs { std.sys.Fs, std.sys.Pr
     let o = perform(w.release, w.folder, c)?
     // The caller's own steps go on with these files, and with git's settings, where a token could stay.
     let after = w.checkout()?
-    for l in after.lines() { if !before.contains(l) { std.sys.Stdio.eprintln("changed in the caller's checkout: $l") } }
-    if after != before { fail NotKnown { what: "the run changed the caller's checkout" } }
+    // Commits that it says it fetched are the one thing that it may leave there, each pack under a name of its own.
+    let fetched = o.log.contains("Fetching baseline commit ")
+    let more = [l.clone() for l in after.lines() if !before.contains(l) && !(fetched && l.contains(".git/objects/pack/pack-"))]
+    for l in more { std.sys.Stdio.eprintln("changed in the caller's checkout: $l") }
+    if more.len() > 0 || before.lines().any({ l => !after.contains(l) }) { fail NotKnown { what: "the run changed the caller's checkout" } }
     w.is_tidy()?
     w.anywhere(move o)
 }

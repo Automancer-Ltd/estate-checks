@@ -3,6 +3,12 @@ namespace shell
 
 fn all(text: str) -> Vec<Command> fails { source.TooMuch } { read(std.bytes.of_str(text), 0, text.len())? }
 
+/// `npm ci` in so many shells, each in the text of the one before.
+fn nested(depth: u64) -> str {
+    let out = "npm ci"
+    for _ in 0..depth { out = "bash -c \"${out.replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
+    out
+}
 /// Every run of `npm`, as `limited` or `endless` with the words after it. `?` marks one that is only named among another program's words.
 fn npm_in(text: str) -> str fails { source.TooMuch } {
     let out: Vec<str> = []
@@ -73,7 +79,7 @@ test "a bracket, a quote and a text are closed where the shell closes them" {
         "x=$$(case $$y in a) true;; esac; npm ci)", "x=\"$$(case $$y in (a|b) true;; *) false;; esac; npm ci)\"", "case $$x in\n a|b) npm ci ;;\n *) true ;;\nesac", "case $$x in esac; npm ci", "case $$x in a) case $$y in b) true;; esac;; c) npm ci;; esac", "echo case in x; npm ci",
         "(# don't\nnpm ci)", "x=$$(\n# don't )\nnpm ci\n)", "x=\"$$(# don't\nnpm ci)\"", "x=`true # it's`\nnpm ci", "echo \"$${a:-it's}\"; npm ci", "echo $${#a} $${a#*\\'}; npm ci", "echo $$'it\\'s'; npm ci",
         "cat <<\"END X\" > n\nit's\nEND X\nnpm ci", "cat <<\\E > n\n$$(true\nE\nnpm ci", "cat <<-E > n\n\tx\n\tE\nnpm ci", "cat <<E > n\n E\nE\nnpm ci", "cat <<A; cat <<B\na\nA\nb\nB\nnpm ci", "cat <<E\r\nx\r\nE\r\nnpm ci",
-        "(( a << 2 )); npm ci", "x=$$(( 1 << 3 ))\nnpm ci\n3", "let x=1<<3\nnpm ci", "x=$$(((1+2)*3)); npm ci", "echo a>b; npm ci", "echo a >| b; npm ci", "m[\"$$k\"]=1 npm ci", "m[$${2#/}]+=1; npm ci", "npm>log ci", ">log npm ci", "npm 2>&1 ci", "npm ci&>log",
+        "(( a << 2 )); npm ci", "x=$$(( 1 << 3 ))\nnpm ci\n3", "let x=1<<3\nnpm ci", "x=$$(((1+2)*3)); npm ci", "echo a>b; npm ci", "echo a >| b; npm ci", "m[\"$$k\"]=1 npm ci", "m[$${2#/}]+=1; npm ci", "npm>log ci", "npm >| log ci", "x=$$(case $$y in a) true; esac; npm ci)", "a=(b # it's\n)\nnpm ci", ">log npm ci", "npm 2>&1 ci", "npm ci&>log",
         "for ((i = 0; i<<3; i++)); do npm ci; done", "x=$$((`npm ci` - 1))", "function f { npm ci; }", "f () { npm ci; }", "coproc npm ci", "while ! npm ci; do sleep 1; done", "x=<(npm ci)", "a=(b `npm ci`)", "local a=($$(npm ci))",
     ] {
         let bytes = std.bytes.of_str(text)
@@ -92,6 +98,11 @@ test "text that a shell is given is read as its commands, and text that is kept 
         let heard = [c.clone() for c in all(text)? if c.place != .HereText || c.heard]
         assert "$text ${heard.any({ c => c.uses(["npm"]) is .Some(_) })}" == "$text false"
     }
+}
+
+test "scripts inside one another are followed four deep, and one that is deeper is not passed over" {
+    assert npm_in(nested(3))? == "endless ci"
+    assert (try { let _ = all(nested(6))? }) is .Err(_)
 }
 
 test "what is said to people is no command, by its option or by its program" {
