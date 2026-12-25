@@ -1,0 +1,72 @@
+// Code that must be reported and code that must not, marked by a comment on the line above: `ruleid: name` or `ok: name`.
+namespace calls
+
+fn marks(text: str) -> Vec<(u64, str)> {
+    let out: Vec<(u64, str)> = []
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let at = lines[i].find("ruleid: ") ?? lines[i].len()
+        if at == lines[i].len() { continue }
+        // The code is under its comment, and under any others.
+        let k = i + 1
+        while k < lines.len() && (lines[k].trim_start().starts_with("//") || lines[k].trim_start().starts_with("#")) { k += 1 }
+        for rule in lines[i][at + 8..lines[i].len()].clone().split(",") { out.push((k + 1, rule.trim().clone())) }
+    }
+    out
+}
+
+test "every marked call is found, and nothing else is" {
+    provide { std.sys.Host } {
+        let key = std.crypto.SipKey.from_bytes([7; 16])
+        let seen: Set<str> = Set.new()
+        for name in ["calls.js", "calls.ts", "calls.py", "calls.sh", "calls.yaml"] {
+            let bytes = std.sys.Fs.read("contract/calls/$name")?
+            let lines = source.Lines.of(bytes)
+            let wanted = ["$line $rule" for (line, rule) in marks(source.text(bytes, 0, bytes.len()))]
+            let .Some(l) = language(name.replace(".txt", ""), false, "") else { assert false; continue }
+            let got = ["${lines.number(c.at)} ${c.rule}" for c in unbounded(move bytes, l, key, false)?]
+            for w in wanted { seen.insert(w.split(" ")[1].clone()) }
+            assert told(name, got) == told(name, wanted)
+        }
+        assert seen.len() == 13
+    }
+}
+fn told(name: str, move all: Vec<str>) -> str { all.sort(); "$name: ${std.text.join(all, ", ")}" }
+
+/// What Semgrep did with a finding when this was said beside it, and when it was said alone on the line above.
+@derive(std.Json)
+struct Silence { comment: str, beside: bool, above: bool }
+
+test "a comment silences what it silenced before, however it is written" {
+    let all = provide { std.sys.Host } { std.json.decode<Vec<Silence>>(std.sys.Fs.read_text("contract/calls/silences.json")?)? }
+    assert all.len() > 50
+    for c in all {
+        assert "${c.comment}: ${silences("requests.get(x)  # ${c.comment}", "python-requests-no-timeout", false)}" == "${c.comment}: ${c.beside}"
+        assert "${c.comment}: ${silences("# ${c.comment}", "python-requests-no-timeout", true)}" == "${c.comment}: ${c.above}"
+    }
+}
+
+/// A made-up file and the calls Semgrep reported in it. `ours` and `why` are there when we mean to answer otherwise.
+@derive(std.Json)
+struct Shape { ending: str, text: str, semgrep: Vec<str>, ours: Option<Vec<str>> = .None, why: Option<str> = .None }
+
+test "shapes that no repository of ours holds are answered as Semgrep answered them, but where we say why not" {
+    provide { std.sys.Host } {
+        let key = std.crypto.SipKey.from_bytes([7; 16])
+        let all = std.json.decode<Vec<Shape>>(std.sys.Fs.read_text("contract/calls/shapes.json")?)?
+        assert all.len() > 2_000
+        let wrong: Vec<str> = []
+        for x in all {
+            let .Some(l) = language("a.${x.ending}", false, "") else { assert false; continue }
+            let bytes = std.bytes.of_str(x.text)
+            let lines = source.Lines.of(bytes)
+            // One for each rule and line, in the order of their names.
+            let said: Vec<str> = []
+            let found = unbounded(move bytes, l, key, false) catch { Unreadable { why, .. } => { wrong.push("${x.text}: $why"); continue }, source.TooMuch { .. } => { wrong.push("${x.text}: too much"); continue } }
+            for c in found { let s = "${lines.number(c.at)} ${c.rule}"; if !said.contains(s) { said.push(s) } }
+            said.sort()
+            if x.ours.is_some() != x.why.is_some() || said != (x.ours ?? x.semgrep) { wrong.push("${x.text}: $said") }
+        }
+        assert std.text.join(wrong, "\n") == ""
+    }
+}

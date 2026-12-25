@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# tools/check [new folder]: everything to prove before a push, side by side, in one command. tools/prove runs this same file.
+# It builds the program once, leaves a trial release in the folder (a passing one if none is named), and drives that.
+# It ends with 1 when a proof failed, and with 11 when one could not look, because a program it needs is missing or could not be fetched.
+# A proof whose code has not changed since it last passed is not run again: Blood keeps the verdict, and says "cached".
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+for tool in git blood clang shellcheck actionlint; do
+  command -v "$tool" > /dev/null || { echo "Not proved: $tool is not on this machine, so nothing was looked at." >&2; exit 11; }
+done
+work="$(mktemp -d)"
+# Some journeys shut folders, which nobody could remove as they are.
+trap 'chmod -R u+rwX "$work"; rm -rf "$work"' EXIT
+# The journeys make their folders here, so that two of these can run at once.
+export TMPDIR="$work"
+# The whole path: each step of a journey stands in a folder of its own.
+JOURNEYS_RELEASE="$(realpath -m "${1:-$work/release}")"
+export JOURNEYS_RELEASE
+# oxlint and fallow, kept with Blood's own store, so they are fetched once and not by every journey.
+export JOURNEYS_TOOLS="${JOURNEYS_TOOLS:-$PWD/.blood/engines}"
+
+proof() { # <name> <command...>: its output is shown only if it fails, or if it says what was skipped
+  local from=$SECONDS name="$1"
+  shift
+  if "$@" > "$work/$name.log" 2>&1; then
+    touch "$work/$name.proved"
+    printf 'ok    %-9s %3d s  %s\n' "$name" $((SECONDS - from)) "$(grep -E '^(ok|passed|test result)|cached=' "$work/$name.log" | tail -1 | cut -c1-120)"
+  else
+    printf 'FAIL  %-9s %3d s\n' "$name" $((SECONDS - from))
+    sed 's/^/      /' "$work/$name.log"
+  fi
+}
+# Lint stops on a warning. Its advice, most of it about packages, is for `blood lint` by hand, and would bury the warning.
+types() { blood check | tee "$work/types.said" && grep -q '^ok: check' "$work/types.said" && blood lint --format=compact | { grep -v ': advice ' || true; }; }
+shells() { shellcheck run.sh disk-ready/*.sh scripts/*.sh tools/*; }
+engines() ( # fetches both by using them on a repository of two files
+  git init -q "$work/two" && cd "$work/two" && echo '{}' > package.json && echo 'export {};' > a.ts && git add . || exit 1
+  for step in lint fallow; do env -u GITHUB_EVENT_NAME -u EVENT_NAME GITHUB_WORKSPACE="$PWD" RUNNER_TEMP="$work" RUNNER_TOOL_CACHE="$JOURNEYS_TOOLS" "$program" $step; done > "$work/said"
+  cat "$work/said"
+  ! grep -q 'could not run' "$work/said" || touch "$work/unlooked"
+  # Both must have answered. Saying nothing is no answer.
+  grep -q '^shared-lint-count=' "$work/said" && grep -q '^fallow-count=' "$work/said" && ! grep -q 'could not run' "$work/said"
+)
+tests() { # a run that picked no test has proved nothing
+  blood test --timeout=180 2>&1 | tee "$work/tests.said" && grep -qE 'picked=[1-9]' "$work/tests.said"
+}
+# Neither the journeys nor the disk's wait can start before there is a program.
+program() {
+  proof build tools/build "$JOURNEYS_RELEASE" trial
+  program="$(cd "$JOURNEYS_RELEASE" && echo "$PWD"/bin/Linux-*)"
+  [ -x "$program" ] || return
+  proof disk bash disk-ready/test-wait.sh "$program" &
+  proof engines engines
+  # One journey runs the action some forty times, so on a busy machine it can pass the usual 30 s. Only one that hangs reaches this.
+  proof tests tests
+  wait
+}
+
+proof shells shells &
+proof workflows actionlint .github/workflows/*.yml &
+proof release bash tools/test-verify-release.sh &
+proof prove bash tools/test-prove.sh &
+proof secrets bash scripts/test-scan-secrets.sh &
+proof types types &
+program &
+wait
+# Each by its name: one that never started has not passed.
+for name in shells workflows release prove secrets types build disk engines tests; do
+  [ -e "$work/$name.proved" ] || { echo "Not proved: $name" >&2; missing=1; }
+done
+[ ! -e "$work/unlooked" ] || { echo "oxlint or fallow could not run, so not everything was looked at." >&2; exit 11; }
+[ -z "${missing:-}" ] || { echo "Not ready to push." >&2; exit 1; }
+echo "Ready to push, in $SECONDS s."

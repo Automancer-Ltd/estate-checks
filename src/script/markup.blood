@@ -1,0 +1,106 @@
+namespace script
+
+/// A markup name, which may hold `-`, `:` and `.`.
+priv fn Reader.markup_name(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    if r.t.kind != .Word { fail r.want("a name") }
+    let e = r.t.end
+    loop {
+        while is_word(source.at(r.source, e)) || source.at(r.source, e) == '-' || source.at(r.source, e) == ':' { e += 1 }
+        // `<Tabs.Panel>` may have spaces around its dot.
+        let dot = past_space(r.source, e)
+        if source.at(r.source, dot) != '.' { break }
+        e = past_space(r.source, dot + 1)
+    }
+    r.t.end = e
+    r.leaf(.JsxName)?
+}
+
+fn past_space(s: [u8], from: u64) -> u64 {
+    let i = from
+    while source.is_space(source.at(s, i)) { i += 1 }
+    i
+}
+
+fn Reader.element(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.element_open()?
+    r.need(">")?
+    r.close(n)
+}
+
+/// Reads an element up to, and not past, its last `>`: what follows may be text, not code.
+priv fn Reader.element_open(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    r.deeper()?
+    let n = r.open(.Element, r.t.start)
+    r.need("<")?
+    if r.t.kind == .Word {
+        let a = r.markup_name()?
+        r.adopt(n, a, .Name)
+        if r.is("<") { let g = r.type_args()?; r.adopt(n, g, .TypeArgs) }
+    }
+    while !r.is(">") && !r.is("/") { let a = r.attribute()?; r.adopt(n, a, .Param) }
+    if r.eat("/")? { if !r.is(">") { fail r.want(">") } } else { r.element_children(n)? }
+    r.may.shallower()
+    n
+}
+
+priv fn Reader.attribute(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Attribute, r.t.start)
+    if r.eat("{")? {
+        let s = r.item()?
+        r.adopt(n, s, .Value)
+        r.need("}")?
+        return r.close(n)
+    }
+    let k = r.markup_name()?
+    r.adopt(n, k, .Key)
+    if !r.is("=") { return r.close(n) }
+    // An attribute's text has no escapes and may cross lines, so its end is found by hand.
+    let i = r.t.end
+    while source.is_space(source.at(r.source, i)) { i += 1 }
+    let quote = source.at(r.source, i)
+    if quote == '"' || quote == '\'' {
+        let e = i + 1
+        while e < r.source.len() && r.source[e] != quote { e += 1 }
+        let v = r.open(.Text, i)
+        r.t.end = std.num.min(e + 1, r.source.len())
+        r.step()?
+        let _ = r.close(v)
+        r.adopt(n, v, .Value)
+    } else {
+        r.step()?
+        let braces = r.eat("{")?
+        let e = if braces { r.assignment()? } else { r.element()? }
+        r.adopt(n, e, .Value)
+        if braces { r.need("}")? }
+    }
+    r.close(n)
+}
+
+/// The text, holes and elements inside `n`, up to the `>` of its closing tag.
+priv fn Reader.element_children(mut r: Reader, n: Id) fails { Syntax, source.TooMuch } {
+    loop {
+        let i = r.t.end
+        while i < r.source.len() && r.source[i] != '<' && r.source[i] != '{' { i += 1 }
+        if i >= r.source.len() { fail r.want("a closing tag") }
+        r.t.end = i
+        r.step()?
+        if r.is("{") {
+            let h = r.open(.JsxHole, r.t.start)
+            r.step()?
+            if !r.is("}") { let e = r.item()?; r.adopt(h, e, .Value) }
+            if !r.is("}") { fail r.want("}") }
+            r.nodes[h.at.to_u64()].end = r.t.end
+            r.adopt(n, h, .Item)
+        } else if r.next_is("/")? {
+            r.step()?
+            r.step()?
+            if r.t.kind == .Word { let _ = r.markup_name()? }
+            if !r.is(">") { fail r.want(">") }
+            return
+        } else {
+            let e = r.element_open()?
+            r.nodes[e.at.to_u64()].end = r.t.end
+            r.adopt(n, e, .Item)
+        }
+    }
+}

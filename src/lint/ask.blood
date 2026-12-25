@@ -1,0 +1,134 @@
+// Questions about a tree that several rules ask.
+namespace lint
+
+fn just(id: script.Id) -> Vec<script.Id> { [x for x in [id]] }
+
+/// Whether a name is one of a few.
+fn one_of(name: str, names: [str]) -> bool { for n in names { if n == name { return true } }; false }
+
+/// The expression inside casts and `!`.
+fn bare(t: script.Tree, id: script.Id) -> script.Id {
+    let n = id
+    loop { match t.kind(n) { .As | .Satisfies | .Assertion | .NonNull => n = t.child(n, .Value), _ => return n } }
+    n
+}
+/// The same, and inside type arguments: `f<T>`.
+fn barer(t: script.Tree, id: script.Id) -> script.Id {
+    let n = bare(t, id)
+    while t.kind(n) == .Instantiate { n = bare(t, t.child(n, .Value)) }
+    n
+}
+
+/// Whether a value holds `?.` somewhere along its spine, as in `a?.b.c()`. Rules that look for `a.b` do not see those.
+fn is_optional(t: script.Tree, id: script.Id) -> bool {
+    let n = id
+    loop {
+        let x = t.node(n)
+        if x.flags.optional { return true }
+        match x.kind { .Dot | .Index | .NonNull => n = t.child(n, .Value), .Call => n = t.child(n, .Callee), _ => return false }
+    }
+    false
+}
+
+/// The name in `a.name`, or `a["name"]`.
+fn member(t: script.Tree, id: script.Id) -> Option<str> {
+    let k = t.child(id, .Key)
+    match t.kind(id) {
+        .Dot => if t.kind(k) == .Name { .Some(t.text(k)) } else { .None },
+        .Index => if t.quoted(k) is .Some(q) { .Some(std.text.from_utf8_lossy(q)) } else { .None },
+        _ => .None,
+    }
+}
+/// The same, and `a[`name`]`.
+fn static_member(t: script.Tree, id: script.Id) -> Option<str> {
+    let k = t.child(id, .Key)
+    if t.kind(id) == .Index && t.kind(k) == .Template { return plain_text(t, k) }
+    member(t, id)
+}
+/// Whether `id` is `object.name`, written plainly.
+fn is_member(t: script.Tree, id: script.Id, object: str, name: str) -> bool {
+    let o = t.child(id, .Value)
+    (t.kind(id) == .Dot || t.kind(id) == .Index) && t.kind(o) == .Name && t.is(o, object) && (member(t, id) ?? "") == name
+}
+
+/// What a quoted text or a template with no holes says.
+fn plain_text(t: script.Tree, id: script.Id) -> Option<str> {
+    let n = t.node(id)
+    if n.kind == .Text || (n.kind == .Template && !n.first.is_some()) {
+        .Some(std.text.from_utf8_lossy(t.source[n.start + 1..n.end - 1]))
+    } else {
+        .None
+    }
+}
+
+/// The name of a property that is written out: `a`, or `"a"`.
+fn key_name(t: script.Tree, id: script.Id) -> Option<str> {
+    let k = t.child(id, .Key)
+    if t.kind(k) == .Name { return if t.node(id).flags.computed { .None } else { .Some(t.text(k)) } }
+    if t.quoted(k) is .Some(q) { .Some(std.text.from_utf8_lossy(q)) } else { .None }
+}
+/// The value of `object`'s property `name`, or `NONE`. A shorthand's value is its key.
+fn property(t: script.Tree, object: script.Id, name: str) -> script.Id {
+    for p in t.children(object, .Item) { if t.kind(p) == .Property && !t.node(p).flags.computed && (key_name(t, p) ?? "") == name { return p } }
+    script.NONE
+}
+fn property_value(t: script.Tree, p: script.Id) -> script.Id { if t.node(p).flags.shorthand { t.child(p, .Key) } else { t.child(p, .Value) } }
+
+/// The nearest function around a node, or `NONE`.
+fn function_around(t: script.Tree, id: script.Id) -> script.Id {
+    let p = t.parent(id)
+    while p.is_some() && !t.is_function(p) { p = t.parent(p) }
+    p
+}
+/// Whether a function is a value and not a declaration.
+fn is_function_value(t: script.Tree, id: script.Id) -> bool { t.is_function(id) && !(t.kind(id) == .Function && t.declares(id)) }
+/// Whether a function is an argument of the call `call`.
+fn is_argument(t: script.Tree, call: script.Id, id: script.Id) -> bool { t.kind(call) == .Call && t.parent(id) == call && t.node(id).role == .Param }
+
+fn is_equality(t: script.Tree, id: script.Id) -> bool {
+    t.kind(id) == .Binary && (t.op(id, "===") || t.op(id, "!==") || t.op(id, "==") || t.op(id, "!="))
+}
+
+fn is_literal(k: script.Kind) -> bool { k == .Text || k == .Number || k == .Constant || k == .Regex }
+
+/// The declarator's `const x = value`: its value, when the name is plain and nothing writes to it again.
+fn Linter.constant(l: Linter, id: script.Id) -> script.Id {
+    let .Some(v) = l.n.variable(id) else { return script.NONE }
+    if l.n.variables[v].writes > 0 { return script.NONE }
+    for d in l.n.variables[v].definitions {
+        if d.means == .Variable && l.declared_with(d.node, 'c') && l.t.kind(l.t.child(d.node, .Name)) == .Name { return l.t.child(d.node, .Value) }
+    }
+    script.NONE
+}
+/// Whether a declarator's statement starts with this letter: `c`onst, `l`et or `v`ar.
+fn Linter.declared_with(l: Linter, declarator: script.Id, letter: u8) -> bool {
+    let p = l.t.parent(declarator)
+    l.t.kind(p) == .Var && l.t.keyword(p) == letter
+}
+/// The type written on the name itself: `x: T`.
+fn Linter.annotation(l: Linter, name: script.Id) -> script.Id {
+    let p = l.t.parent(name)
+    // `...rest: T[]` types the list, not the name.
+    if l.t.node(name).role == .Name && !l.t.node(p).flags.rest && (l.t.kind(p) == .Slot || l.t.kind(p) == .Declarator) {
+        l.t.child(p, .Type)
+    } else {
+        script.NONE
+    }
+}
+
+/// Whether a path names a test: `a.test.ts`, `b.spec.mjs`.
+fn is_test_path(path: str) -> bool {
+    for e in [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".mtsx", ".ctsx", ".mjsx", ".cjsx"] {
+        if path.ends_with(".test$e") || path.ends_with(".spec$e") { return true }
+    }
+    false
+}
+
+/// Whether a path is the source of a running program: under `src/`, or `src/` of an app or package, and not a test.
+fn is_runtime_path(path: str) -> bool {
+    if is_test_path(path) || path.contains("/__tests__/") { return false }
+    let parts = path.split("/")
+    let from: u64 = 0
+    for i in 0..parts.len() { if (parts[i] == "apps" || parts[i] == "packages") && i + 1 < parts.len() { from = i + 2; break } }
+    (parts.len() > from + 1 && parts[from] == "src") || (parts.len() > 1 && parts[0] == "src" && from == 0)
+}

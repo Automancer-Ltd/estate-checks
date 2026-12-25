@@ -1,0 +1,72 @@
+// The readers under damaged files, and which calls are new.
+namespace calls
+
+const FILES: [str; 5] = ["calls.js", "calls.ts", "calls.py", "calls.sh", "calls.yaml"]
+fn read_or_refused(text: str, l: Language, key: std.crypto.SipKey) -> Option<Vec<Call>> { .Some(unbounded(std.bytes.of_str(text), l, key, true) catch { Unreadable { .. } => { return .None }, source.TooMuch { .. } => { return .None } }) }
+
+test "a file with a cut, a double or a stray mark is read or refused, and every call is inside it" {
+    provide { std.sys.Host } {
+        let key = std.crypto.SipKey.from_bytes([7; 16])
+        let whole: Vec<(str, Language)> = []
+        for name in FILES { whole.push((std.sys.Fs.read_text("contract/calls/$name")?, language(name.replace(".txt", ""), false, "") ?? .Shell)) }
+        let marks: [str; 24] = ["'", "\"", "`", "\"\"\"", "$$(", "$${", ")", "(", "{", "}", "[", "\\", "\n", "\t", "#", "<<EOF\n", "<<'", "|", ": ", "- ", "&a", "*a", "f'{", "é"]
+        verify.property(seed: 31, trials: 4_000) { mut t =>
+            let k = t.pick(whole.len())
+            let s = whole[k].0.clone()
+            let a = s.floor_char_boundary(t.pick(s.len()))
+            let b = s.floor_char_boundary(std.num.min(a + t.pick(60), s.len()))
+            let text = match t.pick(3) { 0 => "${s[0..a]}${s[b..s.len()]}", 1 => "${s[0..b]}${s[a..s.len()]}", _ => "${s[0..a]}${marks[t.pick(marks.len())]}${s[a..s.len()]}" }
+            match read_or_refused(text, whole[k].1, key) { .Some(found) => found.all({ c => c.at < c.end && c.end <= text.len() }), .None => true }
+        }
+    }
+}
+
+/// Lines a file can be made of, each whole in itself. The first three hold a call.
+const LINES: [str; 7] = ["curl https://a.example", "  curl https://a.example", "wget https://b.example", "echo done", "curl --max-time 5 https://a.example", "curl https://a.example  # nosemgrep", ""]
+fn holds_call(line: str) -> bool { line.starts_with("wget") || line.trim() == "curl https://a.example" }
+
+test "only calls beyond those the base had are new, however the lines moved" {
+    provide { std.sys.Host } {
+        let key = std.crypto.SipKey.from_bytes([7; 16])
+        verify.property(seed: 32, trials: 1_500) { mut t =>
+            let before = [LINES[t.pick(LINES.len())].clone() for _ in 0..t.pick(8)]
+            let now = [LINES[t.pick(LINES.len())].clone() for _ in 0..t.pick(8)]
+            let (a, b) = (std.text.join(before, "\n"), std.text.join(now, "\n"))
+            let old = read_or_refused(a, .Shell, key) ?? []
+            let found = read_or_refused(b, .Shell, key) ?? []
+            let new = added(found, old)
+            // Counted by hand: for each kind of call, how many more there are than before.
+            let more: u64 = 0
+            for kind in ["curl https://a.example", "wget https://b.example"] {
+                let had = [l.clone() for l in before if holds_call(l) && l.trim() == kind].len()
+                let has = [l.clone() for l in now if holds_call(l) && l.trim() == kind].len()
+                more += has - std.num.min(had, has)
+            }
+            new.len() == more
+        }
+    }
+}
+
+test "a call that only moves to the right is not new, also with an empty line in it" {
+    provide { std.sys.Host } {
+        let key = std.crypto.SipKey.from_bytes([7; 16])
+        let call = ["requests.get(", "    \"https://a.example\",", "", "    headers=h,", ")"].to_vec()
+        let moved = [if l.is_empty() { "" } else { "    $l" } for l in call]
+        let old = read_or_refused("import requests\n${std.text.join(call, "\n")}\n", .Python, key) ?? []
+        let now = read_or_refused("import requests\nif x:\n${std.text.join(moved, "\n")}\n", .Python, key) ?? []
+        assert old.len() == 1 && now.len() == 1 && added(now, old).is_empty() && added(now, []).len() == 1
+    }
+}
+
+test "a file with no ending is a script when it can run and its first line names a program" {
+    assert language("tool", true, "#!/usr/bin/env -S node --flag") is .Some(.Script { jsx: true })
+    assert language("tool", true, "#!/bin/bash") is .Some(.Shell) && language("tool", true, "#!/usr/bin/python3") is .Some(.Python)
+    assert language("tool", false, "#!/bin/bash").is_none() && language("tool", true, "bash is a shell").is_none() && language("tool", true, "#!/bin/awk").is_none()
+}
+
+test "a Python file of texts inside texts is refused before it takes long, and ordinary ones are read" {
+    let key = std.crypto.SipKey.from_bytes([7; 16])
+    assert read_or_refused("f\"{".repeat(400), .Python, key).is_none()
+    let ordinary = "import requests\nprint(f\"{a[f'{b}']} {c}\")\nrequests.get(f\"{url}/{x['y']}\")\n".repeat(300)
+    assert (read_or_refused(ordinary, .Python, key) ?? []).len() == 300
+}

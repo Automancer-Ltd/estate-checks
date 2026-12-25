@@ -1,36 +1,23 @@
-# Estate Checks
+# Words
 
-Shared checks and test selection for repositories on the Automancer estate.
+**Caller**: a repository whose CI uses one of these actions.
 
-## Language
+**Finding**: one thing a check reports, on one line. It is a warning unless the caller, or the install gate, says otherwise.
 
-**Consumer**: A repository that invokes one of the Estate Checks actions.
+**Could not run**: the check has no answer. Always said, never shown as a clean result.
 
-**Scanner**: A check that reports unbounded outside calls or workflow-standard
-warnings in a consumer. A finding warns by default.
+**Install gate**: the one check that fails a job by itself: an install with no time limit.
 
-**Install gate**: The install-timeout check, which fails a consumer's run when
-a workflow step installs packages with no `timeout-minutes` on the step or its
-job. Its findings never warn: the failure it prevents is a red, unlanded
-release PR.
+**Base**: the commit a pull request is compared with.
 
-**Tier**: The amount of CI a change requires: `none` skips work already proved or
-unneeded; `core` runs quick checks and direct tests; `standard` runs the full suite.
-_Avoid_: quick tier, full tier (the output values are `core` and `standard`).
+**Tier**: how much testing a change needs. `none`: nothing. `core`: quick checks and the direct tests. `standard`: everything.
 
-**Direct tests**: Tests that name changed code, plus changed tests themselves.
-They do not include every test reachable through transitive imports.
+**Direct tests**: the tests that name the changed code, and the changed tests. Not every test that reaches it through another file.
 
-**Reference key**: A path or module name by which a test identifies changed code.
-A Convex generated API name is also a reference key.
+**Reference key**: a path or module name by which a test names a file, such as `lib/cost`. A Convex module also has its generated name.
 
-**Tested tree**: The exact Git tree recorded by a successful consumer PR run.
-A later default-branch push can reuse a standard CI pass for the identical PR head and tested tree.
+**Tested tree**: the exact content that a passing run tested. A push of the same content may use that pass again.
 
-**Full paths**: Consumer patterns that add to the files requiring `standard`,
-even for a small change.
+**Engine**: oxlint or fallow, somebody else's program that this one fetches, checks and runs.
 
-**Documentation include**: Optional globs that count as documentation even when
-they match the built-in agent or skill excludes. They cannot reclassify product,
-content, page or test markdown, and code that reads an included file still
-counts as code.
+**Release commit**: a commit on top of its source that holds the action's files and the built programs, and nothing else.

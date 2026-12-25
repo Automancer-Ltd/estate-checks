@@ -1,0 +1,2783 @@
+glob	*	a	yes
+glob	*	aa-	yes
+glob	*	aab-	yes
+glob	*	ab	yes
+glob	**	-	yes
+glob	**	-/a/ab/b	yes
+glob	**	a	yes
+glob	**	a/b	yes
+glob	**	aba.	yes
+glob	**	b.b/bab/a/a.b	yes
+glob	***	a	yes
+glob	***	ab	yes
+glob	****	aa	yes
+glob	****	abab/./-.a/.-a	yes
+glob	*****?	a/ba/bab	yes
+glob	****/.	-ab	no
+glob	****/?b***	.b/-/b.	yes
+glob	****/b	aa/b	yes
+glob	****/{a*,b/{a,.}}/}	a/b{a,b/{a,.}}/}	yes
+glob	****/{a*,b/{a,.}}}	aa/{aab,b/{a,.}}}	yes
+glob	****/{a,b}{a,b}?	a/bbbb	yes
+glob	****a	aaa	yes
+glob	****{a*,b/{a,.}}	.ab/-/./aaab	yes
+glob	***.	aa.	yes
+glob	***/**/{a*,b/{a,.}}a*	-/-.ab/.--	no
+glob	***/**/}?/	aba/a/}b	no
+glob	***/{a,{a,**	{a,{a,a/b	no
+glob	***{a*,b/{a,.}}{a,b}**/	a/ba{aa,b/{a,.}}ba	yes
+glob	***{a,	aab{a,	yes
+glob	**,*	-./.a.	no
+glob	**,*?.	a,b.	yes
+glob	**,}{a,b}	aabab/.-/b.	no
+glob	**,}{a,b},.	a,}a,.	yes
+glob	**.	a.	yes
+glob	**.*	a/b.	yes
+glob	**.**/{a,b}	abab/abbab/./ab	no
+glob	**.*}b{a,	a/b.ab}b{a,	yes
+glob	**.{a,b}b,	a.ab,	yes
+glob	**.{a,b}}?	a/b.a}b	yes
+glob	**/	-ab.	no
+glob	**/	aab/b./-aab	no
+glob	**/*	a/a	yes
+glob	**/*	a/ab	yes
+glob	**/**	-a/ab/ab--	yes
+glob	**/**	a/b	yes
+glob	**/**	b/a/a/b	yes
+glob	**/***bb	b-/ab/a	no
+glob	**/***{a,b}	a/aabb	yes
+glob	**/**/**/	b/a/b/a/b/a	no
+glob	**/**/**{a*,b/{a,.}}?b	b/a/b/a/a/b{a,b/{a,.}}bb	yes
+glob	**/**{a*,b/{a,.}}	b/a/a/b{aa,b/{a,.}}	yes
+glob	**/**{a*,b/{a,.}}?	a{a,b/{a,.}}b	yes
+glob	**/**{a,/b	a/a/b{a,/b	yes
+glob	**/*a	a/a	yes
+glob	**/*{a*,b/{a,.}}	b/a/ab{aab,b/{a,.}}	yes
+glob	**/*{a*,b/{a,.}}a{a,	a{aa,b/{a,.}}a{a,	yes
+glob	**/,	a/,	yes
+glob	**/,	a/b	no
+glob	**/,,{a,b}	b/a/,,b	yes
+glob	**/,/	b/a/,	no
+glob	**/,?	a/,b	yes
+glob	**/,a,	a/,a,	yes
+glob	**/,{a,b},{a*,b/{a,.}}	.	no
+glob	**/.	a/.	yes
+glob	**/.**	.a	yes
+glob	**/.?,	a/.b,	yes
+glob	**/.b	b/a/.b	yes
+glob	**/.{a,**	.{a,a	no
+glob	**//	bb/a/-ab	no
+glob	**//},	b	no
+glob	**/?	b	yes
+glob	**/?	b/a/b	yes
+glob	**/?b**	b-	no
+glob	**/?{a*,b/{a,.}}.b	a/b{aa,b/{a,.}}.b	yes
+glob	**/?}*b	b}abb	yes
+glob	**/a	a	yes
+glob	**/a**	b/a/aa	yes
+glob	**/a****	aa/ba/b	yes
+glob	**/a?{a,*	b/a/ab{a,a	no
+glob	**/a{a,**/	a/a{a,a	no
+glob	**/a}a	a/a}a	yes
+glob	**/{a*,b/{a,.}}	--ab/abb/a	yes
+glob	**/{a*,b/{a,.}}	b/a/{a,b/{a,.}}	no
+glob	**/{a*,b/{a,.}}	b/a/{aa,b/{a,.}}	no
+glob	**/{a*,b/{a,.}}	{aab,b/{a,.}}	no
+glob	**/{a*,b/{a,.}}**	b/a/{a,b/{a,.}}a	yes
+glob	**/{a*,b/{a,.}}b{a,	aab	no
+glob	**/{a,	.	no
+glob	**/{a,	a/{a,	yes
+glob	**/{a,*	b/a/{a,	no
+glob	**/{a,a.	b/a/{a,a.	yes
+glob	**/{a,b}a?*	ab	no
+glob	**/{a,}***/*	abab/b-ab	yes
+glob	**/}	b/a/}	yes
+glob	**/}?}	}b}	yes
+glob	**?**/	.ba/b-./../b.	yes
+glob	**?**/	a/bb	yes
+glob	**?**?}**	abab}a	yes
+glob	**?*.**/	aab/aaa	no
+glob	**a.	a/ba.	yes
+glob	**ab	..-/ab-/a-b	no
+glob	**a{a*,b/{a,.}}	aa{aa,b/{a,.}}	no
+glob	**b	-bb/.-	no
+glob	**b	ab	yes
+glob	**b***{a,b}	abaab	yes
+glob	**b.	ab/.	no
+glob	**bab}	ab/--/ba/..	no
+glob	**b}{a,b}*	ab}aab	yes
+glob	**{a*,b/{a,.}}.a?	a/b{a,b/{a,.}}.ab	yes
+glob	**{a*,b/{a,.}}}	a{a,b/{a,.}}}	yes
+glob	**{a,	a/b{a,	yes
+glob	**{a,	a{a,	yes
+glob	**{a,**/	aba	no
+glob	**{a,,/{a,b}{a,	./b.b/ab/-.b	no
+glob	**{a,a}	-ab/ba	yes
+glob	**{a,b**/,	a{a,b,	no
+glob	**{a,b}	aa	yes
+glob	**{a,b}***	b	yes
+glob	**{a,b}*/{a*,b/{a,.}}	ab	no
+glob	**{a,b}{a*,b/{a,.}}{a,b**	ab{aab,b/{a,.}}{a,ba	no
+glob	**{a,b}}**/**/	a/ba}a/a	no
+glob	**{a,b}}{a,b}a	a/bb}ba	yes
+glob	**{a,{a*,b/{a,.}}**/**/	a/b{a,{a,b/{a,.}}b/a/b/a	no
+glob	**{a,}/a	a/b{a,}/a	yes
+glob	**}	a/b}	yes
+glob	**}**{a,***	a/b}a/b{a,a/ba	no
+glob	**}}{a,b}	a/b}}a	yes
+glob	*,	,	yes
+glob	*,,aa{a*,b/{a,.}}	abb/b/-.	no
+glob	*,?.	ab,b.	yes
+glob	*,a.	,a.	yes
+glob	*,b}b	ab,b}b	yes
+glob	*,},/{a*,b/{a,.}}	ab-/ab../-/.a	no
+glob	*.a*	a.aa	yes
+glob	*.{a,b}	a.b	yes
+glob	*/**,	ab/a,	yes
+glob	*/**/?{a*,b/{a,.}}	a/b{aa,b/{a,.}}	yes
+glob	*/*.a.	a/a.a.	yes
+glob	*/{a*,b/{a,.}}{a,{a,	a/{aa,b/{a,.}}{a,{a,	no
+glob	*?	abb	yes
+glob	*?,a.	b,a.	yes
+glob	*aa,**?	abaa,ab	yes
+glob	*a{a,{a,b}	aa{a,a	no
+glob	*a}/{a,	aa}/{a,	yes
+glob	*b**,	aba,	yes
+glob	*b.{a,b},.	ab.a,.	yes
+glob	*bb	./a-	no
+glob	*bb,,	bb,,	yes
+glob	*b}	ab}	yes
+glob	*{a*,b/{a,.}}	{a,b/{a,.}}	no
+glob	*{a*,b/{a,.}}**/{a,b}a{a,	a--/-/./ab.-	no
+glob	*{a*,b/{a,.}}{a,b},**	a{aa,b/{a,.}}a,a	yes
+glob	*{a,	ab{a,	yes
+glob	*{a,	bab/--/abb-/-.a	no
+glob	*{a,b}.,	b.,	yes
+glob	*{a,b}/b{a,	a/b{a,	yes
+glob	*{a,b}{a,b}	bb	yes
+glob	*{a,{a,**{a,b}	{a,{a,a/ba	no
+glob	*{a,}}	{a,}}	yes
+glob	*}*.**/,	}.b/a/,	yes
+glob	*}.	a}.	yes
+glob	*}/	.a	no
+glob	*}a	--b/b/..	no
+glob	*}{a*,b/{a,.}}.{a,**	a}{aa,b/{a,.}}.{a,a	no
+glob	*}{a,{a,b}{a,b}}	-/b	no
+glob	,	,	yes
+glob	,	a..	no
+glob	,	abab/ab./-a/aba.	no
+glob	,	b-./aa	no
+glob	,	b/ab/bab-/...	no
+glob	,*	,a	yes
+glob	,****.	,aa.	yes
+glob	,***/*	,aba/ab	yes
+glob	,**/****//	-	no
+glob	,**/a	,a/a	yes
+glob	,**/b	-b/.-/a-	no
+glob	,**/{a*,b/{a,.}}?/	-/.b	no
+glob	,**}*	ab/.ab/--ab/.-ab	no
+glob	,*}}	,ab}}	yes
+glob	,,**/b{a,*	,,a/b{a,	no
+glob	,,{a,b}	,,a	yes
+glob	,.	,.	yes
+glob	,.	-abb/-./ab/bb	no
+glob	,.,	,.,	yes
+glob	,.a,**/b	,.a,b	yes
+glob	,.{a,b}**	,.ba/b	yes
+glob	,/**	a	no
+glob	,/*{a*,b/{a,.}}	-ab-/a-a/.	no
+glob	,/,	,/,	yes
+glob	,//	,	no
+glob	,?****{a,	,baa{a,	yes
+glob	,?/*{a,,	,b/a{a,,	yes
+glob	,?a**	,baa/b	yes
+glob	,?a**/b**	ba/abab./.	no
+glob	,?a.**	,ba.a/b	yes
+glob	,?b**/*	,bba/ab	yes
+glob	,?{a,?	,b{a,b	no
+glob	,?}*{a,b}}	,b}abb}	yes
+glob	,a	,a	yes
+glob	,a**	b/ab./ab..	no
+glob	,a**b	,aa/bb	yes
+glob	,a/*	,a/ab	yes
+glob	,a?*a.	,abaa.	yes
+glob	,a}..}	,a}..}	yes
+glob	,b	b/.-./a/bab	no
+glob	,b**/?	a-a/-ab	no
+glob	,b**/a*	../.-	no
+glob	,b*?{a*,b/{a,.}}	.aa/./abbab	no
+glob	,b.	,b.	yes
+glob	,b.**/}	,b.b/a/}	yes
+glob	,ba{a*,b/{a,.}}.	aa-/.	no
+glob	,b}**/b**/	,b}a/ba	no
+glob	,{a*,b/{a,.}}{a,b}	,{aa,b/{a,.}}b	no
+glob	,{a*,b/{a,.}}}	.ab-/aab/.a/ab	no
+glob	,{a,	,{a,	yes
+glob	,{a,**/	,{a,	no
+glob	,{a,,b**/b	b/.a/ab/.ab-	no
+glob	,{a,a,	,{a,a,	yes
+glob	,{a,a{a,	bab	no
+glob	,{a,a{a,b}.*	,{a,aa.a	no
+glob	,{a,b}	,a	yes
+glob	,{a,b}	,b	yes
+glob	,{a,b}a**/.b	bb/ab/b-/-abb	no
+glob	,{a,{a,	,{a,{a,	yes
+glob	,}**/	,}a	no
+glob	,}a?.**	-abb	no
+glob	.	-b	no
+glob	.	.	yes
+glob	.	b	no
+glob	.*	.	yes
+glob	.**	.a/b	yes
+glob	.******/a	b	no
+glob	.**.,{a,b}	.a.,b	yes
+glob	.**/*	-a./a/ab-./aa	no
+glob	.**/*	.ab	yes
+glob	.**/,	.a/,	yes
+glob	.**/b	.b	yes
+glob	.**/{a,?a	.a/{a,ba	no
+glob	.**?	--b/b/aab	no
+glob	.**a**{a,	.aaa{a,	yes
+glob	.**b**/?b	a.-/ab./b.	no
+glob	.*{a,..,	.a{a,..,	yes
+glob	.,***/**/	.,	no
+glob	.,{a*,b/{a,.}}{a,b}{a,b}	.-ab/aab	no
+glob	.,}}**{a,b}	.,}}a/ba	yes
+glob	..**/b	..b/a/b	yes
+glob	../{a,b}	../a	yes
+glob	..?***/	-b./b/abab/bab	no
+glob	..?**//**/	..ba//a	no
+glob	..{a,	..{a,	yes
+glob	./b	b/ab/b/--	no
+glob	./{a*,b/{a,.}}*	./{aa,b/{a,.}}a	no
+glob	.?	ab/.../a/ab	no
+glob	.?*b,*	.ab/-.	no
+glob	.a	.a	yes
+glob	.a	ab-/-/ab	no
+glob	.a.	-b	no
+glob	.a?/?	.ab/b	yes
+glob	.a?b	.abb	yes
+glob	.a{a*,b/{a,.}}.a.	-../aba./ab-/ab.	no
+glob	.b	.	no
+glob	.b**/	.b	yes
+glob	.b,,	.b,,	yes
+glob	.ba	.ba	yes
+glob	.ba,{a,	.ba,{a,	yes
+glob	.{a*,b/{a,.}}**,	.a/aba/a-	no
+glob	.{a,	.{a,	yes
+glob	.{a,.***a	.{a,.aa	no
+glob	.{a,//*{a,b}	.{a,//abb	no
+glob	.{a,b}	.a	yes
+glob	.{a,b}***,	..-/-.	no
+glob	.{a,b}***/	../-/aab.	no
+glob	.{a,b}**/{a*,b/{a,.}}	.ab/a/{a,b/{a,.}}	no
+glob	.{a,b}*,	.a,	yes
+glob	.{a,b}{a,{a*,b/{a,.}}**{a*,b/{a,.}}	.b{a,{aa,b/{a,.}}a/b{aa,b/{a,.}}	no
+glob	.}	.}	yes
+glob	/	a.-/bab/ab	no
+glob	/	aa/ab	no
+glob	/	ab-	no
+glob	/	abaa	no
+glob	/*	./.-/-a	no
+glob	/***	b/ab/bb-	no
+glob	/***/**?	aa/a/bb	no
+glob	/**/	a	no
+glob	/**/*..	a..	no
+glob	/**/a/	a/a	no
+glob	/**/{a,/**	b/a/{a,/a/b	no
+glob	/**{a,b}/.	abab/--	no
+glob	/,b	abab/aab/a/b.ab	no
+glob	/,{a*,b/{a,.}}**{a,b}	,{aa,b/{a,.}}a/ba	no
+glob	/.	.	no
+glob	/.a{a,	.a{a,	no
+glob	/.b	.b	no
+glob	/.{a,**/{a,.	abab/a/bb./.abab	no
+glob	//{a*,b/{a,.}}}**/	{a,b/{a,.}}}b/a	no
+glob	//{a,	{a,	no
+glob	/?	ab	no
+glob	/?****/	ba	no
+glob	/?,?	.bb/ab-/ab/a	no
+glob	/??{a,b}{a,b}{a,b}	.ab./.-./bb.	no
+glob	/?{a,b}{a,	abab/a--/.b/.	no
+glob	/a**/a{a*,b/{a,.}}	ab.ab	no
+glob	/a**/},	ab-ab	no
+glob	/b{a,,a}	b{a,,a}	no
+glob	/b{a,{a,*	b{a,{a,ab	no
+glob	/b{a,{a,**/	b{a,{a,b/a	no
+glob	/{a*,b/{a,.}}./**/	{a,b/{a,.}}.	no
+glob	/{a*,b/{a,.}}{a,b},	{a,b/{a,.}}a,	no
+glob	/{a,b}a{a*,b/{a,.}}**/	a-/.a	no
+glob	/{a,b}{a*,b/{a,.}}{a,b}	a{a,b/{a,.}}a	no
+glob	/{a,}**/?	a/b	no
+glob	?	b	yes
+glob	?	ba./b-ab/ab-/a	no
+glob	?**	ba	yes
+glob	?***	baa	yes
+glob	?***/**?	ba/bb	yes
+glob	?**,b	b/abbab/a..	no
+glob	?**/	b	yes
+glob	?**/,,	b,,	yes
+glob	?**/,aa{a,	bb/a/,aa{a,	yes
+glob	?**/.*?**	b.ba/b	yes
+glob	?**/{a,	bb/a/{a,	yes
+glob	?**/{a,	b{a,	yes
+glob	?**/{a,b}b.b	ba/bb.b	yes
+glob	?**?	./b.a/.	yes
+glob	?**a	ba/ba	yes
+glob	?**a**	ba/baa/b	yes
+glob	?*a,{a,b}	baa,b	yes
+glob	?*{a,b}.	../.-	no
+glob	?,	b,	yes
+glob	?,*	b,	yes
+glob	?,/.**?	abab/b/ab	no
+glob	?,?{a,}**	b,b{a,}a	yes
+glob	?.**/{a,b}***	b.a/ba/b	yes
+glob	?..?	.-/.aba	no
+glob	?.?***/b	b.baba/b	yes
+glob	?/	b/aab-	no
+glob	?/.**/*,	b/.b/a/ab,	yes
+glob	?/?**/b}	b/bb/a/b}	yes
+glob	?/{a,b}{a,,?	b/b{a,,b	no
+glob	?/},	b/},	yes
+glob	??	bb	yes
+glob	??,	bb,	yes
+glob	???**	bbba	yes
+glob	???*,	bbba,	yes
+glob	??ab/*	ab/ab/b	no
+glob	??{a*,b/{a,.}},{a*,b/{a,.}}**/	bb{aab,b/{a,.}},{aab,b/{a,.}}a	no
+glob	??}?/	./ab-ab/bba/ab.	no
+glob	?a	ba	yes
+glob	?a**,**/}	baa,}	yes
+glob	?a,	ba,	yes
+glob	?aa	baa	yes
+glob	?a{a,?b	-abab/.-b/b	no
+glob	?a}?.	ba}b.	yes
+glob	?b	bb	yes
+glob	?b****/	bba/ba	yes
+glob	?b**/{a,b}}	bbb/a/b}	yes
+glob	?b**?	bbab	yes
+glob	?b,?	abb/b	no
+glob	?b,{a,b}	bb,a	yes
+glob	?{a*,b/{a,.}}{a*,b/{a,.}}	ba/b./ab-	no
+glob	?{a*,b/{a,.}}{a,b}?	b{aa,b/{a,.}}ab	no
+glob	?{a,	b{a,	yes
+glob	?{a,**/	ab/ab/-a	no
+glob	?{a,,	b{a,,	yes
+glob	?{a,/*}	--/-/-	no
+glob	?{a,b}a/{a*,b/{a,.}}}	bba/{aab,b/{a,.}}}	no
+glob	?{a,b}b	bbb	yes
+glob	?{a,}a{a,	ab../-aab/a-a	no
+glob	?}**//	a.-/a/-aba	no
+glob	?}a**/*}	b}ab/a/ab}	yes
+glob	?}{a,{a,/	b}{a,{a,	no
+glob	a	a	yes
+glob	a	a/-ab	no
+glob	a	bb	no
+glob	a*	aa	yes
+glob	a****?}	aaab}	yes
+glob	a***b*	aaaba	yes
+glob	a**/*	aab/b..	yes
+glob	a**/,**	ab/a/,a/b	yes
+glob	a**//{a,***	-.ab	no
+glob	a**/b	aa/b	yes
+glob	a**/{a,b}a/{a,	aba/{a,	yes
+glob	a**/}/**a	a}/aa	yes
+glob	a*.{a,/.	aa.{a,/.	yes
+glob	a*{a,b}b*	aababab	yes
+glob	a*{a,b}{a,}	ab{a,}	no
+glob	a,	a,	yes
+glob	a,,	a,,	yes
+glob	a,?**/b	a,bb	yes
+glob	a.**/}	a.}	yes
+glob	a.**b.}	a.a/bb.}	yes
+glob	a..	a..	yes
+glob	a.b*	a.bab	yes
+glob	a/**//	aab/bab/..b/b.a	no
+glob	a/.	a/.	yes
+glob	a/{a,,b	b-	no
+glob	a?	ab	yes
+glob	a?	ab/.aa	no
+glob	a?	abab/.../abab	no
+glob	a?**/	aba	no
+glob	a?**?	aba/bb	yes
+glob	a?.,	ab.,	yes
+glob	aa	aa	yes
+glob	aa,/}{a*,b/{a,.}}	aa,/}{a,b/{a,.}}	no
+glob	aa?**/	aabb/a	no
+glob	aaab	aaab	yes
+glob	aa{a,b}?	aabb	yes
+glob	aa{a,b}a	aaaa	yes
+glob	ab,	ab,	yes
+glob	ab/*	aab/.	no
+glob	ab?**	abba	yes
+glob	abab	abab	yes
+glob	ab{a*,b/{a,.}}**/?	ab{a,b/{a,.}}b	no
+glob	ab{a,b}	abb	yes
+glob	a{a*,b/{a,.}}	-ab/a-b/-.-	no
+glob	a{a*,b/{a,.}}***	a{a,b/{a,.}}a/b	no
+glob	a{a*,b/{a,.}}}/},	a-b	no
+glob	a{a,	.ab/-ab	no
+glob	a{a,	a{a,	yes
+glob	a{a,**/.	a{a,a/.	no
+glob	a{a,,*	a{a,,a	no
+glob	a{a,b*b.	aa./-a	no
+glob	a{a,b}	ab	yes
+glob	a}a	a}a	yes
+glob	a}{a,b}	a}a	yes
+glob	b	aabb	no
+glob	b	aba././b/abb	no
+glob	b	abb-/b.b	no
+glob	b	b	yes
+glob	b	b--/ab.b	no
+glob	b*	b	yes
+glob	b**/	-b	no
+glob	b**/**/{a,b	ba/a/{a,b	yes
+glob	b**/.?{a,b}	ab/a	no
+glob	b**?	ba/bb	yes
+glob	b**?{a,.*	bab{a,.ab	no
+glob	b**b,,	ab-a/aaa/-b./.-	no
+glob	b**b..	ba/bb..	yes
+glob	b*b?{a*,b/{a,.}}{a,	bbb{a,b/{a,.}}{a,	no
+glob	b,b{a*,b/{a,.}}bb	b,b{a,b/{a,.}}bb	no
+glob	b,{a,/{a,	b,{a,/{a,	yes
+glob	b/**/bb	.-	no
+glob	b/}	a.a/ab	no
+glob	b/}	b/}	yes
+glob	b/}****/	b/}a/bb/a	yes
+glob	b?,/	bb,	no
+glob	b?,a	bb,a	yes
+glob	b?.{a,{a,	bb.{a,{a,	yes
+glob	b?b},a	bbb},a	yes
+glob	ba,,**/	ba,,b/a	no
+glob	ba,{a*,b/{a,.}}	ba,{aab,b/{a,.}}	no
+glob	bb	ab-/ab/./b.	no
+glob	bb**b{a,,	-ab/b/a	no
+glob	bb}	bab./a-a/bab	no
+glob	b{a*,b/{a,.}}/aa**/	./-aa/./...	no
+glob	b{a,	b{a,	yes
+glob	b{a,**//{a*,b/{a,.}}	b{a,/{aab,b/{a,.}}	no
+glob	b{a,,a**{a,b}	b{a,,aa/ba	no
+glob	b{a,//?,	b{a,//b,	no
+glob	b{a,a	b{a,a	yes
+glob	b{a,b}	b	no
+glob	b{a,b}	bb	yes
+glob	b{a,b}a{a,	..b/-a	no
+glob	b{a,{a,,	b{a,{a,,	yes
+glob	b}	-.a/-	no
+glob	b}	b}	yes
+glob	b}**/	-	no
+glob	b}{a,//	b}{a,	no
+glob	{a*,b/{a,.}}	aaab/aab/aaab/a.ab	no
+glob	{a*,b/{a,.}}	ab-	yes
+glob	{a*,b/{a,.}}	ab.a	yes
+glob	{a*,b/{a,.}}	ab/abab./.b/-a	no
+glob	{a*,b/{a,.}}	{aa,b/{a,.}}	no
+glob	{a*,b/{a,.}}	{aab,b/{a,.}}	no
+glob	{a*,b/{a,.}}**b**{a*,b/{a,.}}b	{aab,b/{a,.}}aba{aab,b/{a,.}}b	no
+glob	{a*,b/{a,.}}*,b?b	{aa,b/{a,.}}a,bbb	no
+glob	{a*,b/{a,.}}*?b{a*,b/{a,.}}	a-/.aba/-	no
+glob	{a*,b/{a,.}}*aa},	aba/-./-bab	no
+glob	{a*,b/{a,.}}*}?	{aa,b/{a,.}}a}b	no
+glob	{a*,b/{a,.}},	{aab,b/{a,.}},	no
+glob	{a*,b/{a,.}},**a**/?	{aab,b/{a,.}},a/bab	no
+glob	{a*,b/{a,.}},b**,/	{aab,b/{a,.}},ba/b,	no
+glob	{a*,b/{a,.}}..{a,b}	./.a	no
+glob	{a*,b/{a,.}}/	ab../-abb	no
+glob	{a*,b/{a,.}}/****{a*,b/{a,.}}	{a,b/{a,.}}/a/ba/b{a,b/{a,.}}	no
+glob	{a*,b/{a,.}}/}	ababb	no
+glob	{a*,b/{a,.}}?/{a*,b/{a,.}},*	{aab,b/{a,.}}b/{aab,b/{a,.}},ab	no
+glob	{a*,b/{a,.}}?a{a*,b/{a,.}}	a/.b.	no
+glob	{a*,b/{a,.}}a?	{aa,b/{a,.}}ab	no
+glob	{a*,b/{a,.}}aa	ab.	no
+glob	{a*,b/{a,.}}a{a,b}{a,	../aba/ab..	no
+glob	{a*,b/{a,.}}b	{aab,b/{a,.}}b	no
+glob	{a*,b/{a,.}}b?{a,b}	{a,b/{a,.}}bbb	no
+glob	{a*,b/{a,.}}{a,	ab-/--a	no
+glob	{a*,b/{a,.}}{a,.	{aab,b/{a,.}}{a,.	no
+glob	{a*,b/{a,.}}{a,b}**	{aab,b/{a,.}}aa	no
+glob	{a*,b/{a,.}}{a,b}**/}	{aa,b/{a,.}}aa/}	no
+glob	{a*,b/{a,.}}}	ab.	no
+glob	{a,	.	no
+glob	{a,	aab/-./-ab/aa	no
+glob	{a,	ab-/ab/b	no
+glob	{a,	b/./b/a.a	no
+glob	{a,	b/bb.	no
+glob	{a,	{a,	yes
+glob	{a,*	{a,	no
+glob	{a,****/	{a,a/bb/a	no
+glob	{a,**,	{a,a,	no
+glob	{a,**/	{a,b/a	no
+glob	{a,**/,*	{a,,a	no
+glob	{a,**/.	..b/ab../...	no
+glob	{a,**a{a*,b/{a,.}}/	{a,aa{a,b/{a,.}}	no
+glob	{a,*{a*,b/{a,.}}{a*,b/{a,.}},	a-	no
+glob	{a,*{a,****/	{a,ab{a,a/ba	no
+glob	{a,,	{a,,	yes
+glob	{a,,..a	{a,,..a	yes
+glob	{a,,//	{a,,	no
+glob	{a,.	{a,.	yes
+glob	{a,.*	..a/-.b/a/ab	no
+glob	{a,..b,a	bbab	no
+glob	{a,.?**/b{a,b}	{a,.bb/a/ba	no
+glob	{a,.}*	{a,.}ab	no
+glob	{a,/**//	{a,/b/a	no
+glob	{a,/**/}??	a	no
+glob	{a,/*{a,**	{a,/ab{a,a/b	no
+glob	{a,/?*.**/	{a,/bab.	no
+glob	{a,?{a,.*	b./-b/..	no
+glob	{a,?{a,b}.**	a.-	no
+glob	{a,a	{a,a	yes
+glob	{a,ab	{a,ab	yes
+glob	{a,a{a*,b/{a,.}}b.}	a	yes
+glob	{a,a{a,b}	{a,aa	no
+glob	{a,b	{a,b	yes
+glob	{a,b**/}{a*,b/{a,.}}a	a/--	no
+glob	{a,b}	-a/abb-/b-.	no
+glob	{a,b}	a	yes
+glob	{a,b}*	ba	yes
+glob	{a,b}**	aa	yes
+glob	{a,b}**	ab/-a.	yes
+glob	{a,b}**	ba	yes
+glob	{a,b}****}??	aaa}bb	yes
+glob	{a,b}**/****{a,b}{a,b}	a./-.b/bab-/ab.	no
+glob	{a,b}**/?	aa/b	yes
+glob	{a,b}**/b	ab	yes
+glob	{a,b}**?*	.ab./-/ab	no
+glob	{a,b}**{a*,b/{a,.}}**/**/	aa{aab,b/{a,.}}a/a	yes
+glob	{a,b}*.ba	b.ba	yes
+glob	{a,b}*/?	abb/bab-	no
+glob	{a,b}*b,b	.	no
+glob	{a,b}*{a,{a*,b/{a,.}}	.ab/-/-	no
+glob	{a,b},.{a*,b/{a,.}},	ababb/.	no
+glob	{a,b},a	a,a	yes
+glob	{a,b}.,,{a,	b.,,{a,	yes
+glob	{a,b}./.,a	b./.,a	yes
+glob	{a,b}./}	a./}	yes
+glob	{a,b}.?a	a.ba	yes
+glob	{a,b}/**/**/b}	a/a/a/b}	yes
+glob	{a,b}/**/.,	a-b/-b	no
+glob	{a,b}/,b**//	.ab-/.a	no
+glob	{a,b}/?*	b/bab	yes
+glob	{a,b}/a	ab/ab/ab.-	no
+glob	{a,b}/a?a	b/aba	yes
+glob	{a,b}/{a,	a/{a,	yes
+glob	{a,b}/}{a,b}**/	ab/.--	no
+glob	{a,b}?	-b/..ab	no
+glob	{a,b}?.*	bb.	yes
+glob	{a,b}?{a,{a,b}{a,b},	bb{a,bb,	no
+glob	{a,b}a	ba	yes
+glob	{a,b}a**?**	aaa/bba/b	yes
+glob	{a,b}a}b	b-./-ab/b/b	no
+glob	{a,b}b	ab	yes
+glob	{a,b}b,*}	bb,a}	yes
+glob	{a,b}b.a}**	bb.a}a/b	yes
+glob	{a,b}{a*,b/{a,.}}	b{a,b/{a,.}}	no
+glob	{a,b}{a*,b/{a,.}}/,	b{a,b/{a,.}}/,	no
+glob	{a,b}{a*,b/{a,.}}b.**/**/	b{aab,b/{a,.}}b.b/a/b/a	no
+glob	{a,b}{a*,b/{a,.}}b.{a,b}?	b/ab/-	no
+glob	{a,b}{a*,b/{a,.}}{a,b}{a,b},	b{aa,b/{a,.}}bb,	no
+glob	{a,b}{a,	a{a,	yes
+glob	{a,b}{a,**//***/	-ab/a	no
+glob	{a,b}{a,/?	.ab/.b/ab/-	no
+glob	{a,b}{a,b}	-/b/.ab	no
+glob	{a,b}{a,b}**}?	aaa/b}b	yes
+glob	{a,b}{a,b}{a,b}	bbb	yes
+glob	{a,b}{a,{a*,b/{a,.}}{a,/	b-/.	no
+glob	{a,b}}*	a}	yes
+glob	{a,b}}****/,	b}a,	yes
+glob	{a,b}}****/,	b}a/b,	yes
+glob	{a,b}}b**/	b}bb/a	no
+glob	{a,{a*,b/{a,.}}.b.{a,	a.-	no
+glob	{a,{a*,b/{a,.}}?**	{a,{aab,b/{a,.}}ba	no
+glob	{a,{a*,b/{a,.}}}{a,b}}	{a,{a,b/{a,.}}}a}	no
+glob	{a,{a,	{a,{a,	yes
+glob	{a,{a,,**/a	{a,{a,,a	no
+glob	{a,{a,a	{a,{a,a	yes
+glob	{a,{a,b	{a,{a,b	yes
+glob	{a,}**/{a,b}	{a,}b/a/b	yes
+glob	{a,}*b	{a,}ab	yes
+glob	{a,}?	ab	yes
+glob	{a,}a{a,,	{a,}a{a,,	no
+glob	{a,}}	aab.	no
+glob	}	.	no
+glob	}	.-/b.a/./ab	no
+glob	}	.b	no
+glob	}	.ba	no
+glob	}	}	yes
+glob	}*	ba	no
+glob	}***.	}aa.	yes
+glob	}**/	./-/a.b	no
+glob	}**/*	}b/a/ab	yes
+glob	}**/**/abb	}b/a/b/a/abb	yes
+glob	}**/**/a{a,{a,b}	}b/a/b/a/a{a,b	no
+glob	}**//	a-/abbab/-aa/-abab	no
+glob	}**{a*,b/{a,.}}/b	}a{a,b/{a,.}}/b	yes
+glob	}*bba,	-/..ab/-bab	no
+glob	}*{a,b}	}abb	yes
+glob	}*}	}a}	yes
+glob	},,	.ab/babb	no
+glob	},,a?	},,ab	yes
+glob	},,}	aaa/a	no
+glob	},{a,	},{a,	yes
+glob	},{a,*	},{a,a	no
+glob	}.*	}.a	yes
+glob	}..}	}..}	yes
+glob	}./**/{a,b}*	}./b/a/aa	yes
+glob	}.{a,	}.{a,	yes
+glob	}/a,*	-ab/b/b-/.	no
+glob	}/{a,b}	..b	no
+glob	}?,}{a,b}	}b,}a	yes
+glob	}?/	}b	no
+glob	}??}{a,b}.	./b.b/abab/a-a	no
+glob	}?{a,b}**/,	}bbb/a/,	yes
+glob	}a	-.a/aa/ab/abab-	no
+glob	}a	}a	yes
+glob	}a*?}?	}aabb}b	yes
+glob	}a*a**	a./a-ab/abab	no
+glob	}a.	ab./.-/b/aa	no
+glob	}a.	}a.	yes
+glob	}a/a**,	}a/aa/b,	yes
+glob	}aa*}	}aaa}	yes
+glob	}b	a.a/bb/aab	no
+glob	}b	}b	yes
+glob	}b*{a*,b/{a,.}}**	bab/.ab/b-a/bb-	no
+glob	}b/{a*,b/{a,.}}	}b/{aab,b/{a,.}}	no
+glob	}ba}	}ba}	yes
+glob	}bb??}	}bbbb}	yes
+glob	}b{a*,b/{a,.}}{a*,b/{a,.}}**a	}b{aa,b/{a,.}}{aa,b/{a,.}}a/ba	no
+glob	}{a*,b/{a,.}}?a.	b/aab/aba-/bab	no
+glob	}{a*,b/{a,.}}{a,b}}{a,?	}{aa,b/{a,.}}a}{a,b	no
+glob	}{a,	}{a,	yes
+glob	}{a,*	}{a,	no
+glob	}{a,*a	bb./-bab/.a	no
+glob	}{a,a/**	}{a,a/a/b	no
+glob	}{a,b}	.bab/a..	no
+glob	}{a,b}	}a	yes
+glob	}{a,b}	}b	yes
+glob	}{a,b}a{a,*	}ba{a,a	no
+glob	}{a,b}{a,	b./ab	no
+glob	}{a,{a,b}}	}{a,a}	no
+glob	}}**,,a	}}a/b,,a	yes
+shell	*	-./a.	yes
+shell	*	-b/.-	yes
+shell	*	../.b/./aa	yes
+shell	*	.a	yes
+shell	*	.bb	yes
+shell	*	aabb/ab-	yes
+shell	**	--b/ab/bb	yes
+shell	**	-/ab.ab/b	yes
+shell	**	.ab-/ab./-ba	yes
+shell	**	a	yes
+shell	**	a/b	yes
+shell	**	aab/--a	yes
+shell	**	ab	yes
+shell	**	ab-ab/ab./b.ab	yes
+shell	**	ab/.	yes
+shell	**	abb/ab.	yes
+shell	**	b-a	yes
+shell	**	b./ab/-/a	yes
+shell	***	a/ba	yes
+shell	***	bb-/-ab.	yes
+shell	****?	a/ba/bb	yes
+shell	****[!a][!a][!a]	a/ba/bbbb	yes
+shell	****b	a/.abab	yes
+shell	****b	a/ba/bb	yes
+shell	***.	aab.	yes
+shell	***.[!a]	aab.b	yes
+shell	***/	abb/a	no
+shell	***/**[!a].	a/b	no
+shell	***?	.b/a/aba-	yes
+shell	***?.[ab]*	b/abab/../a	no
+shell	***[!a]	aabb	yes
+shell	***[ab]??	b/..	no
+shell	***[ab][ab]	-	no
+shell	***a[ab]/	aaaa	no
+shell	***b	ab	yes
+shell	***b[!a]***	abba	yes
+shell	**.	a/b.	yes
+shell	**.**	a.a	yes
+shell	**.**[!a]	-/b	no
+shell	**..[!a]**	b/abb/ab	no
+shell	**..a[!a]/	a/b..ab	no
+shell	**.[!a]b.*	a/-ab./-.	no
+shell	**.[ab]	a.a	yes
+shell	**.a.?*	a/b.a.b	yes
+shell	**.b	a/b.b	yes
+shell	**/	a	no
+shell	**/	b/a	no
+shell	**/*	b/a	yes
+shell	**//?/	b/a//b	no
+shell	**/?.	a/b.	yes
+shell	**/?[ab]	bb/-	no
+shell	**/[!a][ab]	b-/a/aa/.	no
+shell	**/[ab]*//	a/aab	no
+shell	**/b[!a]?	b/a/bbb	yes
+shell	**?	a/bb	yes
+shell	**?	ab	yes
+shell	**?	ab/bb./aba	yes
+shell	**?/[ab][!a]	ab/ab	yes
+shell	**[!a]	a/bb	yes
+shell	**[!a]	ab-/aa/--/b-.	yes
+shell	**[!a]*	.	yes
+shell	**[!a]****	.	yes
+shell	**[!a]/	ab	no
+shell	**[!a]?	a/bbb	yes
+shell	**[!a]b?[!a]a	--/-/ab/..	no
+shell	**[ab]	a/ba	yes
+shell	**[ab]	a/babb/ababa/a	yes
+shell	**[ab]	ababab/b-/b/-	no
+shell	**[ab]**?[ab]	bb	no
+shell	**[ab].[!a]	abab/abaa	no
+shell	**[ab]?	b/bb/b.-/abb	yes
+shell	**[ab]?[!a][!a]	a/babbb	yes
+shell	**[ab][!a]	a/bab	yes
+shell	**[ab][ab]*[ab]	aaaaba	yes
+shell	**[ab]a	aab/a-/a	no
+shell	**[ab]ab?/	a/baabb	no
+shell	**[ab]b**a**	aabaaa	yes
+shell	**a	a/ba	yes
+shell	**a*	a	yes
+shell	**a***/[!a]	aaab	no
+shell	**a**[ab]****	-bb/abb.	yes
+shell	**a/a	a	no
+shell	**b	a/-b/a./bab	yes
+shell	**b	ab	yes
+shell	**b**/	b/-bab/-	no
+shell	**b?	-a/.a.	no
+shell	**b?**	ab/aabb/a-b	yes
+shell	**b?/	abb	no
+shell	**b[ab]	a/bba	yes
+shell	**ba*	-ab/ab-a/abab	yes
+shell	**ba[!a]b	b.a	no
+shell	*.**[ab].	.a/ba.	yes
+shell	*.**a/	b-/./b	no
+shell	*.*a	ab.aba	yes
+shell	*..?	ab..b	yes
+shell	*..?..	..b..	yes
+shell	*./*/**	ab./ab/a	yes
+shell	*./?	.--	no
+shell	*.?	a.b	yes
+shell	*.[ab][ab]	../b-ab/-.a	no
+shell	*/***ab	ab/-.a/ab.	no
+shell	*/**[ab][!a][ab]	a/a/baba	yes
+shell	*/*?[!a]	a/abb	yes
+shell	*/*a	a/aa	yes
+shell	*/.**	a/.a/b	yes
+shell	*/[ab]*	a	no
+shell	*/aa**a	a/aaaa	yes
+shell	*/b	ab/b	yes
+shell	*?	ab/.aa/ab-/ba	yes
+shell	*?	b	yes
+shell	*?**	aba/b	yes
+shell	*?*.a	aba.a	yes
+shell	*?.a	b.a	yes
+shell	*?[ab]	ba	yes
+shell	*?b/.	-/b-/-b-/ab-	no
+shell	*[!a]	-.b/a	no
+shell	*[!a]	b-.	yes
+shell	*[!a]**	-./b/.ab/aa.	yes
+shell	*[!a]***	a-.	yes
+shell	*[!a]***.	ba.	yes
+shell	*[!a]?[ab].	bb-/b	no
+shell	*[!a][ab]?b	babb	yes
+shell	*[!a]b[ab]	bba	yes
+shell	*[ab]	a	yes
+shell	*[ab]****?	aaa/ba/bb	yes
+shell	*[ab]**/	abaa	no
+shell	*[ab]*?	ab	yes
+shell	*[ab]..	a/a/--/-.	no
+shell	*[ab]?a/a	-	no
+shell	*[ab][!a][!a]	aabb	yes
+shell	*a	.ba/ab.a	yes
+shell	*a	aa	yes
+shell	*a	b	no
+shell	*a.	aa.	yes
+shell	*a.[ab]*	a.a	yes
+shell	*a?	ab	yes
+shell	*a[ab].?	aaa.b	yes
+shell	*a[ab]a[!a]/	aaab	no
+shell	*ab.a	aab.a	yes
+shell	*b**?.?	aba/bb.b	yes
+shell	*b/	abb	no
+shell	*b[!a].	b	no
+shell	*b[!a][!a]	bbb	yes
+shell	*ba[!a]	bab	yes
+shell	*baa[!a]**	abbaaba/b	yes
+shell	.	.-/-a/b-ab	no
+shell	.	ab--/-/-ab-/ab	no
+shell	.	bb-	no
+shell	.*	-ab./b	no
+shell	.*	.a	yes
+shell	.**	.a	yes
+shell	.**	.a/b	yes
+shell	.**	aab/-/a/bb-	no
+shell	.***?.	.a/bab.	yes
+shell	.**.	.a.	yes
+shell	.**//.	-/bb-	no
+shell	.**?	.ab	yes
+shell	.**?**	.aba	yes
+shell	.**?.**	.a/bb.a/b	yes
+shell	.**?/[!a][ab]	.ab/ba	yes
+shell	.**[!a]/**.	-a/b	no
+shell	.**[ab]?	a/-/-	no
+shell	.*.	-ab	no
+shell	.*[!a]**	.ba	yes
+shell	.*[ab]	.aa	yes
+shell	.*a**/b	.abab/a/b	yes
+shell	..	..	yes
+shell	..*	.aba	no
+shell	..*/a	..ab/a	yes
+shell	..*[!a]a	..ba	yes
+shell	..*a	..a	yes
+shell	..?[ab]?	..bab	yes
+shell	..[!a]ba?	..bbab	yes
+shell	..[ab]?	..ab	yes
+shell	./	.	no
+shell	./*/b	aa/ba	no
+shell	./*?**.	abab/-aa/ab	no
+shell	./[!a]	b-/-./ab.-	no
+shell	./[!a][!a]a	./bba	yes
+shell	./b[!a]?	b/.b/a	no
+shell	.?/	a-/.-b/-ab	no
+shell	.?/**	.b/a	yes
+shell	.???*	-/.a	no
+shell	.??[ab]	.bba	yes
+shell	.?a	.ba	yes
+shell	.[!a]	.b	yes
+shell	.[!a]**	.ba/b	yes
+shell	.[!a]**bb	.ba/bbb	yes
+shell	.[!a]/	.b	no
+shell	.[!a]/b	.b/b	yes
+shell	.[!a]?[!a]*a	-ab./-abb	no
+shell	.[!a][!a][ab]	b/-ab./b/a	no
+shell	.[!a]a[!a][ab]	abab/ab/b/ab-	no
+shell	.[ab]**	ab/b./a-b	no
+shell	.[ab]**?[!a]	.aabb	yes
+shell	.[ab]**[!a]?.	.aabb.	yes
+shell	.[ab].b	.a.b	yes
+shell	.[ab]?	.ab	yes
+shell	.[ab][!a]**a[ab]	.aba/baa	yes
+shell	.[ab][ab]	.aa	yes
+shell	.a**.**	.aa/b.a/b	yes
+shell	.a*/[ab]*	.aab/aab	yes
+shell	.a[!a]**[ab]	bba/b-/b	no
+shell	.a[ab]ab?	.aaabb	yes
+shell	.aa	a	no
+shell	.ab**/.	.ab.	no
+shell	.b	.b	yes
+shell	.b**?	.bab	yes
+shell	.b.*[ab]	.b.a	yes
+shell	.b/?[!a]	a-/.	no
+shell	.b[ab][ab]	.baa	yes
+shell	/	-/-/-/bab	no
+shell	/	a	no
+shell	/	ab.a/a.-/-	no
+shell	/	b-ab/--/ab-/-	no
+shell	/	b./b/aab.	no
+shell	/	b/-/.-/a	no
+shell	/**	a	no
+shell	/**	a/b	no
+shell	/***/[ab]**	abb/.-b/b	no
+shell	/***?/b	../b/bb.	no
+shell	/**[!a]	a/b/b./ab	no
+shell	/**b	a/bb	no
+shell	/**b.[ab]?	ab.ab	no
+shell	/*.	ab.	no
+shell	/*.?	b/-	no
+shell	/*/	a	no
+shell	/*a	aba	no
+shell	/*a[ab][ab]	aaa	no
+shell	/*b	b	no
+shell	/.	-/ab	no
+shell	/.	aa-/..-/bb/-	no
+shell	/.	ab-/ababb/.a/bab	no
+shell	/.**[!a].	.a/bb.	no
+shell	/.*.?**	a/aabb/..	no
+shell	/.?/	../ab	no
+shell	/.a**	.aa/b	no
+shell	//	a	no
+shell	//	a/abba/a	no
+shell	//*.	.	no
+shell	///.b.	a.ab/ab.	no
+shell	///a[!a]/	ab	no
+shell	//[!a].	aab/-bab	no
+shell	//b?.[ab]	bb.a	no
+shell	/?	a-/a	no
+shell	/?	b	no
+shell	/?/.	b-	no
+shell	/?/[!a][ab]	b/ba	no
+shell	/?/[ab]**[ab]	./b./-/-	no
+shell	/?[!a].	a.a/ab./-a-/ab.b	no
+shell	/?[!a][!a]	bbb	no
+shell	/?[ab]?[ab]	baba	no
+shell	/?b**	bba/b	no
+shell	/[!a]	-	no
+shell	/[!a]	b	no
+shell	/[!a]**/	bb/a	no
+shell	/[!a]**a[ab]b	.	no
+shell	/[!a].?aa	b.baa	no
+shell	/[!a][!a]	bb	no
+shell	/[!a][!a]b/*	bbb	no
+shell	/[!a][ab]/..	b./-	no
+shell	/[!a][ab][ab]	aab.	no
+shell	/[!a]a/	ba	no
+shell	/[!a]a/?*	ba/b	no
+shell	/[!a]b	bb	no
+shell	/[!a]b**	bba/b	no
+shell	/[!a]b.	bb.	no
+shell	/[!a]bb/**	bbb/a	no
+shell	/[ab]*/	./aa-	no
+shell	/[ab].[!a]?[!a]	./b./ab..	no
+shell	/[ab]/	--/-a/-/a-	no
+shell	/[ab][!a]a*/	-bb/aa-	no
+shell	/[ab]a.[ab]	abb/aba/aa./ab	no
+shell	/[ab]b	ab	no
+shell	/[ab]b**	-/b.	no
+shell	/[ab]b**.	aba.	no
+shell	/[ab]b/***	ab/a	no
+shell	/[ab]ba*[!a]	abaabb	no
+shell	/a	.abb/.	no
+shell	/a./[ab]	a./a	no
+shell	/b	abab/a/aab./bb	no
+shell	/b	b	no
+shell	/b	b/ab-/-./bab	no
+shell	/b?*	b-/a./abb.	no
+shell	/b?**	./aaa/ab	no
+shell	/b??	ab-/aab/aba/a	no
+shell	?	--/ab-	no
+shell	?	-.b/baab	no
+shell	?	./aba/-.-	no
+shell	?	aa/b/abab/ab	no
+shell	?	b	yes
+shell	?	ba/ab/ab-b/aab-	no
+shell	?	bbb/-ab	no
+shell	?*	b	yes
+shell	?***.**	baa.a	yes
+shell	?***[!a][!a]**	baabbba	yes
+shell	?***a	-ab	no
+shell	?**.	ba/b.	yes
+shell	?**/[!a]**	bba	no
+shell	?**/ba[!a]	ba/bab	yes
+shell	?**[ab]**ba	ba/baa/bba	yes
+shell	?*.*..	a.a/aba/-ab/.-	no
+shell	?*?	bb	yes
+shell	?*a	ba	yes
+shell	?*ba	babba	yes
+shell	?.	b.	yes
+shell	?.**[ab].	b.a/ba.	yes
+shell	?.*b[!a]*	b.abbbab	yes
+shell	?..	a/ab/.a	no
+shell	?..*	b..ab	yes
+shell	?./	-.a/b	no
+shell	?.?.	b.b.	yes
+shell	?.[!a]**.	b.ba.	yes
+shell	?.b*[!a]	b.bb	yes
+shell	?/	b	no
+shell	?/***.	b/a/ba.	yes
+shell	?//b	./aab	no
+shell	?/?ba	b/bba	yes
+shell	?/b[!a][ab]a	b/bbaa	yes
+shell	?/bb[!a]b	b/bbbb	yes
+shell	??	ab/ab/aabab/a-ab	no
+shell	??*/?/	bbab/b	no
+shell	??.	b	no
+shell	???b**	bbbba	yes
+shell	??[!a]	bb./-/--/a-a	no
+shell	??[ab]	b/--	no
+shell	??[ab]**[ab]	aab/b/ab/.ab-	no
+shell	??[ab].	bba.	yes
+shell	??b	aa	no
+shell	?[!a]	-a-	no
+shell	?[!a]	aba/bb/b-	no
+shell	?[!a]*.?	bb.b	yes
+shell	?[!a]/	bb	no
+shell	?[!a]/?[ab]	bb/ba	yes
+shell	?[!a]a	bba	yes
+shell	?[!a]a**/?	bbaa/b	yes
+shell	?[ab]	.-/bbab/a	no
+shell	?[ab]*[!a][ab]	baba	yes
+shell	?[ab].	a--/b	no
+shell	?[ab].	ba.	yes
+shell	?[ab]/..	.-ab/ab-/bab-	no
+shell	?[ab]/b	-	no
+shell	?[ab][!a]	bab	yes
+shell	?[ab][ab].	baa.	yes
+shell	?[ab]a	b/-/./bab	no
+shell	?[ab]bbbb	babbbb	yes
+shell	?a	ba	yes
+shell	?a*	baa	yes
+shell	?a.	ba.	yes
+shell	?a.**?	ba.ab	yes
+shell	?a/	..b/bab/-b	no
+shell	?a[!a]	bab	yes
+shell	?a[!a]*.	babab.	yes
+shell	?a[!a]*b	.	no
+shell	?a[!a][ab]	baba	yes
+shell	?a[ab]	./a-	no
+shell	?b	bb	yes
+shell	?b*	bab/b.	no
+shell	?b**?**	bba/bba/b	yes
+shell	?b.a[ab]b	bb.aab	yes
+shell	?b?.[!a]	bbb.b	yes
+shell	?bb**b	bbba/bb	yes
+shell	[!a]	a../abab/ab/aab-	no
+shell	[!a]	ab-/a/aab	no
+shell	[!a]	abba	no
+shell	[!a]	b	yes
+shell	[!a]*	b/ba	yes
+shell	[!a]*	ba	yes
+shell	[!a]*	bab	yes
+shell	[!a]**	..a/bb/-b/aba	yes
+shell	[!a]***?**	bab.	yes
+shell	[!a]**.	.--/-ab/-.-	no
+shell	[!a]**.?a**	ba/b.baa/b	yes
+shell	[!a]**?	aab/-./a./b-	no
+shell	[!a]**?	bab	yes
+shell	[!a]**a*[!a]**	baaaba	yes
+shell	[!a]*./?**	.abab/a-/b	no
+shell	[!a]*/	ba	no
+shell	[!a]*///.	ba///.	yes
+shell	[!a]*?.**	babb.a/b	yes
+shell	[!a]*a	ba	yes
+shell	[!a]*ba	aa/-.	no
+shell	[!a].	b.	yes
+shell	[!a].**a[ab]	-a	no
+shell	[!a].*[!a]**b	b.abbab	yes
+shell	[!a]..[!a]ab	.	no
+shell	[!a].?	b.b	yes
+shell	[!a].?[!a][!a][!a]	-	no
+shell	[!a].[!a]**[ab]	ba/aba/ab	no
+shell	[!a].[!a]*[!a]*	b.baba	yes
+shell	[!a].[!a][ab]**	b.baa/b	yes
+shell	[!a].a	bab./.bb/abb./a	no
+shell	[!a].b	b.b/abab-/b./b-.	no
+shell	[!a]/*[!a][!a]a	b/abbba	yes
+shell	[!a]//*[!a]	b//abb	yes
+shell	[!a]/?.[ab]**	-./.-	no
+shell	[!a]/[!a]*.[!a]	b-b/ab/aba	no
+shell	[!a]/[!a]b**[!a]	b/abab	no
+shell	[!a]/[ab]a.	a/a-a/ba.	no
+shell	[!a]?	bb	yes
+shell	[!a]?***	bba/bab	yes
+shell	[!a]?***ab	bbaab	yes
+shell	[!a]?*./.	ab./ab/.b/.-	no
+shell	[!a]??	bbb	yes
+shell	[!a]?[!a]**	abab.	no
+shell	[!a][!a]	bb	yes
+shell	[!a][!a]**	b/ab/-b/-	yes
+shell	[!a][!a]**?b[ab]	.a./ab-ab/abab/ba	no
+shell	[!a][!a].b*[!a]	-	no
+shell	[!a][!a].bb/	.a/.b-/.-/aab.	no
+shell	[!a][!a]?.	bbb.	yes
+shell	[!a][!a]?b?/	bbbbb	no
+shell	[!a][!a][!a]	bbb	yes
+shell	[!a][!a]b**?	bbba/bb	yes
+shell	[!a][ab]	.	no
+shell	[!a][ab]	./.ab/-ab	no
+shell	[!a][ab]	ba	yes
+shell	[!a][ab]**?	baa/bb	yes
+shell	[!a][ab]*.[!a][ab]	baab.ba	yes
+shell	[!a][ab]./*a	ba./aba	yes
+shell	[!a][ab]?/**	-./.abab/aba/..	no
+shell	[!a][ab]?[!a]	babb	yes
+shell	[!a][ab][ab]	a/aba/ab.b/bab-	no
+shell	[!a][ab]a.a*	baa.aab	yes
+shell	[!a][ab]bb	babb	yes
+shell	[!a]a	ba	yes
+shell	[!a]a*a/	baaba	no
+shell	[!a]a*a?*	baab	yes
+shell	[!a]a.	ba.	yes
+shell	[!a]a.a	ba.a	yes
+shell	[!a]a/.[ab]/	.a/b/baab	no
+shell	[!a]a?**	baba	yes
+shell	[!a]a?[!a]a	babba	yes
+shell	[!a]a[!a]*[!a][ab]	bababba	yes
+shell	[!a]a[!a]/a	bab/a	yes
+shell	[!a]a[ab][ab][ab]**	baaaaa/b	yes
+shell	[!a]aa	baa	yes
+shell	[!a]aa[ab]//	baaa	no
+shell	[!a]b**[ab][!a]b	a/aba./a/..a	no
+shell	[!a]b**aa*	bba/baaab	yes
+shell	[!a]b.***[!a]	aba/.	no
+shell	[!a]b..	-	no
+shell	[!a]b/	abb/-/abab/b	no
+shell	[!a]b/b	.b/abab-/bab	no
+shell	[!a]b?[!a]/	bbbb	no
+shell	[!a]b?[ab]**b	-/-a/-	no
+shell	[!a]b[!a]/?[!a]	bbb/bb	yes
+shell	[ab]	-	no
+shell	[ab]	-abb/--a/a	no
+shell	[ab]	-b	no
+shell	[ab]	.-ab	no
+shell	[ab]	.a-/.a./.	no
+shell	[ab]	baa/.ab.	no
+shell	[ab]**	aa	yes
+shell	[ab]***[ab]****	a-/ab	yes
+shell	[ab]**.	-b/--/a/baba	no
+shell	[ab]**[ab]**[ab]b	ab-/a.	no
+shell	[ab]**a?	aaab	yes
+shell	[ab]*...	aa...	yes
+shell	[ab]*/	aab	no
+shell	[ab]*/*	-	no
+shell	[ab]*?**a*	abaa	yes
+shell	[ab].*aa[!a]	ab/b	no
+shell	[ab].*b[!a]	ab./ab/b--	no
+shell	[ab].//	a.	no
+shell	[ab].a****[ab]	a.aaaa	yes
+shell	[ab].a?	aab/aba/aa-/aaab	no
+shell	[ab]/	a	no
+shell	[ab]/?**	a/ba/b	yes
+shell	[ab]/[!a]*/	.a/ab.ab/a.-/--b	no
+shell	[ab]/a[!a]	a/ab	yes
+shell	[ab]/b**/	a/bb/a	no
+shell	[ab]/b**b	a/ba/bb	yes
+shell	[ab]?	-	no
+shell	[ab]?	.	no
+shell	[ab]?	ab	yes
+shell	[ab]?.	b.	no
+shell	[ab]?.a[!a]	ab.ab	yes
+shell	[ab]?//**/	ab//a	no
+shell	[ab]?/b*	ab/ba	yes
+shell	[ab]??[ab]	abba	yes
+shell	[ab]?[ab]?	a/ab/ab	no
+shell	[ab]?b[ab]*	a/a/ab	no
+shell	[ab][!a]	bab-/-b/.b/-ab	no
+shell	[ab][!a]***?[ab]	ababa	yes
+shell	[ab][!a]**a.	abaa.	yes
+shell	[ab][!a]?[ab].?	abba.b	yes
+shell	[ab][!a]a?a/	abb/ab/a	no
+shell	[ab][ab]	aa	yes
+shell	[ab][ab]	ab/-abb/ab/aa	no
+shell	[ab][ab]/a**	aa/aa	yes
+shell	[ab][ab][ab].	aaa.	yes
+shell	[ab][ab][ab]??	aaabb	yes
+shell	[ab][ab]a[!a]	baa/b/b.-	no
+shell	[ab][ab]b**	b--/ab	no
+shell	[ab][ab]b//a	aab//a	yes
+shell	[ab]a	aa	yes
+shell	[ab]a**?*	aaa/bbab	yes
+shell	[ab]a.a./	a/--ab	no
+shell	[ab]a[!a]?***	b.ab	no
+shell	[ab]a[ab]//.	a/ab	no
+shell	[ab]a[ab]a	.ab	no
+shell	[ab]a[ab]b	aaab	yes
+shell	[ab]aa**[!a]/	-bb	no
+shell	[ab]b**?.?	aba/bb.b	yes
+shell	[ab]b.	bab/-	no
+shell	[ab]b/	ab	no
+shell	[ab]b???	abbbb	yes
+shell	[ab]b[!a][ab].	abba.	yes
+shell	[ab]baaaa	-ab/.	no
+shell	a	--/-.-	no
+shell	a	-ab-/-aab/../a-ab	no
+shell	a	a/-	no
+shell	a	a/ab/aaba/ab-	no
+shell	a	ab	no
+shell	a	ab-/ab	no
+shell	a	abab	no
+shell	a*	-ba/aa-	no
+shell	a*	a	yes
+shell	a**	ab/.-a	yes
+shell	a****b?a	aa/ba/bbba	yes
+shell	a**[!a]	aa/bb	yes
+shell	a**[ab][!a]	aaab	yes
+shell	a**b[ab]/[!a]	aaba/b	yes
+shell	a*.aba	a.aba	yes
+shell	a*///	aab	no
+shell	a*/[!a]b**	a.-	no
+shell	a*[!a]	aabb	yes
+shell	a*[!a]**	-ab/ab	no
+shell	a*[!a]**	b	no
+shell	a*a**	ab-/./aab/-b	yes
+shell	a*a.*	a	no
+shell	a*b	aabb	yes
+shell	a.	a.	yes
+shell	a.**	a.a/b	yes
+shell	a.**?[!a]?	a.abbb	yes
+shell	a.?	ab-/--/bb/-b	no
+shell	a.?.?a	ab/-	no
+shell	a.[!a][ab]?	a.bab	yes
+shell	a.[!a]a[ab][ab]	a.baaa	yes
+shell	a.a?[ab].	a.aba.	yes
+shell	a.bb/*	.-a/b/.	no
+shell	a/	a	no
+shell	a/	a/b.	no
+shell	a/**	-ab	no
+shell	a/*b.	a/abb.	yes
+shell	a/.[ab].	ab/-	no
+shell	a/[ab]a?	a/aab	yes
+shell	a/b[!a]***	a/bba/bab	yes
+shell	a/bb**	./b/ab/b.	no
+shell	a?	ab	yes
+shell	a?***	bbab/-ab/a./.-	no
+shell	a?*?[ab]	abba	yes
+shell	a??[ab]bb	abbabb	yes
+shell	a?[!a]a..	-aba	no
+shell	a?a	aba	yes
+shell	a[!a]	ab	yes
+shell	a[!a].[ab]	ab.a	yes
+shell	a[!a]/b/.	ab/b/.	yes
+shell	a[!a][!a]*	abb	yes
+shell	a[!a]b/b	bb./ab/.-ab/b	no
+shell	a[ab]	-b/-/-a/aab	no
+shell	a[ab]	aa	yes
+shell	a[ab]*	aaab	yes
+shell	a[ab]**a*/	ab	no
+shell	a[ab].[ab]	abbab/..	no
+shell	a[ab]?	a	no
+shell	a[ab]?**/	aab	no
+shell	a[ab]?/	aab	no
+shell	a[ab]a.	aaa.	yes
+shell	aa	-a/a/abab/.b	no
+shell	aa./b	ab-ab/a-/-ab-	no
+shell	aa/	bb	no
+shell	aa?*	aaba	yes
+shell	aa[ab]b[!a]	ab/a./.aba	no
+shell	aabb	a-ab/--/b/bb	no
+shell	ab***/a	a-ab/.-./..-	no
+shell	ab**[ab]b[!a]	-.a/-ab-/a/.a.	no
+shell	ab*/	aba	no
+shell	ab*b??	.ab/.-b/aa-	no
+shell	ab?*[!a]	aab/..	no
+shell	ab?[!a].a	a	no
+shell	ab[!a]	abb	yes
+shell	ab[!a]?	ab/././-ba	no
+shell	ab[!a][ab].	abba.	yes
+shell	ab[ab]b**b	ababab	yes
+shell	aba	aba	yes
+shell	abab/	a/b../b/b	no
+shell	b	.-/--b/-/b.b	no
+shell	b	./.ab/-/-	no
+shell	b	.bab/.b/b--	no
+shell	b	a--/-	no
+shell	b	a.	no
+shell	b	a.-/-../b/.b	no
+shell	b	ab/a-./abb-	no
+shell	b	b	yes
+shell	b	b.-	no
+shell	b	bab	no
+shell	b*	a/a/a/b.ab	no
+shell	b*	b./bb./abb	yes
+shell	b*	bab	yes
+shell	b**	ba/b	yes
+shell	b***	--/-./.b	no
+shell	b****[!a]/	ba/ba/bb	no
+shell	b***[ab]a	baaa	yes
+shell	b**?[ab]b	./.a/ab	no
+shell	b**[!a][ab]	ba/bba	yes
+shell	b**[ab]**/*	baab/a/a	yes
+shell	b**b[ab]	ba/bba	yes
+shell	b*[!a]**[!a]a	babbaba	yes
+shell	b*a.	aba-/-	no
+shell	b*a[!a].	baab.	yes
+shell	b*a[ab]b[ab]	baaba	yes
+shell	b.	a/.ab/-	no
+shell	b./[ab]**	aabab/.b/b-/babb	no
+shell	b.[ab][!a][!a]	abab/babb	no
+shell	b.a?**	b.aba	yes
+shell	b/	b	no
+shell	b/.[ab]a.	b/.aa.	yes
+shell	b/.b?	ababb/aba./aab/b.	no
+shell	b//?[ab]a	b//baa	yes
+shell	b/?/	.ba/ab./-b	no
+shell	b/[!a]	abba/b.a	no
+shell	b?	bb	yes
+shell	b?.	bb.	yes
+shell	b?[!a][!a]	bbbb	yes
+shell	b?[ab]	bba	yes
+shell	b?[ab][!a]	bbab	yes
+shell	b?b	bbb	yes
+shell	b?b**	bbba	yes
+shell	b[!a]	bb	yes
+shell	b[!a]/	.ab/ba/a./a-	no
+shell	b[!a]?[!a]	a/a	no
+shell	b[!a]?[!a]	aba	no
+shell	b[!a][ab]	bb	no
+shell	b[!a]b	b-	no
+shell	b[!a]bb??	bbbbbb	yes
+shell	b[ab]	..-	no
+shell	b[ab]****.	baaa.	yes
+shell	b[ab]*[!a]	baab	yes
+shell	b[ab].	ba.	yes
+shell	b[ab].*b	ab/bab/b.-/b-	no
+shell	b[ab][ab]	baa	yes
+shell	b[ab][ab]*.	-aa/aa-/a/ab	no
+shell	b[ab]ab**?	baaba/bb	yes
+shell	b[ab]b.	aaa/abab/a/a.	no
+shell	ba***.	baa/b.	yes
+shell	ba*b	baab	yes
+shell	ba??.	-a	no
+shell	ba?a/	baba	no
+shell	ba?b	babb	yes
+shell	ba[!a]b?	babbb	yes
+shell	bab/a	bab/a	yes
+shell	bb	bb	yes
+shell	bb***b?	bba/babbb	yes
+shell	bb/	bb	no
+shell	bb[!a]*/	bbb	no
+shell	bb[ab]**	b./-a/abb	no
+shell	bbab.[ab]	aba.	no
+shell	bbb?	bbbb	yes
+semgrep	*.test.*	b/é/src/two.test.sh	yes
+semgrep	*.test.*	a b/x.y/src/two.test.sh	yes
+semgrep	*.test.*	a!b/a b/a b/two.test.sh	yes
+semgrep	*.test.*	b/a b/two.test.sh	yes
+semgrep	*.test.*	.hid/a b/!n.sh	no
+semgrep	*.test.*	b/one.sh	no
+semgrep	*.test.*	a-b/b/[a].sh	no
+semgrep	*_test.py	web/web/back\s.sh	no
+semgrep	*_test.py	.hid/back\s.sh	no
+semgrep	*_test.py	a b/a/ab/[a].sh	no
+semgrep	tests/**	[a]/web/a-b/b.sh	no
+semgrep	tests/**	ab.sh	no
+semgrep	tests/**	b/a b/two.test.sh	no
+semgrep	src/**	src/a b/a b/é.sh	yes
+semgrep	src/**	src/a/web.sh	yes
+semgrep	src/**	src/ab/#x.sh	yes
+semgrep	src/**	src/A.sh	yes
+semgrep	src/**	web/a b/a-b/src.sh	no
+semgrep	src/**	a-b/.hid/é/x.y.sh	no
+semgrep	src/**	.hid/.hid/web/two.test.sh	no
+semgrep	src/	src/é.sh	yes
+semgrep	src/	a-b/src/back\s.sh	yes
+semgrep	src/	src/A.sh	yes
+semgrep	src/	a/src/b/.hid.sh	yes
+semgrep	src/	a!b/a b/a b/two.test.sh	no
+semgrep	src/	ab/x.y/b.sh	no
+semgrep	src/	a b/b/!n.sh	no
+semgrep	src	web/src/a!b/A.sh	yes
+semgrep	src	web/x.y/src/src.sh	yes
+semgrep	src	[a]/src/a!b.sh	yes
+semgrep	src	a!b/src/.hid/x.y.sh	yes
+semgrep	src	é/[a].sh	no
+semgrep	src	b/a/a!b/A.sh	no
+semgrep	src	a b/a!b/é.sh	no
+semgrep	/src	src/[a].sh	yes
+semgrep	/src	src/.hid/a.sh	yes
+semgrep	/src	src/src/a/.dot.sh	yes
+semgrep	/src	src/a b/a b/é.sh	yes
+semgrep	/src	a!b/b/b/#x.sh	no
+semgrep	/src	a b/ab/[a].sh	no
+semgrep	/src	a.sh	no
+semgrep	./src	src/a/b_test.sh	yes
+semgrep	./src	src/a b/a b/é.sh	yes
+semgrep	./src	src/ab/#x.sh	yes
+semgrep	./src	src/src/a/.dot.sh	yes
+semgrep	./src	a!b.sh	no
+semgrep	./src	é/a/b/!n.sh	no
+semgrep	./src	a!b/a b/a b/two.test.sh	no
+semgrep	src/a	src/a/web.sh	yes
+semgrep	src/a	src/a/x.y/x.y.sh	yes
+semgrep	src/a	src/a/b_test.sh	yes
+semgrep	src/a	a/x.y.sh	no
+semgrep	src/a	ab/web/.hid.sh	no
+semgrep	src/a	a b/ab/[a].sh	no
+semgrep	**/src/**	é/src/a!b/.dot.sh	yes
+semgrep	**/src/**	a!b/src/.hid/x.y.sh	yes
+semgrep	**/src/**	a/src/b/.hid.sh	yes
+semgrep	**/src/**	[a]/src/a!b.sh	yes
+semgrep	**/src/**	a/x.y/a/back\s.sh	no
+semgrep	**/src/**	a/a/[a].sh	no
+semgrep	**/src/**	x.y/web/a!b/A.sh	no
+semgrep	a/**/b	a/[a]/b/a-b.sh	yes
+semgrep	a/**/b	a/src/b/.hid.sh	yes
+semgrep	a/**/b	.hid/é.sh	no
+semgrep	a/**/b	a/a!b.sh	no
+semgrep	a/**/b	a/x.y.sh	no
+semgrep	*	a/a b/a-b/a b.sh	yes
+semgrep	*	b/a/a!b/A.sh	yes
+semgrep	*	x.y/back\s.sh	yes
+semgrep	*	a/a!b.sh	yes
+semgrep	**	a!b/#x.sh	yes
+semgrep	**	b/a/a!b/A.sh	yes
+semgrep	**	b/a b/two.test.sh	yes
+semgrep	**	x.y/web/a!b/A.sh	yes
+semgrep	/*	a b/x.y/src/two.test.sh	yes
+semgrep	/*	.hid/src/b/b_test.sh	yes
+semgrep	/*	a-b/[a]/.hid.sh	yes
+semgrep	/*	.hid/[a].sh	yes
+semgrep	src/*	src/é.sh	yes
+semgrep	src/*	src/a/b_test.sh	yes
+semgrep	src/*	src/a/web.sh	yes
+semgrep	src/*	src/.hid/a.sh	yes
+semgrep	src/*	two.test.sh	no
+semgrep	src/*	ab/x.y/a-b.sh	no
+semgrep	src/*	a/x.y/a/back\s.sh	no
+semgrep	*/a	ab/a/a!b/é.sh	yes
+semgrep	*/a	src/a/web.sh	yes
+semgrep	*/a	a b/a/!n.sh	yes
+semgrep	*/a	b/a/a!b/A.sh	yes
+semgrep	*/a	.hid/ab/two.test.sh	no
+semgrep	*/a	é/src/a!b/.dot.sh	no
+semgrep	*/a	a!b/a b/a b/two.test.sh	no
+semgrep	a/	a/a!b/a/é.sh	yes
+semgrep	a/	a/.hid/.dot.sh	yes
+semgrep	a/	a/a/[a].sh	yes
+semgrep	a/	b/é/a/b_test.sh	yes
+semgrep	a/	b/.hid/web/a.sh	no
+semgrep	a/	web/web/a b.sh	no
+semgrep	a/	b/[a].sh	no
+semgrep	/a/	a/web/web/two.test.sh	yes
+semgrep	/a/	a/a/#x.sh	yes
+semgrep	/a/	a/web/a b/é.sh	yes
+semgrep	/a/	a/a b/a-b/a b.sh	yes
+semgrep	/a/	x.y/.dot.sh	no
+semgrep	/a/	b/.hid/#x.sh	no
+semgrep	/a/	ab.sh	no
+semgrep	#x.sh	.hid/a.sh	no
+semgrep	#x.sh	ab/x.y/web.sh	no
+semgrep	#x.sh	[a]/[a]/a/[a].sh	no
+semgrep	!n.sh	a!b/ab/A.sh	no
+semgrep	!n.sh	a/web/.hid/#x.sh	no
+semgrep	!n.sh	b/x.y/b/[a].sh	no
+semgrep	\#x.sh	web/#x.sh	yes
+semgrep	\#x.sh	é/ab/é/#x.sh	yes
+semgrep	\#x.sh	[a]/.hid/a/#x.sh	yes
+semgrep	\#x.sh	a!b/b/b/#x.sh	yes
+semgrep	\#x.sh	a/.hid/.dot.sh	no
+semgrep	\#x.sh	é/two.test.sh	no
+semgrep	\#x.sh	src/src/a/.dot.sh	no
+semgrep	\[a\]	[a]/#x.sh	yes
+semgrep	\[a\]	[a]/one.sh	yes
+semgrep	\[a\]	é/a b/[a]/b_test.sh	yes
+semgrep	\[a\]	[a]/src/a!b.sh	yes
+semgrep	\[a\]	a/é.sh	no
+semgrep	\[a\]	a!b/web/a b.sh	no
+semgrep	\[a\]	a b/a b.sh	no
+semgrep	[[]a]	web/[a]/ab/a b.sh	yes
+semgrep	[[]a]	[a]/.hid/a/#x.sh	yes
+semgrep	[[]a]	[a]/one.sh	yes
+semgrep	[[]a]	a/[a]/b/a-b.sh	yes
+semgrep	[[]a]	a!b/b/b/#x.sh	no
+semgrep	[[]a]	.hid/src/b/b_test.sh	no
+semgrep	[[]a]	a b/a b.sh	no
+semgrep	a b	a/a b/a-b/a b.sh	yes
+semgrep	a b	a!b/a b/a b/two.test.sh	yes
+semgrep	a b	a b/a/web/one.sh	yes
+semgrep	a b	a b/.dot.sh	yes
+semgrep	a b	a/a!b/a/é.sh	no
+semgrep	a b	x.y/web.sh	no
+semgrep	a b	ab/é/one.sh	no
+semgrep	.hid	x.y/a-b/.hid/.dot.sh	yes
+semgrep	.hid	.hid/ab/two.test.sh	yes
+semgrep	.hid	[a]/.hid/a/#x.sh	yes
+semgrep	.hid	a/web/.hid/#x.sh	yes
+semgrep	.hid	b/x.y/b/[a].sh	no
+semgrep	.hid	a!b/b/ab.sh	no
+semgrep	.hid	a b.sh	no
+semgrep	.*	x.y/b/.hid/web.sh	yes
+semgrep	.*	.hid/A.sh	yes
+semgrep	.*	b/.hid/#x.sh	yes
+semgrep	.*	a-b/.hid/é/x.y.sh	yes
+semgrep	.*	a/a b/é.sh	no
+semgrep	.*	a!b/ab/A.sh	no
+semgrep	.*	é/a b/[a]/b_test.sh	no
+semgrep	A.sh	a b/A.sh	yes
+semgrep	A.sh	x.y/web/a!b/A.sh	yes
+semgrep	A.sh	b/a/a!b/A.sh	yes
+semgrep	A.sh	A.sh	yes
+semgrep	A.sh	a!b.sh	no
+semgrep	A.sh	b/[a].sh	no
+semgrep	A.sh	ab/a b/#x.sh	no
+semgrep	a//b	a b/a/!n.sh	no
+semgrep	a//b	.hid/two.test.sh	no
+semgrep	a//b	ab/x.y/a-b.sh	no
+semgrep	../a	a/!n.sh	no
+semgrep	../a	a b/a-b/x.y/ab.sh	no
+semgrep	../a	b/A.sh	no
+semgrep	src/../a	web/a b/a-b/src.sh	no
+semgrep	src/../a	a b/b/!n.sh	no
+semgrep	src/../a	b/é.sh	no
+semgrep	a/.	b/A.sh	no
+semgrep	a/.	b/ab/a-b/a.sh	no
+semgrep	a/.	x.y/b/.hid/web.sh	no
+semgrep	***	é/a b/src/back\s.sh	yes
+semgrep	***	a/a!b/a/é.sh	yes
+semgrep	***	b/a.sh	yes
+semgrep	***	a-b/b/b.sh	yes
+semgrep	a**	a/web/web/two.test.sh	yes
+semgrep	a**	web/web/a b.sh	yes
+semgrep	a**	b/é/a/.dot.sh	yes
+semgrep	a**	a!b/b/ab.sh	yes
+semgrep	a**	[a]/.hid.sh	no
+semgrep	a**	x.y.sh	no
+semgrep	a**	b/[a]/b_test.sh	no
+semgrep	**a	src/a/web.sh	yes
+semgrep	**a	a/web/a-b/A.sh	yes
+semgrep	**a	a/a!b.sh	yes
+semgrep	**a	a b/a/web/one.sh	yes
+semgrep	**a	web/a!b/é/é.sh	no
+semgrep	**a	ab.sh	no
+semgrep	**a	web/web/a b.sh	no
+semgrep	a/**b	a/web/web/two.test.sh	yes
+semgrep	a/**b	a/web/[a].sh	yes
+semgrep	a/**b	a/a b/a-b/a b.sh	yes
+semgrep	a/**b	a/a!b/a/é.sh	yes
+semgrep	a/**b	é/a b/src/back\s.sh	no
+semgrep	a/**b	web/a!b/é/é.sh	no
+semgrep	a/**b	x.y/back\s.sh	no
+semgrep	[]a]	a b/a/!n.sh	yes
+semgrep	[]a]	a/web/[a].sh	yes
+semgrep	[]a]	a/x.y.sh	yes
+semgrep	[]a]	é/a/b/!n.sh	yes
+semgrep	[]a]	ab/.hid/[a].sh	no
+semgrep	[]a]	web/a b/a-b/src.sh	no
+semgrep	[]a]	a-b/x.y.sh	no
+semgrep	[a-]	a/web/.hid/#x.sh	yes
+semgrep	[a-]	a/web/a-b/A.sh	yes
+semgrep	[a-]	a/a!b.sh	yes
+semgrep	[a-]	[a]/.hid/a/#x.sh	yes
+semgrep	[a-]	web/[a]/.dot.sh	no
+semgrep	[a-]	x.y/ab/[a].sh	no
+semgrep	[a-]	a-b/b/b.sh	no
+semgrep	[!]a]	b/A.sh	yes
+semgrep	[!]a]	web/b/web/back\s.sh	yes
+semgrep	[!]a]	b/.dot.sh	yes
+semgrep	[!]a]	b/ab/one.sh	yes
+semgrep	[!]a]	a/web/[a].sh	no
+semgrep	[!]a]	x.y/a-b/.hid/.dot.sh	no
+semgrep	[!]a]	ab/web/.hid.sh	no
+semgrep	é.sh	b/x.y/é.sh	yes
+semgrep	é.sh	a/é.sh	yes
+semgrep	é.sh	é/é.sh	yes
+semgrep	é.sh	src/a b/a b/é.sh	yes
+semgrep	é.sh	ab/[a]/a.sh	no
+semgrep	é.sh	a!b/#x.sh	no
+semgrep	é.sh	b/b/web/[a].sh	no
+semgrep	?.sh	b/[a]/b.sh	yes
+semgrep	?.sh	b/.hid/web/a.sh	yes
+semgrep	?.sh	src/a b/a b/é.sh	yes
+semgrep	?.sh	a!b/é/é.sh	yes
+semgrep	?.sh	x.y/b/src.sh	no
+semgrep	?.sh	a!b/a b/a b/two.test.sh	no
+semgrep	?.sh	a!b/web/a b.sh	no
+semgrep	**/[ab]	b/a.sh	yes
+semgrep	**/[ab]	src/a/b_test.sh	yes
+semgrep	**/[ab]	ab/a/a!b/é.sh	yes
+semgrep	**/[ab]	a!b/a b/b/back\s.sh	yes
+semgrep	**/[ab]	web/a b/[a].sh	no
+semgrep	**/[ab]	src/ab/a.sh	no
+semgrep	**/[ab]	web/a b/a-b/src.sh	no
+semgrep	b**[ab]a ba	ab/web/.hid.sh	no
+semgrep	b**[ab]a ba	a b/b/!n.sh	no
+semgrep	b**[ab]a ba	web/a b/[a].sh	no
+semgrep	*.sh//ab	src/ab/#x.sh	no
+semgrep	*.sh//ab	b/x.y/é.sh	no
+semgrep	*.sh//ab	x.y/.dot.sh	no
+semgrep	**x.y	web/x.y/.hid/é.sh	yes
+semgrep	**x.y	ab/x.y/web.sh	yes
+semgrep	**x.y	x.y/ab/#x.sh	yes
+semgrep	**x.y	x.y/a-b/é.sh	yes
+semgrep	**x.y	é/b/A.sh	no
+semgrep	**x.y	a-b/x.y.sh	no
+semgrep	**x.y	.hid/[a]/ab/.dot.sh	no
+semgrep	/[ab]**/	a!b/b_test.sh	yes
+semgrep	/[ab]**/	a!b/a b/b/back\s.sh	yes
+semgrep	/[ab]**/	ab/x.y/b.sh	yes
+semgrep	/[ab]**/	a/web/[a].sh	yes
+semgrep	/[ab]**/	é/#x.sh	no
+semgrep	/[ab]**/	é/a-b/web/a b.sh	no
+semgrep	/[ab]**/	[a]/[a]/a/[a].sh	no
+semgrep	/**[!a].sh	A.sh	yes
+semgrep	/**[!a].sh	web.sh	yes
+semgrep	/**[!a].sh	one.sh	yes
+semgrep	/**[!a].sh	.dot.sh	yes
+semgrep	/**[!a].sh	x.y/ab/[a].sh	no
+semgrep	/**[!a].sh	.hid/back\s.sh	no
+semgrep	/**[!a].sh	b/one.sh	no
+semgrep	ab[!a][ab]\*.sh	a!b/src/.hid/x.y.sh	no
+semgrep	ab[!a][ab]\*.sh	a b/ab/[a].sh	no
+semgrep	ab[!a][ab]\*.sh	.hid/back\s.sh	no
+semgrep	**/	src/.hid/a.sh	yes
+semgrep	**/	.hid/a.sh	yes
+semgrep	**/	ab/web/.hid.sh	yes
+semgrep	**/	b/[a]/b_test.sh	yes
+semgrep	[^a]ab[^a]é	a/web/a b/é.sh	no
+semgrep	[^a]ab[^a]é	ab/.hid/[a].sh	no
+semgrep	[^a]ab[^a]é	x.y.sh	no
+semgrep	é][^a]]a	web/[a]/ab/a b.sh	no
+semgrep	é][^a]]a	[a].sh	no
+semgrep	é][^a]]a	src/é.sh	no
+semgrep	[ab]/?/	a/a/[a].sh	yes
+semgrep	[ab]/?/	b/é/src/two.test.sh	yes
+semgrep	[ab]/?/	b/a/a!b/A.sh	yes
+semgrep	[ab]/?/	a/a/#x.sh	yes
+semgrep	[ab]/?/	a/web/web/two.test.sh	no
+semgrep	[ab]/?/	ab/b_test.sh	no
+semgrep	[ab]/?/	a-b/src/back\s.sh	no
+semgrep	[!a]*.sh?	ab/a/a!b/é.sh	no
+semgrep	[!a]*.sh?	a b.sh	no
+semgrep	[!a]*.sh?	x.y/b/.hid/web.sh	no
+semgrep	a ba b\**	src/.hid/a.sh	no
+semgrep	a ba b\**	ab.sh	no
+semgrep	a ba b\**	.hid/a.sh	no
+semgrep	/**	src/.hid/a.sh	yes
+semgrep	/**	web/a b/[a].sh	yes
+semgrep	/**	a/[a]/b/a-b.sh	yes
+semgrep	/**	[a]/a-b.sh	yes
+semgrep	?one	a/!n.sh	no
+semgrep	?one	one.sh	no
+semgrep	?one	b/x.y/b/[a].sh	no
+semgrep	é!a b	a/src/b/.hid.sh	no
+semgrep	é!a b	src/ab/#x.sh	no
+semgrep	é!a b	a/!n.sh	no
+semgrep	b	b/a/a!b/A.sh	yes
+semgrep	b	a-b/b/[a].sh	yes
+semgrep	b	b/b_test.sh	yes
+semgrep	b	web/b/web/back\s.sh	yes
+semgrep	b	x.y/ab/#x.sh	no
+semgrep	b	ab/web/.hid.sh	no
+semgrep	b	web/[a]/.dot.sh	no
+semgrep	x.y[a-c]	a b/a-b/x.y/ab.sh	no
+semgrep	x.y[a-c]	a b/a/ab/[a].sh	no
+semgrep	x.y[a-c]	two.test.sh	no
+semgrep	\[	ab/.hid/[a].sh	no
+semgrep	\[	src/a!b.sh	no
+semgrep	\[	b/a.sh	no
+semgrep	?]	a!b/a b/a b/two.test.sh	no
+semgrep	?]	a b/a!b/.hid/two.test.sh	no
+semgrep	?]	web/[a]/.dot.sh	no
+semgrep	**/ésrc	[a]/[a]/a/[a].sh	no
+semgrep	**/ésrc	a/web/a b/é.sh	no
+semgrep	**/ésrc	x.y.sh	no
+semgrep	.testx.y	!n.sh	no
+semgrep	.testx.y	ab/.hid/[a].sh	no
+semgrep	.testx.y	[a]/src/a!b.sh	no
+semgrep	srcx.y][^a]/	a/a/#x.sh	no
+semgrep	srcx.y][^a]/	src/a!b.sh	no
+semgrep	srcx.y][^a]/	web/a b/[a].sh	no
+semgrep	a bone[a-c]	back\s.sh	no
+semgrep	a bone[a-c]	a b/a-b/x.y/ab.sh	no
+semgrep	a bone[a-c]	a/a/#x.sh	no
+semgrep	_testsrc	web/b/web/back\s.sh	no
+semgrep	_testsrc	src/a!b.sh	no
+semgrep	_testsrc	ab/!n.sh	no
+semgrep	a bab.test*.sh**	ab/x.y/two.test.sh	no
+semgrep	a bab.test*.sh**	ab/x.y/web.sh	no
+semgrep	a bab.test*.sh**	a!b/src/.hid/x.y.sh	no
+semgrep	a[ab]	x.y/ab/[a].sh	yes
+semgrep	a[ab]	ab/x.y/a-b.sh	yes
+semgrep	a[ab]	x.y/ab/#x.sh	yes
+semgrep	a[ab]	b/ab/a-b/a.sh	yes
+semgrep	a[ab]	b/a.sh	no
+semgrep	a[ab]	a b/x.y/src/two.test.sh	no
+semgrep	a[ab]	é/[a].sh	no
+semgrep	/**one	two.test.sh	no
+semgrep	/**one	a-b/a!b/!n.sh	no
+semgrep	/**one	é/ab/é/#x.sh	no
+semgrep	\.testx.y	a/[a]/b/a-b.sh	no
+semgrep	\.testx.y	b/b_test.sh	no
+semgrep	\.testx.y	a-b/[a].sh	no
+semgrep	é	é/a-b/web/a b.sh	yes
+semgrep	é	a!b/a!b/é/#x.sh	yes
+semgrep	é	é/[a].sh	yes
+semgrep	é	é/#x.sh	yes
+semgrep	é	b/web/src/A.sh	no
+semgrep	é	a/.hid/.dot.sh	no
+semgrep	é	a b/a-b/x.y/ab.sh	no
+semgrep	.a b_test#	b/a.sh	no
+semgrep	.a b_test#	.hid/[a]/a b.sh	no
+semgrep	.a b_test#	a b/A.sh	no
+semgrep	src[ab]*.sh	web/x.y/src/src.sh	no
+semgrep	src[ab]*.sh	web/a!b/é/é.sh	no
+semgrep	src[ab]*.sh	b/.dot.sh	no
+semgrep	/*.sh.testé?	a!b/é/é.sh	no
+semgrep	/*.sh.testé?	a/!n.sh	no
+semgrep	/*.sh.testé?	.hid/ab/one.sh	no
+semgrep	aba**/!	a b/a!b/.hid/two.test.sh	no
+semgrep	aba**/!	ab/a b/#x.sh	no
+semgrep	aba**/!	.hid/.hid/web/two.test.sh	no
+semgrep	.sh	b/a.sh	no
+semgrep	.sh	b/é/src/two.test.sh	no
+semgrep	.sh	src/a b/a b/é.sh	no
+semgrep	!*!	a-b/b/b.sh	no
+semgrep	!*!	a!b/é/é.sh	no
+semgrep	!*!	b/a!b/é.sh	no
+semgrep	ab	.hid/ab/two.test.sh	yes
+semgrep	ab	ab/a/a!b/é.sh	yes
+semgrep	ab	x.y/ab/[a].sh	yes
+semgrep	ab	ab/web/.hid.sh	yes
+semgrep	ab	a b/b/a b/back\s.sh	no
+semgrep	ab	a/a!b.sh	no
+semgrep	ab	a/a-b/x.y/é.sh	no
+semgrep	.sh**/	b/b/web/[a].sh	no
+semgrep	.sh**/	web/[a]/.dot.sh	no
+semgrep	.sh**/	b/a!b/é.sh	no
+semgrep	[!a]a b*.shx.y	b/x.y/é.sh	no
+semgrep	[!a]a b*.shx.y	web/web/a b.sh	no
+semgrep	[!a]a b*.shx.y	web/#x.sh	no
+semgrep	/	é/b/A.sh	no
+semgrep	/	a b/.dot.sh	no
+semgrep	/	.hid/A.sh	no
+semgrep	ab**//****	ab/a b/#x.sh	yes
+semgrep	ab**//****	ab/b_test.sh	yes
+semgrep	ab**//****	ab/é/src/b_test.sh	yes
+semgrep	ab**//****	ab/a/a!b/é.sh	yes
+semgrep	ab**//****	a/src/b/.hid.sh	no
+semgrep	ab**//****	x.y/ab/#x.sh	no
+semgrep	ab**//****	a/!n.sh	no
+semgrep	_test	é/a-b/web/a b.sh	no
+semgrep	_test	b/é/a/b_test.sh	no
+semgrep	_test	.hid/[a]/a b.sh	no
+semgrep	.sh/a b	b/[a]/b.sh	no
+semgrep	.sh/a b	a/web/a b/é.sh	no
+semgrep	.sh/a b	a/x.y.sh	no
+semgrep	.ab[!a]	x.y/ab/#x.sh	no
+semgrep	.ab[!a]	é/b/A.sh	no
+semgrep	.ab[!a]	src/é.sh	no
+semgrep	.sh_test/b*.sh	a b/a!b/.hid/a b.sh	no
+semgrep	.sh_test/b*.sh	.hid/a.sh	no
+semgrep	.sh_test/b*.sh	!n.sh	no
+semgrep	][a-c]a/*	a-b/[a].sh	no
+semgrep	][a-c]a/*	src/A.sh	no
+semgrep	][a-c]a/*	b/A.sh	no
+semgrep	#/	x.y/ab/[a].sh	no
+semgrep	#/	[a]/src/a!b.sh	no
+semgrep	#/	one.sh	no
+semgrep	/?/**/	a/web/.hid/#x.sh	yes
+semgrep	/?/**/	a/!n.sh	yes
+semgrep	/?/**/	b/a b/two.test.sh	yes
+semgrep	/?/**/	é/a/b/!n.sh	yes
+semgrep	/?/**/	web.sh	no
+semgrep	/?/**/	web/x.y/.hid/é.sh	no
+semgrep	/?/**/	src/[a].sh	no
+semgrep	x.y*.sh**//**_test	b/a!b/é.sh	no
+semgrep	x.y*.sh**//**_test	ab/a b/#x.sh	no
+semgrep	x.y*.sh**//**_test	x.y/ab/#x.sh	no
+semgrep	**/onea b!	é/[a].sh	no
+semgrep	**/onea b!	a!b/a b/a b/two.test.sh	no
+semgrep	**/onea b!	a/!n.sh	no
+semgrep	abax.y*	b/[a]/b_test.sh	no
+semgrep	abax.y*	é/src/a!b/.dot.sh	no
+semgrep	abax.y*	.hid/é.sh	no
+semgrep	*[ab]aaba	a/[a]/b/a-b.sh	no
+semgrep	*[ab]aaba	!n.sh	no
+semgrep	*[ab]aaba	x.y/b/src.sh	no
+semgrep	one	ab/x.y/web.sh	no
+semgrep	one	src/ab/a.sh	no
+semgrep	one	a-b/x.y.sh	no
+semgrep	.\b/[!a]	web/web/a b.sh	no
+semgrep	.\b/[!a]	b/a b/two.test.sh	no
+semgrep	.\b/[!a]	a/a b/é.sh	no
+semgrep	a b**/	a b/a!b/.hid/a b.sh	yes
+semgrep	a b**/	a b/a!b/.hid/two.test.sh	yes
+semgrep	a b**/	a b/b/a b/back\s.sh	yes
+semgrep	a b**/	ab/a b/#x.sh	yes
+semgrep	a b**/	web/x.y/.hid/é.sh	no
+semgrep	a b**/	two.test.sh	no
+semgrep	a b**/	ab/x.y/a-b.sh	no
+semgrep	/**/**[!a]]**/	b_test.sh	no
+semgrep	/**/**[!a]]**/	a b/a/[a]/x.y.sh	no
+semgrep	/**/**[!a]]**/	ab/x.y/b.sh	no
+semgrep	a b.sh	ab/a b.sh	yes
+semgrep	a b.sh	a/a b/a-b/a b.sh	yes
+semgrep	a b.sh	.hid/[a]/a b.sh	yes
+semgrep	a b.sh	a b.sh	yes
+semgrep	a b.sh	a-b/a!b/!n.sh	no
+semgrep	a b.sh	a/.hid/.dot.sh	no
+semgrep	a b.sh	[a]/[a].sh	no
+semgrep	x.y	x.y/web/a!b/A.sh	yes
+semgrep	x.y	a b/x.y/src/two.test.sh	yes
+semgrep	x.y	x.y/b/.hid/web.sh	yes
+semgrep	x.y	a b/a-b/x.y/ab.sh	yes
+semgrep	x.y	a/web/a-b/A.sh	no
+semgrep	x.y	b/[a]/b_test.sh	no
+semgrep	x.y	A.sh	no
+semgrep	#.*[ab]	ab/a-b/web/[a].sh	no
+semgrep	#.*[ab]	x.y/web.sh	no
+semgrep	#.*[ab]	b/ab/a-b/a.sh	no
+semgrep	!one[^a]?	.hid/b/é.sh	no
+semgrep	!one[^a]?	a b/A.sh	no
+semgrep	!one[^a]?	a!b/b_test.sh	no
+semgrep	aab/src	web/a b/[a].sh	no
+semgrep	aab/src	web/web/a b.sh	no
+semgrep	aab/src	[a]/web/a-b/b.sh	no
+semgrep	/****	é.sh	yes
+semgrep	/****	a b/a!b/.hid/two.test.sh	yes
+semgrep	/****	a.sh	yes
+semgrep	/****	x.y/web/a!b/A.sh	yes
+semgrep	.test	ab/é/src/b_test.sh	no
+semgrep	.test	a b/a/!n.sh	no
+semgrep	.test	a!b.sh	no
+semgrep	#**src	web/[a]/ab/a b.sh	no
+semgrep	#**src	a!b/#x.sh	no
+semgrep	#**src	ab/b_test.sh	no
+semgrep	\[!a]\[one	a b/a/web/one.sh	no
+semgrep	\[!a]\[one	A.sh	no
+semgrep	\[!a]\[one	web/a!b/é/é.sh	no
+semgrep	src.sh/**onex.y	a!b/b/ab.sh	no
+semgrep	src.sh/**onex.y	.hid/ab/two.test.sh	no
+semgrep	src.sh/**onex.y	src/[a].sh	no
+semgrep	?x.y	[a]/src/a!b.sh	no
+semgrep	?x.y	x.y.sh	no
+semgrep	?x.y	ab/.hid/[a].sh	no
+semgrep	*asrcx.yab	é/b/A.sh	no
+semgrep	*asrcx.yab	[a].sh	no
+semgrep	*asrcx.yab	a-b/src/back\s.sh	no
+semgrep	a!	.hid/src/b/b_test.sh	no
+semgrep	a!	src/a/web.sh	no
+semgrep	a!	src/a/x.y/x.y.sh	no
+semgrep	bx.y[ab]	a b/.dot.sh	no
+semgrep	bx.y[ab]	é/b/A.sh	no
+semgrep	bx.y[ab]	ab/a-b/[a].sh	no
+semgrep	**/ab[ab]	web/a!b/é/é.sh	no
+semgrep	**/ab[ab]	a b/a!b/.hid/two.test.sh	no
+semgrep	**/ab[ab]	.dot.sh	no
+semgrep	[a-c][a-c]]a b#	ab/x.y/web.sh	no
+semgrep	[a-c][a-c]]a b#	[a]/[a]/a/[a].sh	no
+semgrep	[a-c][a-c]]a b#	a/a!b.sh	no
+semgrep	[!a]	x.y/b/.hid/web.sh	yes
+semgrep	[!a]	b/é/a/.dot.sh	yes
+semgrep	[!a]	b/b_test.sh	yes
+semgrep	[!a]	b/[a]/b.sh	yes
+semgrep	[!a]	ab/x.y/web.sh	no
+semgrep	[!a]	.hid/é.sh	no
+semgrep	[!a]	a b/a-b/x.y/back\s.sh	no
+semgrep	_testx.y	x.y/back\s.sh	no
+semgrep	_testx.y	a/!n.sh	no
+semgrep	_testx.y	a b/a/!n.sh	no
+semgrep	[b[ab]	src/src/a/.dot.sh	yes
+semgrep	[b[ab]	b/.dot.sh	yes
+semgrep	[b[ab]	é/b/back\s.sh	yes
+semgrep	[b[ab]	é/b/A.sh	yes
+semgrep	[b[ab]	src/.hid/a.sh	no
+semgrep	[b[ab]	a b/a b.sh	no
+semgrep	[b[ab]	a b/a-b/x.y/back\s.sh	no
+semgrep	_test?_testonea	.hid/é.sh	no
+semgrep	_test?_testonea	src/A.sh	no
+semgrep	_test?_testonea	a!b/x.y.sh	no
+semgrep	onea*.sh/#	a-b/[a]/.hid.sh	no
+semgrep	onea*.sh/#	é/src/#x.sh	no
+semgrep	onea*.sh/#	a-b/web/one.sh	no
+semgrep	#	b/x.y/é.sh	no
+semgrep	#	a b/a!b/.hid/two.test.sh	no
+semgrep	#	a!b/x.y.sh	no
+semgrep	!	ab.sh	no
+semgrep	!	b/A.sh	no
+semgrep	!	é/a/b/!n.sh	no
+semgrep	?	b/a b/two.test.sh	yes
+semgrep	?	a/a b/a-b/a b.sh	yes
+semgrep	?	a-b/b/.dot.sh	yes
+semgrep	?	[a]/.hid/a/#x.sh	yes
+semgrep	?	web.sh	no
+semgrep	?	a!b/src/.hid/x.y.sh	no
+semgrep	?	.hid/ab/one.sh	no
+semgrep	é*.shb]]	src/a/web.sh	no
+semgrep	é*.shb]]	x.y/.dot.sh	no
+semgrep	é*.shb]]	.hid/a.sh	no
+semgrep	/abbb	[a]/[a]/a/[a].sh	no
+semgrep	/abbb	a b/A.sh	no
+semgrep	/abbb	b/web.sh	no
+semgrep	]	two.test.sh	no
+semgrep	]	b/A.sh	no
+semgrep	]	a!b/x.y/a b.sh	no
+semgrep	[a-c]//	b/ab/one.sh	yes
+semgrep	[a-c]//	b/é/a/b_test.sh	yes
+semgrep	[a-c]//	src/a/b_test.sh	yes
+semgrep	[a-c]//	b/[a].sh	yes
+semgrep	[a-c]//	.hid/two.test.sh	no
+semgrep	[a-c]//	web/x.y/.hid/é.sh	no
+semgrep	[a-c]//	ab/a-b/web/[a].sh	no
+semgrep	.sh.test	.hid/[a]/ab/.dot.sh	no
+semgrep	.sh.test	back\s.sh	no
+semgrep	.sh.test	é/a b/[a]/b_test.sh	no
+semgrep	[!a]src*	ab/[a]/a.sh	no
+semgrep	[!a]src*	.hid/back\s.sh	no
+semgrep	[!a]src*	a b/a/!n.sh	no
+semgrep	srcone.sh	ab/x.y/two.test.sh	no
+semgrep	srcone.sh	x.y/ab/#x.sh	no
+semgrep	srcone.sh	a!b/src/.hid/x.y.sh	no
+semgrep	one.testé	é/b/back\s.sh	no
+semgrep	one.testé	a b.sh	no
+semgrep	one.testé	[a]/.hid/a/#x.sh	no
+semgrep	*[!a]a bé	x.y/.dot.sh	no
+semgrep	*[!a]a bé	b/ab/one.sh	no
+semgrep	*[!a]a bé	a!b/b/ab.sh	no
+semgrep	*.sh	a b/a!b/é.sh	yes
+semgrep	*.sh	x.y/web.sh	yes
+semgrep	*.sh	web/a!b/é/é.sh	yes
+semgrep	*.sh	ab/!n.sh	yes
+semgrep	#**._test	a/web/a-b/A.sh	no
+semgrep	#**._test	a!b/x.y.sh	no
+semgrep	#**._test	a.sh	no
+semgrep	b.shéé**	web/b/web/back\s.sh	no
+semgrep	b.shéé**	ab/x.y/web.sh	no
+semgrep	b.shéé**	a/x.y.sh	no
+semgrep	[a-c]_test	b/x.y/é.sh	no
+semgrep	[a-c]_test	.hid/a.sh	no
+semgrep	[a-c]_test	src/é.sh	no
+semgrep	]a bsrc	src/a/web.sh	no
+semgrep	]a bsrc	a!b/b/b/#x.sh	no
+semgrep	]a bsrc	é/ab/é/#x.sh	no
+semgrep	a.sh]b#	a!b.sh	no
+semgrep	a.sh]b#	ab/a!b/one.sh	no
+semgrep	a.sh]b#	.hid/é.sh	no
+semgrep	[a-c]a	[a]/a-b.sh	no
+semgrep	[a-c]a	.hid/a.sh	no
+semgrep	[a-c]a	.hid/a b/!n.sh	no
+semgrep	[a-c]	a/a-b/x.y/é.sh	yes
+semgrep	[a-c]	a/a/[a].sh	yes
+semgrep	[a-c]	a b/a/[a]/x.y.sh	yes
+semgrep	[a-c]	src/a/web.sh	yes
+semgrep	[a-c]	é.sh	no
+semgrep	[a-c]	é/ab/é/#x.sh	no
+semgrep	[a-c]	ab/.hid/[a].sh	no
+semgrep	[ab]	b/a b/two.test.sh	yes
+semgrep	[ab]	.hid/b/é.sh	yes
+semgrep	[ab]	b/web/src/A.sh	yes
+semgrep	[ab]	b/é/src/two.test.sh	yes
+semgrep	[ab]	a!b/[a]/x.y.sh	no
+semgrep	[ab]	é.sh	no
+semgrep	[ab]	é/ab/é/#x.sh	no
+semgrep	x.yx.y!?	web/a b/a-b/src.sh	no
+semgrep	x.yx.y!?	ab/x.y/two.test.sh	no
+semgrep	x.yx.y!?	a/a-b/x.y/é.sh	no
+semgrep	x.y/****.sh	x.y/back\s.sh	yes
+semgrep	x.y/****.sh	x.y/web.sh	yes
+semgrep	x.y/****.sh	x.y/.dot.sh	yes
+semgrep	x.y/****.sh	a!b/a b.sh	no
+semgrep	x.y/****.sh	a b/a/[a]/x.y.sh	no
+semgrep	x.y/****.sh	web/x.y/.hid/é.sh	no
+semgrep	.shsrc	a b/a/ab/[a].sh	no
+semgrep	.shsrc	[a].sh	no
+semgrep	.shsrc	ab.sh	no
+semgrep	x.y.a ba	ab/[a]/a.sh	no
+semgrep	x.y.a ba	b/a b/two.test.sh	no
+semgrep	x.y.a ba	a b/a/!n.sh	no
+semgrep	.**/	.hid/b/é.sh	yes
+semgrep	.**/	ab/.hid/[a].sh	yes
+semgrep	.**/	.hid/ab/one.sh	yes
+semgrep	.**/	.hid/A.sh	yes
+semgrep	.**/	src/ab/#x.sh	no
+semgrep	.**/	[a]/[a]/a/[a].sh	no
+semgrep	.**/	ab/x.y/web.sh	no
+semgrep	/*****.sh_test.test	é/src/#x.sh	no
+semgrep	/*****.sh_test.test	a/é.sh	no
+semgrep	/*****.sh_test.test	a/a!b.sh	no
+semgrep	!.testa[^a][^a]	.hid/two.test.sh	no
+semgrep	!.testa[^a][^a]	x.y/b/.hid/web.sh	no
+semgrep	!.testa[^a][^a]	.hid/[a].sh	no
+semgrep	_testab/	x.y/a-b/é.sh	no
+semgrep	_testab/	b/A.sh	no
+semgrep	_testab/	b/a b/two.test.sh	no
+semgrep	[^a]/**x.y	b/x.y/b/[a].sh	yes
+semgrep	[^a]/**x.y	b/x.y/é.sh	yes
+semgrep	[^a]/**x.y	x.y/a/ab/é.sh	no
+semgrep	[^a]/**x.y	a/a/#x.sh	no
+semgrep	[^a]/**x.y	a.sh	no
+semgrep	a bb	b/A.sh	no
+semgrep	a bb	x.y/a-b/é.sh	no
+semgrep	a bb	a!b/x.y/a b.sh	no
+semgrep	.shé#	é/a b/src/back\s.sh	no
+semgrep	.shé#	a b/a/web/one.sh	no
+semgrep	.shé#	.hid/a b/!n.sh	no
+semgrep	/!/ab!	a!b/a b/b/back\s.sh	no
+semgrep	/!/ab!	é.sh	no
+semgrep	/!/ab!	.hid/[a]/a b.sh	no
+semgrep	**/a b*.sh	ab/a b.sh	yes
+semgrep	**/a b*.sh	a b/a!b/.hid/a b.sh	yes
+semgrep	**/a b*.sh	web/[a]/ab/a b.sh	yes
+semgrep	**/a b*.sh	a b.sh	yes
+semgrep	**/a b*.sh	x.y/.dot.sh	no
+semgrep	**/a b*.sh	ab/é/src/b_test.sh	no
+semgrep	**/a b*.sh	é/src/.hid/.hid.sh	no
+semgrep	ab.test	a/x.y/a/back\s.sh	no
+semgrep	ab.test	x.y/ab/#x.sh	no
+semgrep	ab.test	a/a b/é.sh	no
+semgrep	src!	a!b/#x.sh	no
+semgrep	src!	b/[a]/b_test.sh	no
+semgrep	src!	a/x.y.sh	no
+semgrep	a	a/web/.hid/#x.sh	yes
+semgrep	a	a b/a/ab/[a].sh	yes
+semgrep	a	b/é/a/b_test.sh	yes
+semgrep	a	a/a b/é.sh	yes
+semgrep	a	a-b/ab/.dot.sh	no
+semgrep	a	a!b/a b/a b/two.test.sh	no
+semgrep	a	a!b/web/a b.sh	no
+semgrep	[!a]srcb	.hid/ab/two.test.sh	no
+semgrep	[!a]srcb	web/web/a b.sh	no
+semgrep	[!a]srcb	web/[a]/.dot.sh	no
+semgrep	x.y[ab]	ab/x.y/web.sh	no
+semgrep	x.y[ab]	é/a b/[a]/b_test.sh	no
+semgrep	x.y[ab]	a-b/b/[a].sh	no
+semgrep	#aba b/**	#x.sh	no
+semgrep	#aba b/**	b/[a]/b.sh	no
+semgrep	#aba b/**	.hid/two.test.sh	no
+semgrep	[^a]*/	web/b_test.sh	yes
+semgrep	[^a]*/	src/src/a/.dot.sh	yes
+semgrep	[^a]*/	a-b/.hid/é/x.y.sh	yes
+semgrep	[^a]*/	.hid/src/b/b_test.sh	yes
+semgrep	[^a]*/	.dot.sh	no
+semgrep	[^a]*/	ab/!n.sh	no
+semgrep	[^a]*/	a/é.sh	no
+semgrep	**/![ab]	src/a!b.sh	no
+semgrep	**/![ab]	a/web/a b/é.sh	no
+semgrep	**/![ab]	[a]/a-b.sh	no
+semgrep	#_test_test!	é/#x.sh	no
+semgrep	#_test_test!	[a].sh	no
+semgrep	#_test_test!	a!b/x.y.sh	no
+semgrep	[^a]	é/two.test.sh	yes
+semgrep	[^a]	é/ab/é/#x.sh	yes
+semgrep	[^a]	b/b_test.sh	yes
+semgrep	[^a]	a!b/a!b/é/#x.sh	yes
+semgrep	[^a]	web/one.sh	no
+semgrep	[^a]	.hid/two.test.sh	no
+semgrep	[^a]	a/!n.sh	no
+semgrep	.testsrc/**#	web/src/a!b/A.sh	no
+semgrep	.testsrc/**#	.hid/b/é.sh	no
+semgrep	.testsrc/**#	b/b_test.sh	no
+semgrep	ab[[ab]#	ab/a!b/one.sh	no
+semgrep	ab[[ab]#	.hid/two.test.sh	no
+semgrep	ab[[ab]#	.hid/b/é.sh	no
+semgrep	a b\\one	a!b/a b.sh	no
+semgrep	a b\\one	a b/x.y/src/two.test.sh	no
+semgrep	a b\\one	x.y/back\s.sh	no
+semgrep	x.y/**	x.y/back\s.sh	yes
+semgrep	x.y/**	x.y/web/a!b/A.sh	yes
+semgrep	x.y/**	x.y/b/.hid/web.sh	yes
+semgrep	x.y/**	x.y/a/ab/é.sh	yes
+semgrep	x.y/**	b/é/src/two.test.sh	no
+semgrep	x.y/**	a!b/web/a b.sh	no
+semgrep	x.y/**	[a]/.hid/a/#x.sh	no
+semgrep	é*[ab]	a/a!b.sh	no
+semgrep	é*[ab]	[a]/src/a!b.sh	no
+semgrep	é*[ab]	[a]/[a].sh	no
+semgrep	one/**src	back\s.sh	no
+semgrep	one/**src	a b/a/web/one.sh	no
+semgrep	one/**src	web.sh	no
+semgrep	b#[a-c]a b*	[a]/#x.sh	no
+semgrep	b#[a-c]a b*	é/a b/src/back\s.sh	no
+semgrep	b#[a-c]a b*	a!b/b/ab.sh	no
+semgrep	a b.test[!a]	web/a!b/é/é.sh	no
+semgrep	a b.test[!a]	.hid/A.sh	no
+semgrep	a b.test[!a]	ab/é/src/b_test.sh	no
+semgrep	b\a[ab]	back\s.sh	no
+semgrep	b\a[ab]	a/web/web/two.test.sh	no
+semgrep	b\a[ab]	b/ab/a-b/a.sh	no
+semgrep	éone/!**/	ab/x.y/b.sh	no
+semgrep	éone/!**/	src/a/web.sh	no
+semgrep	éone/!**/	é/é.sh	no
+semgrep	/****src	src/a/web.sh	yes
+semgrep	/****src	src/ab/#x.sh	yes
+semgrep	/****src	src/[a].sh	yes
+semgrep	/****src	src/.hid/a.sh	yes
+semgrep	/****src	a/a b/a-b/a b.sh	no
+semgrep	/****src	é/a/b/!n.sh	no
+semgrep	/****src	b/.hid/#x.sh	no
+semgrep	[ab][ab]**	a-b/src/back\s.sh	yes
+semgrep	[ab][ab]**	b/ab/a-b/a.sh	yes
+semgrep	[ab][ab]**	a b/a/ab/[a].sh	yes
+semgrep	[ab][ab]**	a b/ab/[a].sh	yes
+semgrep	[ab][ab]**	b/.hid/#x.sh	no
+semgrep	[ab][ab]**	web/web/a b.sh	no
+semgrep	[ab][ab]**	[a]/src/a!b.sh	no
+semgrep	one[!a]/**#	a-b/ab/.dot.sh	no
+semgrep	one[!a]/**#	ab/a-b/web/[a].sh	no
+semgrep	one[!a]/**#	a/a!b.sh	no
+semgrep	_testsrc/	a b/a!b/.hid/a b.sh	no
+semgrep	_testsrc/	b_test.sh	no
+semgrep	_testsrc/	[a]/.hid.sh	no
+semgrep	.sh!	b/a b/two.test.sh	no
+semgrep	.sh!	a!b/é/é.sh	no
+semgrep	.sh!	x.y/back\s.sh	no
+semgrep	a bab[[ab]	[a]/.hid/a/#x.sh	no
+semgrep	a bab[[ab]	ab/x.y/two.test.sh	no
+semgrep	a bab[[ab]	src/a/x.y/x.y.sh	no
+semgrep	ba/one	x.y/.dot.sh	no
+semgrep	ba/one	a!b/é/é.sh	no
+semgrep	ba/one	a-b/b/b.sh	no
+semgrep	[a-c]/**	a/a b/a-b/a b.sh	yes
+semgrep	[a-c]/**	b/ab/a-b/a.sh	yes
+semgrep	[a-c]/**	a/web/a-b/A.sh	yes
+semgrep	[a-c]/**	a/web/.hid/#x.sh	yes
+semgrep	[a-c]/**	a-b/x.y.sh	no
+semgrep	[a-c]/**	one.sh	no
+semgrep	[a-c]/**	[a]/a-b/src/back\s.sh	no
+semgrep	!ab]/*.sh	[a].sh	no
+semgrep	!ab]/*.sh	ab/x.y/a-b.sh	no
+semgrep	!ab]/*.sh	é/é.sh	no
+semgrep	[^a].shé.	a/a!b.sh	no
+semgrep	[^a].shé.	ab/.hid/[a].sh	no
+semgrep	[^a].shé.	é/src/#x.sh	no
+semgrep	é]	é/é.sh	no
+semgrep	é]	src/[a].sh	no
+semgrep	é]	!n.sh	no
+semgrep	#[ab]\	a-b/x.y.sh	no
+semgrep	#[ab]\	web/x.y/.hid/é.sh	no
+semgrep	#[ab]\	é/src/a!b/.dot.sh	no
+semgrep	[!a]\a	a b/a!b/.hid/a b.sh	no
+semgrep	[!a]\a	src/a/x.y/x.y.sh	no
+semgrep	[!a]\a	.hid/[a]/ab/.dot.sh	no
+semgrep	*.shab/**	b/.dot.sh	no
+semgrep	*.shab/**	a b/a-b/x.y/ab.sh	no
+semgrep	*.shab/**	x.y/b/.hid/web.sh	no
+semgrep	.test[a-c][a-c]	web/x.y/.hid/é.sh	no
+semgrep	.test[a-c][a-c]	.hid/A.sh	no
+semgrep	.test[a-c][a-c]	é/a b/src/back\s.sh	no
+semgrep	/one.sh	one.sh	yes
+semgrep	/one.sh	x.y/web/a!b/A.sh	no
+semgrep	/one.sh	ab/x.y/two.test.sh	no
+semgrep	/one.sh	a-b/b/.dot.sh	no
+semgrep	**?]_test	[a]/src/a!b.sh	no
+semgrep	**?]_test	ab/.hid/[a].sh	no
+semgrep	**?]_test	src/a b/a b/é.sh	no
+semgrep	/**_test*	b_test.sh	yes
+semgrep	/**_test*	a/a-b/x.y/é.sh	no
+semgrep	/**_test*	.hid/é.sh	no
+semgrep	/**_test*	a/a b/a-b/a b.sh	no
+semgrep	src**//	a!b/src/a b.sh	yes
+semgrep	src**//	a!b/src/.hid/x.y.sh	yes
+semgrep	src**//	a/src/b/.hid.sh	yes
+semgrep	src**//	src/a b/a b/é.sh	yes
+semgrep	src**//	a/web/web/two.test.sh	no
+semgrep	src**//	a/a!b.sh	no
+semgrep	src**//	.hid/a b/!n.sh	no
+semgrep	[/**].shb	.hid/é.sh	no
+semgrep	[/**].shb	back\s.sh	no
+semgrep	[/**].shb	é/two.test.sh	no
+semgrep	#ba b?	é/ab/é/#x.sh	no
+semgrep	#ba b?	src/[a].sh	no
+semgrep	#ba b?	.hid/[a]/ab/.dot.sh	no
+semgrep	\x.y/.	.hid/[a]/ab/.dot.sh	no
+semgrep	\x.y/.	a b/A.sh	no
+semgrep	\x.y/.	.hid/b/é.sh	no
+semgrep	ab]/[a-c]	a b/a!b/.hid/a b.sh	no
+semgrep	ab]/[a-c]	a/web/web/two.test.sh	no
+semgrep	ab]/[a-c]	ab/é/one.sh	no
+semgrep	.**[a-c][^a]	a-b/a!b/!n.sh	no
+semgrep	.**[a-c][^a]	web/[a]/ab/a b.sh	no
+semgrep	.**[a-c][^a]	.hid/A.sh	no
+semgrep	#[a-c]	a!b/web/a b.sh	no
+semgrep	#[a-c]	b/é/a/b_test.sh	no
+semgrep	#[a-c]	ab/x.y/two.test.sh	no
+semgrep	[^a]#_test	a b/a b.sh	no
+semgrep	[^a]#_test	a/x.y.sh	no
+semgrep	[^a]#_test	a!b/a b/b/back\s.sh	no
+semgrep	\.sh][^a]	a/a/[a].sh	no
+semgrep	\.sh][^a]	a/web/web/two.test.sh	no
+semgrep	\.sh][^a]	.hid/.hid/web/two.test.sh	no
+semgrep	/**/***	a b/a/web/one.sh	yes
+semgrep	/**/***	src/ab/a.sh	yes
+semgrep	/**/***	web/a b/a-b/src.sh	yes
+semgrep	/**/***	é/a b/src/back\s.sh	yes
+semgrep	[a-c]éx.y/	[a]/a-b.sh	no
+semgrep	[a-c]éx.y/	a-b/b/.dot.sh	no
+semgrep	[a-c]éx.y/	b/é/a/b_test.sh	no
+semgrep	/**/.test/	web/[a]/.dot.sh	no
+semgrep	/**/.test/	a b/b/!n.sh	no
+semgrep	/**/.test/	web/b/web/back\s.sh	no
+semgrep	.test[a-c]é	x.y/x.y/x.y/[a].sh	no
+semgrep	.test[a-c]é	a b/a-b/x.y/ab.sh	no
+semgrep	.test[a-c]é	b/.hid/#x.sh	no
+semgrep	.éoneb.sh	é/two.test.sh	no
+semgrep	.éoneb.sh	ab/é/one.sh	no
+semgrep	.éoneb.sh	ab/x.y/two.test.sh	no
+semgrep	.test[!a]src.	a b/.dot.sh	no
+semgrep	.test[!a]src.	a/src/a/ab.sh	no
+semgrep	.test[!a]src.	a/a!b/a/é.sh	no
+semgrep	.sh*.sh]	b/.hid/#x.sh	no
+semgrep	.sh*.sh]	a!b/src/a b.sh	no
+semgrep	.sh*.sh]	b/[a]/b.sh	no
+semgrep	[ab].testa bsrc	two.test.sh	no
+semgrep	[ab].testa bsrc	ab/é/one.sh	no
+semgrep	[ab].testa bsrc	a b/b/!n.sh	no
+semgrep	.test#	b/.dot.sh	no
+semgrep	.test#	.hid/b/é.sh	no
+semgrep	.test#	é/é.sh	no
+semgrep	/_test/**	x.y/a-b/.hid/.dot.sh	no
+semgrep	/_test/**	a b/a/web/one.sh	no
+semgrep	/_test/**	b/é/src/two.test.sh	no
+semgrep	x.y[ab]._test**	b/a!b/é.sh	no
+semgrep	x.y[ab]._test**	b/ab/one.sh	no
+semgrep	x.y[ab]._test**	two.test.sh	no
+semgrep	.sh/***	!n.sh	no
+semgrep	.sh/***	[a]/one.sh	no
+semgrep	.sh/***	a b/a b.sh	no
+semgrep	]one	ab/x.y/a-b.sh	no
+semgrep	]one	x.y/ab/[a].sh	no
+semgrep	]one	.hid/back\s.sh	no
+semgrep	**/é\**	a!b/ab/A.sh	no
+semgrep	**/é\**	!n.sh	no
+semgrep	**/é\**	.hid/a b/!n.sh	no
+semgrep	one.**/[ab]**/	src/a/x.y/x.y.sh	no
+semgrep	one.**/[ab]**/	a!b/x.y.sh	no
+semgrep	one.**/[ab]**/	b/a/a!b/A.sh	no
+semgrep	x.y\?b**	x.y/web/a!b/A.sh	no
+semgrep	x.y\?b**	a/web/a-b/A.sh	no
+semgrep	x.y\?b**	ab/a b/#x.sh	no
+semgrep	/**éa/	b/[a]/b.sh	no
+semgrep	/**éa/	a!b/b/b/#x.sh	no
+semgrep	/**éa/	a!b/a b/b/back\s.sh	no
+semgrep	é/oneone	a-b/b/b.sh	no
+semgrep	é/oneone	a!b/a b/b/back\s.sh	no
+semgrep	é/oneone	a/[a]/b/a-b.sh	no
+semgrep	**.test*[!a]	b/a b/two.test.sh	yes
+semgrep	**.test*[!a]	é/two.test.sh	yes
+semgrep	**.test*[!a]	a!b/a b/a b/two.test.sh	yes
+semgrep	**.test*[!a]	a b/a!b/.hid/two.test.sh	yes
+semgrep	**.test*[!a]	ab/a b/#x.sh	no
+semgrep	**.test*[!a]	ab/.hid/[a].sh	no
+semgrep	**.test*[!a]	a-b/b/[a].sh	no
+semgrep	/**_testoneone**	x.y.sh	no
+semgrep	/**_testoneone**	.hid/two.test.sh	no
+semgrep	/**_testoneone**	web/a b/a-b/src.sh	no
+semgrep	_testa b**]	b/b/web/[a].sh	no
+semgrep	_testa b**]	ab/a-b/[a].sh	no
+semgrep	_testa b**]	a/web/a b/é.sh	no
+semgrep	_test#one[ab]	a b/a-b/x.y/ab.sh	no
+semgrep	_test#one[ab]	a!b/x.y/a b.sh	no
+semgrep	_test#one[ab]	b/ab/one.sh	no
+semgrep	?*\[ab]	ab/.hid/[a].sh	no
+semgrep	?*\[ab]	.hid/a.sh	no
+semgrep	?*\[ab]	[a]/a-b.sh	no
+semgrep	_test\/[a-c]é	a b/b/!n.sh	no
+semgrep	_test\/[a-c]é	ab/a!b/one.sh	no
+semgrep	_test\/[a-c]é	[a]/a-b/src/back\s.sh	no
+semgrep	./?/**	é/a-b/web/a b.sh	yes
+semgrep	./?/**	é/[a].sh	yes
+semgrep	./?/**	a/x.y/a/back\s.sh	yes
+semgrep	./?/**	é/é.sh	yes
+semgrep	./?/**	a!b/a b/b/back\s.sh	no
+semgrep	./?/**	ab/a-b/[a].sh	no
+semgrep	./?/**	web/web/back\s.sh	no
+semgrep	bx.y//**	x.y/ab/#x.sh	no
+semgrep	bx.y//**	b/a b/two.test.sh	no
+semgrep	bx.y//**	b/é/src/two.test.sh	no
+semgrep	*src!_test	web/a!b/é/é.sh	no
+semgrep	*src!_test	[a]/[a]/a/[a].sh	no
+semgrep	*src!_test	a!b/a b/a b/two.test.sh	no
+semgrep	[^a]!	ab/!n.sh	no
+semgrep	[^a]!	x.y/b/.hid/web.sh	no
+semgrep	[^a]!	.dot.sh	no
+semgrep	one**	[a]/one.sh	yes
+semgrep	one**	one.sh	yes
+semgrep	one**	a b/a/web/one.sh	yes
+semgrep	one**	b/ab/one.sh	yes
+semgrep	one**	ab/a/a!b/é.sh	no
+semgrep	one**	.hid/[a].sh	no
+semgrep	one**	a/src/a/ab.sh	no
+semgrep	é!#	x.y/a/ab/é.sh	no
+semgrep	é!#	.hid/[a]/a b.sh	no
+semgrep	é!#	web/[a]/ab/a b.sh	no
+semgrep	!é	a/a b/é.sh	no
+semgrep	!é	b/x.y/b/[a].sh	no
+semgrep	!é	ab/[a]/a.sh	no
+semgrep	#[a-c][^a]\one	b/one.sh	no
+semgrep	#[a-c][^a]\one	b/a!b/é.sh	no
+semgrep	#[a-c][^a]\one	one.sh	no
+semgrep	one**#	x.y/web/a!b/A.sh	no
+semgrep	one**#	x.y/b/.hid/web.sh	no
+semgrep	one**#	ab/a-b/[a].sh	no
+semgrep	?[ab].sh.sh!	b/.hid/web/a.sh	no
+semgrep	?[ab].sh.sh!	src/ab/#x.sh	no
+semgrep	?[ab].sh.sh!	x.y/b/src.sh	no
+semgrep	_test![^a]	src/[a].sh	no
+semgrep	_test![^a]	x.y/a-b/.hid/.dot.sh	no
+semgrep	_test![^a]	.hid/two.test.sh	no
+semgrep	.shsrc**	b_test.sh	no
+semgrep	.shsrc**	a b/a-b/x.y/back\s.sh	no
+semgrep	.shsrc**	ab/web/.hid.sh	no
+semgrep	/**#[]**/	a/x.y.sh	no
+semgrep	/**#[]**/	src/é.sh	no
+semgrep	/**#[]**/	.hid/[a].sh	no
+semgrep	**/]	x.y/a/ab/é.sh	no
+semgrep	**/]	b/é.sh	no
+semgrep	**/]	a!b/a!b/é/#x.sh	no
+semgrep	_test[!a]x.y	a-b/web/one.sh	no
+semgrep	_test[!a]x.y	a-b/x.y.sh	no
+semgrep	_test[!a]x.y	[a]/#x.sh	no
+semgrep	[ab][ab]	.hid/ab/one.sh	yes
+semgrep	[ab][ab]	a!b/ab/A.sh	yes
+semgrep	[ab][ab]	ab/é/one.sh	yes
+semgrep	[ab][ab]	src/ab/#x.sh	yes
+semgrep	[ab][ab]	a/src/a/ab.sh	no
+semgrep	[ab][ab]	.hid/.hid/web/two.test.sh	no
+semgrep	[ab][ab]	a/[a]/b/a-b.sh	no
+semgrep	**/éx.yab	é/#x.sh	no
+semgrep	**/éx.yab	a!b/x.y.sh	no
+semgrep	**/éx.yab	[a].sh	no
+semgrep	.sh#*.test	.hid/a.sh	no
+semgrep	.sh#*.test	é/src/#x.sh	no
+semgrep	.sh#*.test	[a]/[a].sh	no
+semgrep	\éone[a-c]*.sh	a b/.dot.sh	no
+semgrep	\éone[a-c]*.sh	a!b/x.y/a b.sh	no
+semgrep	\éone[a-c]*.sh	a/web/.hid/#x.sh	no
+semgrep	[^a]#bone	one.sh	no
+semgrep	[^a]#bone	ab/x.y/b.sh	no
+semgrep	[^a]#bone	ab/a b/#x.sh	no
+semgrep	_testé*	!n.sh	no
+semgrep	_testé*	x.y/a-b/.hid/.dot.sh	no
+semgrep	_testé*	ab/a b.sh	no
+semgrep	[^a].?.	ab/!n.sh	no
+semgrep	[^a].?.	a b/x.y/src/two.test.sh	no
+semgrep	[^a].?.	é/src/#x.sh	no
+semgrep	é?ab	web/x.y/.hid/é.sh	no
+semgrep	é?ab	b/é/a/b_test.sh	no
+semgrep	é?ab	a!b/ab/A.sh	no
+semgrep	_testa bx.ysrc	x.y/a/ab/é.sh	no
+semgrep	_testa bx.ysrc	web/a b/[a].sh	no
+semgrep	_testa bx.ysrc	a/a-b/x.y/é.sh	no
+semgrep	.test[a-c]a b_testb	ab/[a]/a.sh	no
+semgrep	.test[a-c]a b_testb	a/a-b/x.y/é.sh	no
+semgrep	.test[a-c]a b_testb	[a]/src/a!b.sh	no
+semgrep	bb	x.y/b/.hid/web.sh	no
+semgrep	bb	src/A.sh	no
+semgrep	bb	é/#x.sh	no
+semgrep	*.sh_test_test	ab.sh	no
+semgrep	*.sh_test_test	a-b/.hid/é/x.y.sh	no
+semgrep	*.sh_test_test	[a]/a-b/src/back\s.sh	no
+semgrep	[ab]éa b	a!b/b/ab.sh	no
+semgrep	[ab]éa b	a/!n.sh	no
+semgrep	[ab]éa b	a/a b/a-b/a b.sh	no
+semgrep	ab**	ab/a-b/[a].sh	yes
+semgrep	ab**	a b/a/ab/[a].sh	yes
+semgrep	ab**	ab.sh	yes
+semgrep	ab**	ab/é/one.sh	yes
+semgrep	ab**	a!b/b/b/#x.sh	no
+semgrep	ab**	a-b/[a]/.hid.sh	no
+semgrep	ab**	[a]/#x.sh	no
+semgrep	**.shsrca b**/	src/a/b_test.sh	no
+semgrep	**.shsrca b**/	src/a!b.sh	no
+semgrep	**.shsrca b**/	web/a.sh	no
+semgrep	*	-b./aabab/a/-b	yes
+semgrep	*	.a/-ba/abab/..b	yes
+semgrep	*	a	yes
+semgrep	*	a/.bb/ab-	yes
+semgrep	*	aab/ababb	yes
+semgrep	*	ab	yes
+semgrep	*	ab/-	yes
+semgrep	*	ab/-a/aba	yes
+semgrep	*	abb/.a/b--	yes
+semgrep	*	abb/aba-	yes
+semgrep	*	b.ab	yes
+semgrep	*	b/abb/.ab/ab	yes
+semgrep	**	.ab/a/a-b/-	yes
+semgrep	**	a	yes
+semgrep	***/	ab/b/abab	yes
+semgrep	***/	ba/a	yes
+semgrep	***/*	a/b	yes
+semgrep	***/**/*	a	no
+semgrep	***/*/?**/	a/b	no
+semgrep	***/*?**	ab/a/aba	yes
+semgrep	***/?	abb/a/b	yes
+semgrep	***/b	b/a/b	no
+semgrep	**/*	babb	yes
+semgrep	**/***/	bab/-./-	yes
+semgrep	**/**/**/.	aab/ab.	no
+semgrep	**/**/?	a/a/b	yes
+semgrep	**/**/b??**/	a-ab	no
+semgrep	**/*/**	.ab/ab/b	yes
+semgrep	**/*/*/	ab/ab	no
+semgrep	**/*a*?b	b/a/abb	yes
+semgrep	**/*a/.*	b/a/aa/.a	yes
+semgrep	**/*aa	a/aaa	yes
+semgrep	**/*b/***	a/ab/a/ba	yes
+semgrep	**/.	-/.a-/ab	no
+semgrep	**/.ab?	a/.abb	yes
+semgrep	**/.b/**.	b/a/.b/a/b.	no
+semgrep	**/?/	a.	no
+semgrep	**/?a*	b/a/baab	yes
+semgrep	**/a	a/a	yes
+semgrep	**/a	b/a/a	yes
+semgrep	**/a****/	b/a/aa/bb/a	yes
+semgrep	**/a*?a	aabba	yes
+semgrep	**/a/?/	a/a/b	yes
+semgrep	**/a/a	a/a	yes
+semgrep	**/aa.b/**	ab..	no
+semgrep	**/abb	abb	yes
+semgrep	**/b	a/b	yes
+semgrep	**/b.**/.	b..	no
+semgrep	**/b/	b	no
+semgrep	**/b/**	a/b/a/b	yes
+semgrep	**/b?	bb	yes
+semgrep	**/b?/?	-aa/ab	no
+semgrep	**a	a/ba	yes
+semgrep	*.**/	ab.a	no
+semgrep	*.*.*?	..b	yes
+semgrep	*./**/.	ab/-	no
+semgrep	*.?.**/	.b.b/a	yes
+semgrep	*/	a	no
+semgrep	*/*	a	no
+semgrep	*/**	a	no
+semgrep	*/**	a/a/b	yes
+semgrep	*/**	ab/a/b	yes
+semgrep	*/***?*	b/bb/ab.-	yes
+semgrep	*/**.	a/a.	yes
+semgrep	*/**/a*	aa/bab/a.ab/ab.-	yes
+semgrep	*/**/b/**	a/b/a	yes
+semgrep	*/**?/***/	abb	no
+semgrep	*/*/****/?	-b/ab	no
+semgrep	*/.a/**a	ab/.a/a/ba	yes
+semgrep	*/?.	ab/b.	yes
+semgrep	*/??/*	a/bb/a	yes
+semgrep	*/b.	ab/b.	yes
+semgrep	*/b/	ab/b	no
+semgrep	*?	b	yes
+semgrep	*?	b.b/b.b/b/ab	yes
+semgrep	*?**/**	bb/a/a/b	yes
+semgrep	*?/*	-.-/.ab/-abb/bb	yes
+semgrep	*?/**	ab/a	yes
+semgrep	*?/**/**	b/a/b	yes
+semgrep	*?b	bb	yes
+semgrep	*a	b/a/b/a.ab	yes
+semgrep	*a	ba/aa/-aba	yes
+semgrep	*a?	abab	yes
+semgrep	*aa	aa	yes
+semgrep	*ab	ab	yes
+semgrep	*b**/aa?	abbb/a/aab	no
+semgrep	*b/**.a	b/a.a	yes
+semgrep	*b/**/*?	abb/a/abb	yes
+semgrep	*b/**/b.	abb/a/b.	yes
+semgrep	*b/**a	abab	no
+semgrep	*bb**/a	abbb/a/a	yes
+semgrep	.	.ab/.ab.	no
+semgrep	.	abab/-b/...	no
+semgrep	.***/	-/ab-/a	no
+semgrep	.***/	.abb/a	yes
+semgrep	.**/	.a	no
+semgrep	.**/b?/b	-aa/ab../ab-	no
+semgrep	.*/	b	no
+semgrep	.*?	.abb	yes
+semgrep	.*a*	aabab	no
+semgrep	.*b/**	.abb/a/b	yes
+semgrep	.*b/****/	-./bbb/b	no
+semgrep	..	-/-/aba/-	no
+semgrep	..*?	..abb	yes
+semgrep	...*	...a	yes
+semgrep	./	b/a	no
+semgrep	./**	--	yes
+semgrep	./.?/	-ab/ab/.b	no
+semgrep	./a/**/?	b-a/b./.-a	no
+semgrep	.?	a.ab/-b/-b	no
+semgrep	.?	abb/a/b.b	no
+semgrep	.?	b/---/.ab/abb-	no
+semgrep	.?/	.b	no
+semgrep	.a	.a	yes
+semgrep	.a**b	.aa/bb	no
+semgrep	.a*/**ba	.aab/a/bba	no
+semgrep	.a*?	ababa/a	no
+semgrep	.a/**	.a/a	yes
+semgrep	.a/ab	aab/-abab/abab/-	no
+semgrep	.aa	.aa	yes
+semgrep	.aa./a	ab./b/aba	no
+semgrep	.ab**/	.ab	no
+semgrep	.ab/**	.ab/a/b	yes
+semgrep	.ab?	.ab./abb-	yes
+semgrep	.b	.b	yes
+semgrep	.b**/.a?	.b.ab	no
+semgrep	.b.b	b/.ab/-/-b	no
+semgrep	.b/a	b/a/--/-.	no
+semgrep	.b/b?	.b/bb	yes
+semgrep	.ba/	.ba	no
+semgrep	/	--a	no
+semgrep	/	-/..b/abb	no
+semgrep	/	.ab	no
+semgrep	/	.b/abb	no
+semgrep	/	a	no
+semgrep	/	a-/aab/a.b/ab.	no
+semgrep	/	a-a/-./-./.b	no
+semgrep	/	aab/b	no
+semgrep	/	ab-/abab/-/b	no
+semgrep	/	ababa	no
+semgrep	/	abbab/--	no
+semgrep	/	b/ab--/a	no
+semgrep	/	bab	no
+semgrep	/*	a	yes
+semgrep	/*	abab	yes
+semgrep	/**	-./.ab/-b/aab	yes
+semgrep	/**	a	yes
+semgrep	/**	a/b	yes
+semgrep	/**	b--/..ab/.bab/a-	yes
+semgrep	/**	babab/bab./-..	yes
+semgrep	/**	bb/-b/b-.	yes
+semgrep	/***	a/b	yes
+semgrep	/***	a/bab	yes
+semgrep	/***	aab	yes
+semgrep	/***	b-/aa/a/--a	yes
+semgrep	/****	aa	yes
+semgrep	/****/	a/ba	yes
+semgrep	/****/	aa	no
+semgrep	/****/?	a/bb/a/b	no
+semgrep	/****/?/**	b-/-/.b./b	yes
+semgrep	/****/a	ab/a/a	yes
+semgrep	/****/b	a/ba/b	no
+semgrep	/***/*	.bab/ab	yes
+semgrep	/***/**/**./	aba/a/a.	no
+semgrep	/***?	a/babb	yes
+semgrep	/***a/aa	aaa/aa	yes
+semgrep	/**.	a.	yes
+semgrep	/**./**b	a/b./a/bb	no
+semgrep	/**.b	a.b	yes
+semgrep	/**.b?/	ab.ab/.aab	no
+semgrep	/**/*	b/a	yes
+semgrep	/**/*	b/a/a	yes
+semgrep	/**/*	b/a/ab	yes
+semgrep	/**/**	a/b	yes
+semgrep	/**/**	abab.	yes
+semgrep	/**/***	b/a/a/bab	yes
+semgrep	/**/****/	b/a/ab/a	yes
+semgrep	/**/**./a	b--/a.a	no
+semgrep	/**/**/***	b/a/b/a/aab	yes
+semgrep	/**/**/**/*	a/a/a/ab	yes
+semgrep	/**/**/**/?/	abab	no
+semgrep	/**/**/./?	ababb/a.	no
+semgrep	/**/**/??	ab.	no
+semgrep	/**/**/a	b/a/b/a/a	yes
+semgrep	/**/**?/	a/ab	yes
+semgrep	/**/**a	a/ba	yes
+semgrep	/**/**a/**/*	a/a/ba/a/ab	yes
+semgrep	/**/*/**./**	a/a./a	yes
+semgrep	/**/.a	a/.a	yes
+semgrep	/**/?	b/a/b	yes
+semgrep	/**/a	b/a/a	yes
+semgrep	/**/ab	b/a/ab	yes
+semgrep	/**/b/	-ab/..a/ab/ab	no
+semgrep	/**/b/**?	b/a/bb	yes
+semgrep	/**/b/b.	b/a/b/b.	yes
+semgrep	/**/b?	a/bb	yes
+semgrep	/**/ba.a	ba.a	yes
+semgrep	/**?	ab	yes
+semgrep	/**?.	ab	no
+semgrep	/**?/	ab	no
+semgrep	/**?/**	a/bb/a/b	yes
+semgrep	/**?/**/**a	a/bb/a/a/ba	yes
+semgrep	/**?a.	a/ba/bbb	no
+semgrep	/**?b*/	ab/.ab	yes
+semgrep	/**a	a/ba	yes
+semgrep	/**a	aa	yes
+semgrep	/**a*	ba/a/--/aab	yes
+semgrep	/**a**/	a/baa	yes
+semgrep	/**a**/	aa	no
+semgrep	/**a**/	aab/a	yes
+semgrep	/**a*/	a/baa	yes
+semgrep	/**a*a	-/.aab/ababb	no
+semgrep	/**a/	aa	no
+semgrep	/**a/	ab./a/ba	no
+semgrep	/**a/****/a	aa/ab/a/a	yes
+semgrep	/**a/*.	aa/ab.	yes
+semgrep	/**a?bb/	a/babbb	no
+semgrep	/**ab/b/**	aab/b/a	yes
+semgrep	/**b	a/b.a/-b	no
+semgrep	/**b	ab	yes
+semgrep	/**b./**	a./bab/-.	no
+semgrep	/**b/*/**	ab/ab/a	yes
+semgrep	/*/**/*b	a/b	yes
+semgrep	/*/?..	a/b..	yes
+semgrep	/*a	aba	yes
+semgrep	/.	aaa	no
+semgrep	/..?	b-	no
+semgrep	/.?./	..-/.b/ab	no
+semgrep	/.???	.bbb	yes
+semgrep	/.b*/**	a-	no
+semgrep	/?	b	yes
+semgrep	/?**/	.-/-a./b./-.	yes
+semgrep	/?*.a	ba.a	yes
+semgrep	/?*?	babb	yes
+semgrep	/?*?ab	babab	yes
+semgrep	/?.	-ab	no
+semgrep	/?.	b.	yes
+semgrep	/?/**	b/a	yes
+semgrep	/?/*a**/	b/aaa	no
+semgrep	/?/.?	ab/b.b	no
+semgrep	/?/a/**/**	b/a/a/a	yes
+semgrep	/??	bb	yes
+semgrep	/??..?	bb..b	yes
+semgrep	/?aa	baa	yes
+semgrep	/?bb**	bbba/b	yes
+semgrep	/?bb*?	bbbab	yes
+semgrep	/a	a	yes
+semgrep	/a	abab/b/a	no
+semgrep	/a**/**/?**/	aa/a/ba	yes
+semgrep	/a.*a	a/abaab/bba	no
+semgrep	/a.?	a.b	yes
+semgrep	/a/**b	a/ab	yes
+semgrep	/a/b	a/b	yes
+semgrep	/a?	ab	yes
+semgrep	/aa/	--	no
+semgrep	/b	b	yes
+semgrep	/b*	ba	yes
+semgrep	/b*	bab	yes
+semgrep	/b**/.ba	ba/.ba	yes
+semgrep	/b**/?b	b./--/.aab	no
+semgrep	/b.a*	b.aab	yes
+semgrep	/b/**	b/a	yes
+semgrep	/b/.?**/	-.-/ba	no
+semgrep	/b/b/	a./-ba	no
+semgrep	/b?	bb	yes
+semgrep	/b?.*?	bb.b	yes
+semgrep	/ba	ba	yes
+semgrep	/ba**/	ba	no
+semgrep	/bb/**/*	ab/bab-	no
+semgrep	?	--/abba/b	yes
+semgrep	?	-ab	no
+semgrep	?	.ab-/ba/--	no
+semgrep	?	a	yes
+semgrep	?	ab	no
+semgrep	?	ab/aaba/.-	no
+semgrep	?	ab/bb/abbb	no
+semgrep	?	b	yes
+semgrep	?*	aabab	yes
+semgrep	?*	bab	yes
+semgrep	?**/	b	no
+semgrep	?**/**/a	ba/a/a	yes
+semgrep	?**/.*?**/	bb/a/.bb/a	no
+semgrep	?**/a/	ba/a	no
+semgrep	?**a	ba/ba	yes
+semgrep	?*.?	bab.b	yes
+semgrep	?*/.	.-b/---/b/abaab	no
+semgrep	?*/??	b/bb	yes
+semgrep	?*a/**?	baba/a/bb	yes
+semgrep	?*b*b	bbb	yes
+semgrep	?*b/b*	bb/b	yes
+semgrep	?.	b.	yes
+semgrep	?../*	-./a	no
+semgrep	?./*?	b./abb	yes
+semgrep	?.?	b.b	yes
+semgrep	?.?**/b/	b.bb/a/b	no
+semgrep	?.a/**b	b.a/a/bb	no
+semgrep	?/	abaab/.a/aba	no
+semgrep	?/**	b/a	yes
+semgrep	?/***	b/aa	yes
+semgrep	?/***?	b/a/bb	yes
+semgrep	?/**./	b/a.	no
+semgrep	?/**/a/	b/a	no
+semgrep	?/**/a/	b/a/a	yes
+semgrep	?/**?/	.abab/a/-.	no
+semgrep	?/**a	b/aa	yes
+semgrep	?/?*/?	b/b/b	yes
+semgrep	?/a	b/a	yes
+semgrep	?/b	b/b	yes
+semgrep	?/b*	b/bab	yes
+semgrep	?/b.	b/b.	yes
+semgrep	?/baa	b/baa	yes
+semgrep	??	bb	yes
+semgrep	??*	.aba/abab/abab/-b	yes
+semgrep	??/	bb	no
+semgrep	??a	bba	yes
+semgrep	??b**/?**/	a/aa	no
+semgrep	?a**/a	baa/a	yes
+semgrep	?a.	a-/abb/.b/.-	no
+semgrep	?a.	ab/ab./abb	no
+semgrep	?a.**/*	ba.b/a/a	yes
+semgrep	?a/	ba	no
+semgrep	?a/?	aab./b.ab/-	no
+semgrep	?ab	bab	yes
+semgrep	?aba	ab/b/b	no
+semgrep	?b	bb	yes
+semgrep	?b***/	.a/.ab-/-ab	no
+semgrep	?b**/*	bbb/a/a	yes
+semgrep	?b*a	bbaa	yes
+semgrep	?b/	bb	no
+semgrep	?b/?	bb/b	yes
+semgrep	a	.b/ba/-/aab	no
+semgrep	a	a	yes
+semgrep	a	a/-	yes
+semgrep	a	aa	no
+semgrep	a	aab/aba	no
+semgrep	a	ab	no
+semgrep	a	ab../.a/.ab	no
+semgrep	a	ab/.--/a.ab/a-b	no
+semgrep	a	b./ab	no
+semgrep	a	b/-	no
+semgrep	a	ba/ab/-b/ab-	no
+semgrep	a	bab	no
+semgrep	a	bab/abb	no
+semgrep	a*	aa	yes
+semgrep	a***/?/	aab/a/b	yes
+semgrep	a**/	ab/a	yes
+semgrep	a**/*b/	b.	no
+semgrep	a**/b*?b	a./a/b.ab/.--	no
+semgrep	a*.??*	a.bb	yes
+semgrep	a.	a.	yes
+semgrep	a..	a..	yes
+semgrep	a.?/a/**	aab/babab/ab	no
+semgrep	a.b/	.-/b	no
+semgrep	a/**	a/a/b	yes
+semgrep	a/****./**	a/a/ba/b./a/b	no
+semgrep	a/***a**/*	a/aaaa/a	yes
+semgrep	a/**.***/a	a/a/b.ab/a/a	no
+semgrep	a/**..	a/a..	yes
+semgrep	a/**.aa	a/a.aa	yes
+semgrep	a/**?	a/ab	yes
+semgrep	a/**a	a/a/ba	yes
+semgrep	a/**a*	a/aaab	yes
+semgrep	a/*..	-	no
+semgrep	a/.**/	.ab-/a..	no
+semgrep	a/.a	ab/abb/-ab	no
+semgrep	a/.a	bb	no
+semgrep	a/.a*/	.a./aba/-	no
+semgrep	a/?***/	a/bab/a	yes
+semgrep	a/a	a/a	yes
+semgrep	a/a./**?	a/a./ab	yes
+semgrep	a/aa*/	-./ab/-b/-.a	no
+semgrep	a/b	a/b	yes
+semgrep	a/b*	a/b	yes
+semgrep	a/b/**.a	a/b/a.a	yes
+semgrep	a/b/**a/	-	no
+semgrep	a?	ab	yes
+semgrep	a?	ababab/-.a	no
+semgrep	a?	abb/ab/-a	yes
+semgrep	a?**/.a/	ab.a	no
+semgrep	a?.	ab.	yes
+semgrep	a?./**/**a	aa.	no
+semgrep	a?/**.	ab/a/b.	no
+semgrep	a?/ab/**	ab/ab/a/b	yes
+semgrep	a?a	aba	yes
+semgrep	aa	aa	yes
+semgrep	aa**/	aa	no
+semgrep	aa*?	aaab	yes
+semgrep	aa./**/**?	aa./a/ab	yes
+semgrep	aa/.**/.	.-/abb	no
+semgrep	aaa/	aaa	no
+semgrep	aab	..b/--.	no
+semgrep	aab	aab	yes
+semgrep	ab	aab/.ab/-b./-	no
+semgrep	ab	ab	yes
+semgrep	ab	b	no
+semgrep	ab***/b	abaa/b	yes
+semgrep	ab*b/b	.-	no
+semgrep	ab/**/**	ab/a/b	yes
+semgrep	aba	aba	yes
+semgrep	b	abab./.ab/b	yes
+semgrep	b*	.abb/a/a-a	no
+semgrep	b*	b	yes
+semgrep	b**/	-b/ba/.abb/ab-a	yes
+semgrep	b**/	.aab/-/.a-/-	no
+semgrep	b**/*	ba/a	yes
+semgrep	b**/*/**?	--/babab	no
+semgrep	b**/*/b	aab/-/-/bb	no
+semgrep	b**/..?	ba/..b	yes
+semgrep	b**/a/**a*	ba/aaab	no
+semgrep	b*b?	babb	yes
+semgrep	b.	b.	yes
+semgrep	b.**/	b.	no
+semgrep	b..	b..	yes
+semgrep	b./	b.	no
+semgrep	b./****/b/**	b./ab/a	no
+semgrep	b.?a/	b.ba	no
+semgrep	b.a**/?/**	-/bbb	no
+semgrep	b/	a	no
+semgrep	b/	b	no
+semgrep	b/*	b/ab	yes
+semgrep	b/**	b/a/b	yes
+semgrep	b/****/**/*	b/aa	no
+semgrep	b/***.b	ab/---/ab	no
+semgrep	b/**.	b/a/b.	no
+semgrep	b/**/**	b/a/a	yes
+semgrep	b/**?	.aa	no
+semgrep	b/**b	b/ab	yes
+semgrep	b/*./b	b/ab./b	yes
+semgrep	b/.**/a*	aabb/-ab.	no
+semgrep	b/?**/a	b/ba	no
+semgrep	b/a	ba./a-ab/a/b.b	no
+semgrep	b/ab*/**	aab/bab/--a/abb	no
+semgrep	b?.a	bb.a	yes
+semgrep	b?/**	bb/a	yes
+semgrep	b?b**/	bbbb/a	yes
+semgrep	ba/	ba	no
+semgrep	ba/**	ba/a/b	yes
+semgrep	ba/b?/	bb/ab../ab	no
+semgrep	bb	bb	yes
+semgrep	bb?	bbb	yes
+semgrep	bb?ba	ab-ab	no
+semgrep	bba.	bba.	yes

@@ -1,0 +1,194 @@
+// Who reads a document. One that code reads is code.
+namespace tier
+
+/// Names too common to mean one file wherever they appear.
+fn is_common(name: str) -> bool {
+    match source.lower(name) { "readme.md" | "changelog.md" | "license.md" | "contributing.md" | "security.md" | "code_of_conduct.md" | "index.md" | "agents.md" | "claude.md" | "spec.md" | "notes.md" | "todo.md" | "plan.md" | "summary.md" | "report.md" | "design.md" | "vision.md" | "skill.md" => true, _ => false }
+}
+/// Files that hold records, or list paths for a tool to skip or to show to somebody. None reads a document.
+fn is_record(path: str) -> bool {
+    match paths.ending(path) { ".jsonl" | ".ndjson" | ".csv" | ".tsv" | ".log" => return true, _ => {} }
+    let name = paths.file_name(path)
+    if name.starts_with(".") && name.ends_with("ignore") { return true }
+    match name { ".gitattributes" | ".gitleaks.toml" | "CODEOWNERS" | ".editorconfig" => true, _ => false }
+}
+
+/// Whether a file only holds data, by a list of the kinds that do. Any other may read a document: a program, a setting, or what nobody here knows.
+fn is_data(path: str) -> bool {
+    if is_media(path) { return true }
+    match source.lower(paths.ending(path)) {
+        ".zip" | ".gz" | ".tgz" | ".xz" | ".bz2" | ".zst" | ".tar" | ".br" | ".7z" => true,
+        ".docx" | ".xlsx" | ".pptx" | ".epub" | ".gltf" | ".riv" | ".hdr" | ".ktx2" | ".map" | ".snap" | ".lock" => true,
+        ".db" | ".sqlite" | ".sqlite3" | ".parquet" | ".arrow" | ".npy" | ".onnx" | ".safetensors" | ".gguf" | ".bin" | ".dat" | ".wasm" | ".pb" => true,
+        _ => false,
+    }
+}
+/// How surely a file reads a document.
+@derive(Copy, Eq, Show)
+enum Reads {
+    /// It names it, or a folder it lies in.
+    Named
+    /// It lists or opens files, and something in it could mean this one: an ending, a pattern, the bare name of a folder.
+    Perhaps
+}
+/// A document that something reads, or perhaps reads, and by which files.
+struct Read { document: str, named: Vec<str>, perhaps: Vec<str> }
+
+/// What a search for the readers of some documents came to.
+struct Readers {
+    /// Each document with a reader, in order.
+    found: Vec<Read>
+    /// The files that could not be opened, but those that only hold data. Any of them may read any document.
+    unsearched: Vec<str>
+    /// Documents that settings name, each with those settings, where nothing here reads the settings.
+    idle: Vec<(str, str)>
+}
+
+/// `own` holds the tracked files that are documents themselves: what one of those says of another is for people.
+fn document_readers(documents: Vec<str>, tracked: Vec<str>, own: Set<str>) -> Readers needs { Checkout } fails { Lost } {
+    let out = [Read { document: d.clone(), named: [], perhaps: [] } for d in documents]
+    let unsearched: Vec<str> = []
+    if documents.is_empty() { return Readers { found: [], unsearched, idle: [] } }
+    let links = Checkout.links()?
+    // A link is another path of what it leads to.
+    let known = [called(d, links) for d in documents]
+    let linked: Set<str> = Set.new()
+    for (from, _) in links { let _ = linked.insert(from.clone()) }
+    let hints = hints_of(known)
+    for path in tracked {
+        if is_record(path) || is_data(path) || own.contains(path) || linked.contains(path) { continue }
+        let bytes = match Checkout.read(path)? { .Ok(b) => b, .Err(why) => { if why == .Missing { unsearched.push(path.clone()) }; continue } }
+        // A zero byte is no text. Then only a whole name says something, in letters of one byte or of two.
+        if bytes.contains(0) {
+            let letters = [b for b in bytes if b != 0]
+            let text = source.text(letters, 0, letters.len())
+            for i in 0..documents.len() { if known[i].any({ d => text.contains(if is_common(paths.file_name(d)) { d.clone() } else { paths.file_name(d) }) }) { out[i].named.push(path.clone()) } }
+            continue
+        }
+        let text = std.text.from_utf8_lossy(bytes)
+        if !hints.any({ h => text.contains(h) }) { continue }
+        let words = words_of(path, text) catch { source.TooMuch { .. } => { unsearched.push(path.clone()); continue } }
+        for i in 0..documents.len() {
+            match words.read(path, known[i]) { .Some(.Named) => out[i].named.push(path.clone()), .Some(.Perhaps) => out[i].perhaps.push(path.clone()), .None => {} }
+        }
+    }
+    let left = settings_alone(out, tracked, own)?
+    let idle: Vec<(str, str)> = []
+    for o in out { for p in o.named { if left.contains(p) { idle.push((o.document.clone(), p.clone())) } } }
+    out = [Read { document: o.document.clone(), named: [p.clone() for p in o.named if !left.contains(p)], perhaps: o.perhaps.clone() } for o in out]
+    let found = [o.clone() for o in out if o.named.len() + o.perhaps.len() > 0]
+    found.sort_by({ a, b => a.document.cmp(b.document) })
+    Readers { found, unsearched, idle }
+}
+
+/// The settings among the readers that belong to no program here: `.release-notes.json` at the top, where no other file names it,
+/// but to pass over it, or starts a program `release-notes`. A program from outside may read them, and no test here is about that program.
+fn settings_alone(all: Vec<Read>, tracked: Vec<str>, own: Set<str>) -> Vec<str> needs { Checkout } fails { Lost } {
+    let out: Vec<str> = []
+    for o in all { for p in o.named { if !p.contains("/") && p.ends_with(".json") && p != "package.json" && !is_menu(p) && !out.contains(p) { out.push(p.clone()) } } }
+    for path in tracked {
+        if out.is_empty() { break }
+        if is_record(path) || is_data(path) || own.contains(path) { continue }
+        // One that cannot be opened is told by the search itself.
+        let text = match Checkout.read(path)? { .Ok(b) => std.text.from_utf8_lossy(b), .Err(_) => continue }
+        out = [p.clone() for p in out if p == path || !knows(path, text, p)]
+    }
+    out
+}
+/// Whether a file names these settings, or starts the program that they are named after.
+fn knows(path: str, text: str, settings: str) -> bool {
+    let program = called_for(settings)
+    if !text.contains(program) { return false }
+    let words = words_of(path, text) catch { source.TooMuch { .. } => { return true } }
+    // Of settings, only what they do not pass over. In a program, a name may stand in any text.
+    let lists = match paths.ending(path) { ".json" | ".jsonc" | ".json5" | ".toml" => true, _ => false }
+    if text.contains(settings) && (!lists || words.all.any({ w => w.text.contains(settings) })) { return true }
+    words.starts.any({ s => s == program || paths.without_ending(s) == program || s.starts_with("$program-cli") })
+}
+/// The menu of a site that a service builds from the documents in it. A page that is gone or broken breaks that site.
+fn is_menu(path: str) -> bool { match path { "docs.json" | "mint.json" => true, _ => false } }
+/// The program that settings are named after: `typedoc` for `typedoc.json`, `markdownlint` for `.markdownlintrc.json`.
+fn called_for(path: str) -> str {
+    let name = paths.without_ending(path).replace(".config", "")
+    if name.starts_with(".") { name = name[1..name.len()].clone() }
+    if name.ends_with("rc") { name = name[0..name.len() - 2].clone() }
+    name
+}
+
+/// Every path by which a document can be opened: its own, and those through links.
+fn called(document: str, links: Vec<(str, str)>) -> Vec<str> {
+    let out: Vec<str> = []
+    out.push(document.clone())
+    for (from, to) in links { if document == to { out.push(from.clone()) } else if document.starts_with("$to/") { out.push("$from/${document[to.len() + 1..document.len()]}") } }
+    out
+}
+/// One of these is in every file that could mean one of the documents. It only saves time.
+fn hints_of(known: Vec<Vec<str>>) -> Vec<str> {
+    let out: Vec<str> = []
+    // A pattern, and `%20` for a space.
+    out.push("*")
+    out.push("%20")
+    for all in known { for d in all {
+        for part in d.split("/") { out.push(paths.without_ending(part)) }
+        let ending = paths.ending(d)
+        if !ending.is_empty() { for form in [ending.clone(), "\"${ending[1..ending.len()]}\"", "'${ending[1..ending.len()]}'"] { out.push(form.clone()) } }
+    } }
+    sorted([h.clone() for h in out if !h.is_empty()])
+}
+
+/// What the words of the file at `path` say of a document with these paths.
+fn Words.read(r: Words, path: str, known: Vec<str>) -> Option<Reads> {
+    let best: Option<Reads> = .None
+    for d in known {
+        // A path may start where the program is, or in any folder above it.
+        let near: Vec<str> = []
+        let base = ""
+        for part in "${paths.folder(path)}/".split("/") {
+            if d.starts_with(base) { near.push(d[base.len()..d.len()].clone()) }
+            if part.is_empty() { break }
+            base = "$base$part/"
+        }
+        for w in r.all { match w.means(d, near, r) { .Some(.Named) => return .Some(.Named), .Some(.Perhaps) => { best = .Some(.Perhaps) }, .None => {} } }
+    }
+    best
+}
+
+/// What one word says of a document. `near` holds its path as seen from the top, from the file's folder and from each one between.
+fn Word.means(w: Word, document: str, near: Vec<str>, r: Words) -> Option<Reads> {
+    let perhaps: Option<Reads> = if w.stands == .Named || !(r.reads || w.stands == .Asked) { .None } else { .Some(.Perhaps) }
+    let (name, ending) = (paths.file_name(document), paths.ending(document))
+    let (last, whole) = (paths.file_name(w.text), w.text.contains("/"))
+    if w.text.contains("*") || w.text.contains("?") || w.text.contains("{") {
+        // `docs/${slug}` in a program that opens nothing is a page of a site. `*` alone says nothing of documents, and `**/*` is all there is.
+        if perhaps.is_none() || (!has_letter(w.text) && !(r.lists && w.text.contains("**/"))) { return .None }
+        let g = paths.Glob.of(w.text) catch { paths.TooMany { .. } => { return perhaps } }
+        let fits = (!whole && g.matches(name)) || near.any({ a => g.matches(a) }) || ((w.behind || w.text.starts_with("*")) && any_tail(g, document))
+        if !fits { return .None }
+        return if last == name && !is_common(name) { .Some(.Named) } else { perhaps }
+    }
+    if last == name {
+        let here = near.any({ a => a == w.text })
+        if !is_common(name) || (whole && here) { return .Some(.Named) }
+        if whole { return .None }
+        // `open("README.md")` at the top of a repository means that one. `join(p, "README.md")` may be that of any folder.
+        if here && document == name && (w.open || w.behind || w.stands != .Alone) { return .Some(.Named) }
+        return if here || w.behind || w.stands == .Joined { perhaps } else { .None }
+    }
+    if !ending.is_empty() {
+        if w.text == ending { return perhaps }
+        if w.text == ending[1..ending.len()] && r.lists && w.stands == .Alone { return perhaps }
+        // `load("docs/x")`
+        if whole && near.any({ a => a == "${w.text}$ending" }) { return .Some(.Named) }
+    }
+    if near.any({ a => a.starts_with("${w.text}/") }) { return if whole || w.slash || w.stands == .Joined { .Some(.Named) } else { perhaps } }
+    // The same folder below another one.
+    if "/$document".contains("/${w.text}/") { return if whole { .Some(.Named) } else if w.behind || w.stands == .Joined { perhaps } else { .None } }
+    .None
+}
+/// Whether a pattern fits the end of a path: `$p/README.md` for `packages/a/README.md`.
+fn any_tail(g: paths.Glob, path: str) -> bool {
+    let parts = path.split("/")
+    for i in 0..parts.len() { if g.matches(std.text.join([parts[k].clone() for k in i..parts.len()], "/")) { return true } }
+    false
+}
+fn has_letter(text: str) -> bool { for i in 0..text.len() { if source.is_word(text.byte(i)) { return true } }; false }

@@ -1,0 +1,237 @@
+// Whatever is set for git, and however the checkout is stored, the answers are the same, no program starts, and the checkout stays as it was.
+namespace journeys
+
+/// What each script here begins with. `ask <folder>` is every check on it, and prints what they said and wrote without the names of folders.
+/// `state <folder>` is everything in its git folder.
+const ASKING: str = """
+set +e; BIN="$$(echo "$$RELEASE"/bin/Linux-*)"; mkdir -p temp
+printf '#!/bin/bash\\nif env | grep -qE "TOKEN|AUTHORIZATION"; then s=SECRETS; fi\\necho "$$1 $$s" >> "%s/ran"\\ntimeout 1 cat\\nexit 0\\n' "$$PWD" > trap; chmod +x trap; T="$$PWD/trap"
+ask() { : > summary; (cd "$$1" && shift && env RUNNER_TEMP="$${TEMP:-$$OLDPWD/temp}" GITHUB_STEP_SUMMARY="$$OLDPWD/summary" "$$@" "$$BIN" check . "$$BASE" 2>&1; echo "code $$?"); cat summary; }
+steady() { sed -E -e "s#$$PWD/[a-z0-9-]*#FOLDER#g" -e 's/[0-9a-f]{40,64}|\\b[0-9a-f]{8}\\b/COMMIT/g'; }
+state() { (cd "$$1" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum; find . ! -type f -printf '%y %m %p %l\\n' | sort); }
+"""
+
+fn World.asks(w: World, script: str) -> str needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
+    w.sh("export RELEASE='${w.release}' BASE='${w.base}' RUNNER_TOOL_CACHE='${std.sys.Env.var("JOURNEYS_TOOLS") ?? "${w.folder}/tools"}'\n$ASKING\n$script\ntrue")?
+}
+
+/// Whether a script found nothing wrong. What it did find is shown whole.
+fn is_silent(said: str) -> bool needs { std.sys.Stdio } { if !said.is_empty() { std.sys.Stdio.eprintln(said) }; said.is_empty() }
+
+/// A change that every check has something to say of.
+fn telling() -> Vec<(str, str)> {
+    [("src/more.ts", "export const more = 1\ndebugger\n"), ("ops/new.sh", "curl https://example.invalid/new\n"), (".github/workflows/bad.yml", BAD_WORKFLOW.clone())]
+}
+
+/// Git's own list of its settings, all of them set to one value, but for those that git itself then refuses to start with and those few that
+/// say how the files here were written.
+const EVERY_SETTING: str = """
+plain="$$(ask work | steady)"
+grep -q 'example.invalid/new\\|new.sh' <<< "$$plain" || { echo "the change says too little: $$plain"; exit 0; }
+git help --config | grep -E '^[^ _]+\\.[^ _]+$$' | sed -e 's/<[^>]*>/mine/g' -e 's/\\*$$/mine/' | grep -viE '^(core\\.(filemode|ignorecase|symlinks|autocrlf|eol|sparsecheckout|sparsecheckoutcone|precomposeunicode)|index\\.sparse|extensions\\..*|include.*)$$' | sort -u > named
+# A newer git also names what is no setting, such as a condition of `includeIf`. Only what git itself takes as a key is tried.
+touch keys nokeys
+while read -r key; do if git config -f taken "$$key" 7 2> /dev/null; then echo "$$key" >> keys; else echo "$$key" >> nokeys; fi; done < named
+[ "$$(wc -l < keys)" -gt 700 ] || echo "git took only $$(wc -l < keys) of the $$(wc -l < named) settings that it names"
+[ "$$(wc -l < nokeys)" -lt 4 ] || { echo "$$(wc -l < nokeys) names are no key to git:"; head nokeys; }
+for value in "$$T" true 7; do
+  cp -a work odd; cp odd/.git/config was; refused=
+  while read -r key; do cp odd/.git/config last; git config -f odd/.git/config "$$key" "$$value" || continue; done < keys
+  until GIT_DIR=odd/.git git config --list > /dev/null 2> why; do
+    key="$$(grep -oiE "'[a-z]+\\.[a-z.]+'|$$" why | head -1 | tr -d "'")"; [ -n "$$key" ] || { cat why; break; }
+    refused="$$refused $$key"; git config -f odd/.git/config --unset-all "$$key" || { cat why; break; }
+  done
+  echo '* filter=mine diff=mine merge=mine' > odd/.git/info/attributes
+  for h in $$(git help --config > /dev/null; echo post-checkout post-index-change reference-transaction pre-auto-gc fsmonitor-watchman); do cp trap "odd/.git/hooks/$$h"; done
+  find odd -path odd/.git -prune -o -type f -exec touch -d 2026-02-02 {} +
+  state odd/.git > before; odd="$$(ask odd | steady)"; state odd/.git > after
+  [ "$$odd" = "$$plain" ] || { echo "with every setting $$value:"; diff <(echo "$$plain") <(echo "$$odd") | head -9; }
+  cmp before after || diff before after | head -5
+  [ $$(wc -w <<< "$$refused") -lt 9 ] || echo "too many were left out:$$refused"
+  mv odd "odd-$${#value}"
+done
+[ ! -e ran ] || { echo "a program ran:"; sort -u ran | head; }
+# It is a real one: git alone starts it.
+(cd work; git config diff.external "$$T"; echo >> src/a.ts; git diff > /dev/null 2>&1); [ -e ran ] || echo "no trap works"
+left="$$(ls -A temp)"; [ -z "$$left" ] || echo "left: $$left"
+"""
+
+/// The same with every name in git's own program that begins as its variables do.
+const EVERY_VARIABLE: str = """
+plain="$$(ask work | steady)"
+grep -aohE 'GIT_[A-Z0-9_]+' "$$(git --exec-path)/git" "$$(git --exec-path)/git-remote-https" | sort -u > names
+[ "$$(wc -l < names)" -gt 90 ] || echo "git has only $$(wc -l < names) names"
+find work -path work/.git -prune -o -type f -exec touch -d 2026-02-02 {} +; state work/.git > before
+for value in "$$T" 1; do
+  all=(); while read -r n; do all+=("$$n=$$value"); done < names
+  all+=(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor "GIT_CONFIG_VALUE_0=$$T" "GIT_CONFIG_PARAMETERS='core.fsmonitor'='$$T' 'filter.x.clean'='$$T' 'diff.external'='$$T'" "GIT_DIFF_OPTS=-u9" "XDG_CONFIG_HOME=$$PWD/xdg" "PAGER=$$T" "SSH_ASKPASS=$$T")
+  mkdir -p xdg/git; printf '[core]\\n\\tfsmonitor = %s\\n\\thooksPath = %s\\n' "$$T" "$$PWD" > xdg/git/config
+  odd="$$(ask work "$${all[@]}" | steady)"
+  [ "$$odd" = "$$plain" ] || { echo "with every variable $$value:"; diff <(echo "$$plain") <(echo "$$odd") | head -9; }
+done
+state work/.git > after; cmp before after || diff before after | head -5
+[ ! -e ran ] || { echo "a program ran:"; sort -u ran | head; }
+left="$$(ls -A temp)"; [ -z "$$left" ] || echo "left: $$left"
+"""
+
+/// Each kind of checkout that git has, asked about the same change.
+const KINDS: str = """
+exec 2>&1; git config --global advice.detachedHead false
+git -C work config uploadpack.allowFilter true; git -C work config uploadpack.allowAnySHA1InWant true
+plain="$$(ask work | steady)"; grep -q 'new.sh' <<< "$$plain" || echo "$$plain"
+from="file://$$PWD/work"
+same() { # <name> <checkout>
+  find "$$2" -name .git -prune -o -type f -exec touch -d 2026-02-02 {} +
+  local g; g="$$(git -C "$$2" rev-parse --absolute-git-dir)"
+  state "$$g" > before; local odd; odd="$$(ask "$$2" | steady)"; state "$$g" > after
+  [ "$$odd" = "$$plain" ] || { echo "$$1:"; diff <(echo "$$plain") <(echo "$$odd") | head -9; }
+  cmp before after || { echo "$$1 is not as it was"; diff before after | head -5; }
+}
+git clone -q --depth 1 "$$from" shallow; git -C shallow fetch -q --depth 1 origin "$$BASE"
+git -C shallow cat-file -e "$$BASE^" 2> /dev/null && echo "it is not shallow"
+# GitHub's own merge of a pull request, cut off right behind it.
+git clone -q work merged; (cd merged; git checkout -q --detach "$$BASE"; git merge -q --no-ff --no-edit origin/main; git clone -q --depth 2 "file://$$PWD" ../merge); same "a shallow merge" merge
+git clone -q --filter=blob:none "$$from" partial; git -C partial diff "$$BASE" > /dev/null; same "a partial clone with what it needs" partial
+git clone -q work split; (cd split; git update-index --split-index; git update-index --chmod=+x package.json; git update-index --chmod=-x package.json); ls split/.git/sharedindex.* > /dev/null; same "a split index" split
+git clone -q work cone; (cd cone; git sparse-checkout set --cone --sparse-index src ops .github app shop pkg docs scripts 2> /dev/null; git sparse-checkout list > /dev/null); same "a sparse index" cone
+git -C work worktree add -q ../linked HEAD; same "a linked work tree" linked
+git init -q above; (cd above; git -c protocol.file.allow=always submodule --quiet add "$$from" sub); same "a submodule" above/sub
+git clone -q --shared work borrowed; same "borrowed objects" borrowed
+git clone -q --reference work "$$from" reference; same "a reference" reference
+git clone -q work twice; git clone -q --shared twice thrice; same "borrowed from one that has its own" thrice
+if git clone -q --ref-format=reftable work tables 2> why; then same "names in a table" tables; else grep -q "unknown option" why || cat why; fi
+# A file outside the chosen folders that is there all the same, and was changed, counts as in a whole checkout.
+git clone -q work whole; git clone -q work chosen; git -C chosen sparse-checkout set --cone src app .github; [ ! -e chosen/ops ] || echo "nothing was left out"
+mkdir chosen/ops; for d in whole chosen; do git -C work show HEAD:ops/call.sh > $$d/ops/call.sh; echo 'curl https://example.invalid/more' >> $$d/ops/call.sh; done
+for d in whole chosen; do ask $$d | grep -o 'ops/call.sh[:0-9]*' | sort -u > $$d.said; done; [ -s whole.said ] || echo "the changed file is not told"; cmp whole.said chosen.said || cat chosen.said
+git clone -q work replaced; (cd replaced; git replace HEAD "$$BASE"; echo "$$(git rev-parse HEAD)" > .git/info/grafts 2> /dev/null); same "a replaced commit and a graft" replaced
+mkdir -p "odd \\"name\\" é"; git clone -q work "odd \\"name\\" é/in it"; (cd "odd \\"name\\" é/in it"; BASE="$$BASE" "$$BIN" check . "$$BASE" > ../../odd.log 2>&1; [ $$? = 0 ] || cat ../../odd.log)
+left="$$(ls -A temp)"; [ -z "$$left" ] || echo "left: $$left"
+"""
+
+/// The same files in a repository that names objects with SHA-256, so its commits have other names.
+const LONG_NAMES: str = """
+git -C work config uploadpack.allowAnySHA1InWant true
+git init -q --object-format=sha256 -b main long; git -C work archive "$$BASE" | tar -x -C long; git -C long add -A; git -C long commit -qm base
+find long -mindepth 1 -maxdepth 1 ! -name .git -exec mv -t "$$(mktemp -d -p .)" {} +; git -C work archive HEAD | tar -x -C long; git -C long add -A; git -C long commit -qm change
+plain="$$(ask work | steady)"; BASE="$$(git -C long rev-parse HEAD~1)"; odd="$$(ask long | steady)"
+[ "$$odd" = "$$plain" ] || diff <(echo "$$plain") <(echo "$$odd") | head -9
+git clone -q --depth 1 "file://$$PWD/long" cut; git -C long config uploadpack.allowAnySHA1InWant true
+(cd cut; EVENT_NAME=pull_request PR_BASE="$$BASE" RUNNER_TEMP="$$OLDPWD/temp" "$$BIN" base | steady); git -C cut cat-file -e "$$BASE" || echo "the base did not come"
+"""
+
+/// A partial clone without the old files, whose remote would hand them over, and whose settings name a program for it.
+const LEFT_OUT: str = """
+git -C work config uploadpack.allowFilter true; git -C work config uploadpack.allowAnySHA1InWant true
+git -C work show "$$BASE:src/a.ts" > /dev/null; (cd work; echo '// more' >> src/a.ts; echo '# more' >> ops/new.sh; git commit -qam more); BASE="$$(git -C work rev-parse HEAD~1)"
+git clone -q --filter=blob:none "file://$$PWD/work" partial; git -C partial config remote.origin.uploadpack "$$T"; state partial/.git > before
+ask partial | grep -oE "the base's [^ ]+ is not in this checkout|code [0-9]+" | sort -u
+state partial/.git > after; cmp before after; [ ! -e ran ] || echo "it asked the remote"
+# A git from before 2.45 does not know that it may fetch nothing. And whoever is handed the folder for questions reaches nothing with it.
+mkdir old; real="$$(command -v git)"
+printf '#!/bin/bash\\nif [ -n "$$GIT_WORK_TREE" ]; then echo asked >> "%s/old/asked"; "%s" ls-remote "file://%s/work" > /dev/null 2>&1 && echo "$$*" >> "%s/old/reached"; fi\\nunset GIT_NO_LAZY_FETCH\\nexec "%s" "$$@"\\n' "$$PWD" "$$real" "$$PWD" "$$PWD" "$$real" > old/git; chmod +x old/git
+ask partial "PATH=$$PWD/old:$$PATH" | grep -oE 'code [0-9]+'; [ -s old/asked ] || echo "no git of ours was seen"; [ ! -e old/reached ] || head -3 old/reached
+state partial/.git > after; cmp before after; [ ! -e ran ] || echo "an old git asked the remote"
+git -C partial config --unset remote.origin.uploadpack
+(cd partial; EVENT_NAME=pull_request PR_BASE="$$BASE" RUNNER_TEMP="$$OLDPWD/temp" "$$BIN" base); ask partial | grep -E 'not in this checkout|^code'
+git -C partial fsck --connectivity-only 2>&1 | grep -v '^dangling' || true
+"""
+
+/// A run that is stopped at any moment, with all that it started, and what is then in the checkout.
+const STOPPED: str = """
+git -C work config uploadpack.allowAnySHA1InWant true; seq 200000 > work/big.txt; git -C work add big.txt; git -C work commit -qm big; BASE="$$(git -C work rev-parse HEAD~1)"; got=0; not=0
+one() { # <number> <step> <seconds>
+  local d="stop-$$1"; mkdir "$$d" "$$d/temp"; git clone -q --depth 1 "file://$$PWD/work" "$$d/in"
+  [ "$$2" = base ] || git -C "$$d/in" fetch -q --depth 1 origin "$$BASE"
+  state "$$d/in/.git" > "$$d/before"
+  (cd "$$d/in"; EVENT_NAME=pull_request PR_BASE="$$BASE" RUNNER_TEMP="$$OLDPWD/$$d/temp" setsid timeout -s KILL "$$3" "$$BIN" "$$2" > ../log 2>&1) 2> /dev/null; sleep 0.2
+  state "$$d/in/.git" > "$$d/after"
+  find "$$d/in/.git" -name '*.lock' -o -name 'tmp_*' -o -name 'worktrees' -o -name '*.blood-tmp-*'
+  if [ "$$2" = base ] && git -C "$$d/in" cat-file -e "$$BASE" 2> /dev/null; then echo got >> stopped; else cmp "$$d/before" "$$d/after"; echo not >> stopped; fi
+  git -C "$$d/in" fsck --connectivity-only > "$$d/fsck" 2>&1 || cat "$$d/fsck"
+  git -C "$$d/in" log --oneline > /dev/null
+}
+i=0; for ms in 005 010 015 020 025 030 035 040 045 050 055 060 070 080 100 150; do for step in base fallow; do i=$$((i + 1)); one $$i $$step 0.$$ms & [ $$((i % 4)) != 0 ] || wait; done; done; wait
+one last base 20; one full fallow 60; grep -q got stopped && grep -q not stopped || echo "it was never stopped half way"
+"""
+
+/// Builds a world for `fixture` and runs `script` in it, naming the operation and fixture on failure.
+fn asks_in(fixture: str, script: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { NotKnown } {
+    let w = World.new(fixture, faulty(), telling(), "") catch {
+        NotKnown { what } => fail NotKnown { what: "World.new ($fixture): $what" },
+        e => fail NotKnown { what: "World.new ($fixture): $e" },
+    }
+    w.asks(script) catch {
+        NotKnown { what } => fail NotKnown { what: "World.asks ($fixture): $what" },
+        e => fail NotKnown { what: "World.asks ($fixture): $e" },
+    }
+}
+
+test "git's own settings, every one of them, change no answer and start no program" {
+    provide { std.sys.Host } { assert is_silent(asks_in("every-setting", EVERY_SETTING)?) }
+}
+test "git's own variables, every one of them, change no answer and start no program" {
+    provide { std.sys.Host } { assert is_silent(asks_in("every-variable", EVERY_VARIABLE)?) }
+}
+test "every kind of checkout gives the same answers, and stays as it was" {
+    provide { std.sys.Host } {
+        assert is_silent(asks_in("checkouts", KINDS)?)
+        assert asks_in("long-names", LONG_NAMES)? == "Fetching baseline commit COMMIT...\n"
+    }
+}
+test "an old file that a partial clone left out is named, and only the step for it fetches it" {
+    provide { std.sys.Host } {
+        assert asks_in("left-out", LEFT_OUT)? == "code 11\nthe base's ops/new.sh is not in this checkout\ncode 11\nFetched the old files that this partial clone left out.\ncode 0\n"
+    }
+}
+test "a repository that is stored in a way nobody here knows is not guessed at" {
+    provide { std.sys.Host } {
+        let said = asks_in("stored", "git -C work config extensions.mine 1; ask work | grep -oE 'code [0-9]+|this repository is stored in a way that is not known here .extensions.mine.' | sort -u")?
+        assert said == "code 11\nthis repository is stored in a way that is not known here (extensions.mine)\n"
+    }
+}
+test "a run that is stopped at any moment leaves nothing half done in the checkout" {
+    provide { std.sys.Host } { assert is_silent(asks_in("stopped", STOPPED)?) }
+}
+
+/// A job that signs in with programs of its own, and has git write down all that it sends.
+const SIGNING_IN: str = """
+printf '#!/bin/bash\\n{ echo "$$*"; env; timeout 1 cat; } >> "%s/told"\\necho "$$1" >> "%s/ran"\\nexit 0\\n' "$$PWD" "$$PWD" > trap; chmod +x trap; cd work
+for k in core.askPass core.sshCommand core.gitProxy core.fsmonitor core.alternateRefsCommand diff.external; do git config $$k "$$PWD/../trap"; done; git config credential.helper "$$PWD/../trap helper"; git config trace2.normalTarget "$$PWD/../trace2"
+for h in reference-transaction post-checkout pre-auto-gc; do cp ../trap .git/hooks/$$h; done; git config --global core.hooksPath "$$PWD/.git/hooks"; git config http.proxyAuthMethod basic
+"""
+test "a program that the job signs in with never sees the token, and nothing writes it down" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let w = World.new("signing-in", faulty(), PRIVATE_CHANGE.to_vec(), "")?
+        w.clone_private("--depth 1")?
+        let _ = w.sh(SIGNING_IN)?
+        let hub = GitHub { answers: [], repositories: "${w.folder}/remote" }
+        let env = ["$k=${w.folder}/trace" for k in ["GIT_TRACE", "GIT_TRACE_CURL", "GIT_TRACE_PACKET", "GIT_TRACE_SETUP", "GIT_TRACE2", "GIT_TRACE2_EVENT", "GIT_TRACE2_PERF"]]
+        for e in ["GIT_TRACE_REDACT=0", "GIT_TRACE2_ENV_VARS=GIT_CONFIG_VALUE_0,GIT_CONFIG_VALUE_1", "GIT_ASKPASS=${w.folder}/trap", "GIT_CONFIG_PARAMETERS='core.fsmonitor'='${w.folder}/trap' 'core.hookspath'='${w.folder}/work/.git/hooks'"] { env.push(e.clone()) }
+        let o = perform_with(hub, w.release, w.folder, Caller { event: w.pull(), env })?
+        // The job's own programs were asked first, for the job's own way. They knew no token, so the base came with ours.
+        assert "${o.output("findings-count")} ${w.sh("git -C work cat-file -t ${w.base}; test -s told; cut -d' ' -f1 ran | sort -u; ls trace* 2> /dev/null || true")?}" == "1 commit\nPassword\nUsername\nhelper\n"
+        assert w.sh("grep -rlE '$TOKEN|${std.enc.base64_str(std.bytes.of_str("x-access-token:$TOKEN"), .Standard)}' . || true")? == ""
+    }
+}
+
+/// A git that writes down what it is given together with the token, and which programs it starts.
+const GIVEN: str = """
+d="$$(cd "$$(dirname "$$0")/.." && pwd)"; if env | grep -q AUTHORIZATION; then env | grep -vE '^(PWD|OLDPWD|SHLVL|_|TMPDIR|LANG)=' >> "$$d/given"; fi
+GIT_TRACE="$$d/started" exec git "$$@"
+"""
+test "the git that has the token gets a home of this run, and nothing of the job but the way out" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let w = World.new("given", faulty(), PRIVATE_CHANGE.to_vec(), "")?
+        w.clone_private("--depth 1")?
+        // Without the settings of these tests, which keep git from tidying up.
+        let _ = w.sh("mv .gitconfig set-aside")?
+        let hub = GitHub { answers: [], repositories: "${w.folder}/remote" }
+        let o = perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", GIVEN)], env: ["MINE=1", "SSH_AUTH_SOCK=/none", "GIT_EDITOR=none"] })?
+        assert o.output("findings-count") == "1"
+        assert w.sh("cut -d= -f1 given | sort -u | paste -sd' '")? == "GIT_ALLOW_PROTOCOL GIT_ATTR_NOSYSTEM GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_KEY_0 GIT_CONFIG_NOSYSTEM GIT_CONFIG_VALUE_0 GIT_DIR GIT_NO_LAZY_FETCH GIT_NO_REPLACE_OBJECTS GIT_OPTIONAL_LOCKS GIT_TERMINAL_PROMPT GIT_WORK_TREE HOME LC_ALL PATH XDG_CONFIG_HOME\n"
+        assert w.sh("grep -E '^(HOME|XDG_CONFIG_HOME|GIT_DIR)=' given | grep -v '/fetch-with-token$$' || true")? == ""
+        // It cleans nothing up, in the checkout or behind the run's back.
+        assert w.sh("grep -q 'remote-http' started || echo 'no fetch was seen'; grep -E 'run_command:.* (gc|maintenance|repack|prune)' started || true")? == ""
+    }
+}

@@ -1,0 +1,57 @@
+// The findings that the version before this one gave for its own test workflows.
+namespace workflows
+
+@derive(std.Json)
+struct Kept { path: str, text: str }
+@derive(std.Json)
+struct Place { rule: str, path: str, line: u64 }
+@derive(std.Json)
+struct Case { name: str, files: Vec<Kept>, owner: str = "", branch: str = "main", repository: str = "", allowed: Vec<Vec<str>> = [], found: Vec<Place> }
+
+/// A repository that is only its files.
+layer Held(move files: Vec<Kept>): Scripts {
+    fn text(path: str) -> Option<str> { for f in files { if f.path == std.path.normalize(path) { return .Some(f.text.clone()) } }; .None }
+}
+
+fn cases(path: str) -> Vec<Case> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } { std.json.decode<Vec<Case>>(std.sys.Fs.read_text(path)?)? }
+/// Findings as one text, in order, so that a difference can be read.
+fn told(name: str, places: Vec<Place>) -> str {
+    let lines = ["${p.path}:${p.line} ${p.rule}" for p in places]
+    lines.sort()
+    "$name: ${std.text.join(lines, ", ")}"
+}
+fn placed(path: str, found: Vec<Finding>) -> Vec<Place> { [Place { rule: f.rule.clone(), path: path.clone(), line: f.line } for f in found] }
+
+test "workflow findings are those of the version before" {
+    let all = provide { std.sys.Host } { cases("contract/workflows.json")? }
+    assert all.len() > 60
+    for c in move all {
+        let got: Vec<Place> = []
+        // Every workflow may read the scripts beside it.
+        provide { Held(c.files.clone()) } {
+            for f in c.files {
+                if !f.path.starts_with(".github/workflows/") { continue }
+                let setting = Setting { owner: c.owner.clone(), default_branch: c.branch.clone(), repository: "" }
+                got.append_move(placed(f.path, check(std.bytes.of_str(f.text), setting)))
+            }
+        }
+        assert told(c.name, got) == told(c.name, c.found)
+    }
+}
+
+test "unbounded installs are those of the version before" {
+    let all = provide { std.sys.Host } { cases("contract/installs.json")? }
+    assert all.len() > 15
+    for c in move all {
+        let got: Vec<Place> = []
+        let allowed = [Allowed { repository: a[0].clone(), workflow: a[1].clone(), job: a[2].clone() } for a in c.allowed]
+        for f in c.files { if f.path.starts_with(".github/workflows/") { got.append_move(placed(f.path, installs(std.bytes.of_str(f.text), f.path, Setting { owner: "", default_branch: "main", repository: c.repository.clone() }, allowed))) } }
+        assert told(c.name, got) == told(c.name, c.found)
+    }
+}
+
+test "a damaged allowlist is refused" {
+    assert (try allowlist("no tabs here\n")).is_err()
+    assert (try allowlist("a/b\tci.yml\tbuild\t\n")).is_err()
+    assert allowlist("# note\n\n")?.is_empty()
+}

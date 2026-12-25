@@ -1,0 +1,21 @@
+The job goes on.
+
+--- steps
+Check out the repository: actions/checkout, fetch-depth=0, persist-credentials=false
+Prepare pull request baseline
+Run Fallow
+
+--- outputs
+findings-count: 0
+report-dir: 
+
+--- log
+## Check out the repository
+## Prepare pull request baseline
+## Run Fallow
+Fallow: this repository has no .fallowrc.json, so pull requests get no fallow annotations.
+fallow-count=0
+
+--- summary
+:heavy_minus_sign: **Fallow did not run:** without a `.fallowrc.json` this repository gets no fallow report on a pull request. Its count of 0 says nothing.
+

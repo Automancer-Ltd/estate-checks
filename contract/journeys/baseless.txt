@@ -1,0 +1,66 @@
+The job goes on.
+
+--- steps
+Prepare pull request baseline
+Run Unbounded Calls Check
+Run Workflow Standards Check
+Run Shared Lint
+Run Fallow
+Run Blood Checks
+Run Install Timeout Check
+
+--- outputs
+findings-count: 
+workflow-warnings-count: 0
+lint-findings-count: 0
+fallow-findings-count: 0
+blood-findings-count: 0
+install-timeout-count: 0
+
+--- log
+## Prepare pull request baseline
+## Run Unbounded Calls Check
+::warning title=Estate check could not run::Pull request scanning requires a baseline commit SHA. To enable differential scanning, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0').
+## Run Workflow Standards Check
+::warning title=Workflow could not be checked::Every warning is shown, old ones too, since they could not be compared with the base: the pull request's base is not in this checkout. A pull request needs checkout with fetch-depth: 0.
+Workflow standards: 0 warning(s) across 1 workflow file(s).
+workflow-standards-count=0
+## Run Shared Lint
+shared-lint-count=0
+::warning title=Shared lint could not run::git could not list the files to check (the pull request's base is not in this checkout). A pull request needs checkout with fetch-depth: 0.
+## Run Fallow
+Fallow: no package.json at the repository root; skipped.
+fallow-count=0
+## Run Blood Checks
+Blood: no Blood code to check.
+## Run Install Timeout Check
+Install timeouts: 0 unbounded install step(s) across 1 workflow file(s).
+install-timeout-count=0
+
+--- summary
+## Estate Checks: Unbounded Outside Calls
+
+:warning: **The check could not run:** Pull request scanning requires a baseline commit SHA. To enable differential scanning, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0').
+
+## Workflow standards: no warnings
+
+Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
+
+:white_check_mark: **Passed:** every workflow in this repository satisfies the mechanical rules.
+
+Every warning is shown, old ones too, since they could not be compared with the base: the pull request's base is not in this checkout. A pull request needs checkout with fetch-depth: 0.
+
+## Estate Checks: Shared lint
+
+:warning: **The check could not run:** git could not list the files to check (the pull request's base is not in this checkout). A pull request needs checkout with fetch-depth: 0.
+
+:heavy_minus_sign: **Fallow: nothing to check.** This repository has no `package.json` at its root.
+
+:heavy_minus_sign: **Blood: nothing to check.** There is no Blood code here.
+
+## Install timeouts: no unbounded installs
+
+Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
+
+:white_check_mark: **Passed:** every package install in this repository's workflows is bounded.
+

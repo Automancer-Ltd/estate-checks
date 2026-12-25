@@ -1,0 +1,158 @@
+// Blood code: what Blood's own check, lint and test accept, and should not.
+namespace checks
+
+const BLOOD_TITLE: str = "Blood code could not be checked"
+const BLOOD_HEADING: str = "Estate Checks: Blood code"
+
+/// Inside a worker: one file of Blood, and what its manifests say when it is one.
+fn about_blood(place: Place, job: u64, path: str, move bytes: Vec<u8>) -> Told needs { std.sys.Fs } fails { Unread, source.TooMuch } {
+    let lines = source.Lines.of(bytes)
+    let c = blood_rules.Code.read(move bytes) catch { blood_rules.Unreadable { at, why } => fail Unread { why: "line ${lines.number(at)}: $why" }, _ => ? }
+    let is_manifest = blood_rules.is_manifest(path)
+    let faults = if is_manifest { blood_rules.manifest_faults(c, is_blood_root(place.root, path)) } else { blood_rules.faults(c, path, place.project) }
+    let found: Vec<Found> = []
+    for f in faults {
+        let (note, allowed) = match f.mark { .Because { reason } => ("", reason.clone()), .NoReason => (NO_REASON, ""), .No => ("", "") }
+        found.push(Found { rule: f.rule.clone(), path: path.clone(), line: lines.number(f.at), message: "${f.message}$note", allowed })
+    }
+    let m = blood_rules.manifest(c)
+    m.at = lines.number(m.at)
+    Told { job, found, manifest: if is_manifest { .Some(m) } else { .None }, tests: if is_manifest { 0 } else { blood_rules.tests(c).len() } }
+}
+const NO_REASON: str = " The mark beside it gives no reason after ` - `, so it does not count."
+
+/// Whether no other manifest speaks for this one: a workspace, or a package that is in none.
+fn is_blood_root(root: str, path: str) -> bool needs { std.sys.Fs } {
+    let name = paths.file_name(path)
+    if name != "package.blood" { return name == "workspace.blood" }
+    let folder = paths.folder(path)
+    loop {
+        // One that cannot be looked at is there, and is named when its turn comes.
+        if std.sys.Fs.exists("$root/${if folder.is_empty() { "" } else { "$folder/" }}workspace.blood") ?? true { return false }
+        if folder.is_empty() { return true }
+        folder = paths.folder(folder)
+    }
+}
+
+/// The packages with tests that nothing runs, each at its own manifest, and those of which nobody can tell, as sentences.
+fn never_run(r: Run, all: blood_rules.Project, tests: Vec<(str, u64)>, files: Vec<Tracked>) -> (Vec<Found>, Vec<str>) needs { std.sys.Fs } {
+    let counts: Map<u64, u64> = Map.new()
+    for (path, n) in tests {
+        if all.home_of(path) is .Some(i) { if !all.packages[i].run { counts.insert(i, (counts.get_cloned(i) ?? 0) + n) } }
+    }
+    let (out, unknown) = (Vec<Found>.new(), Vec<str>.new())
+    if counts.is_empty() { return (out, unknown) }
+    let (said, unseen) = orders(r, files)
+    for i in 0..all.packages.len() {
+        let p = all.packages[i]
+        let n = counts.get_cloned(i) ?? 0
+        let path = "${p.folder}/package.blood"
+        if n == 0 || said.any({ o => o.tests(p.folder) }) { continue }
+        let (note, allowed) = match p.says.untested { .Because { reason } => ("", reason.clone()), .NoReason => (NO_REASON, ""), .No => ("", "") }
+        if unseen > 0 && allowed.is_empty() {
+            unknown.push("Nobody knows whether anything runs the $n test(s) of ${p.folder}: $unseen script(s) or workflow(s) that may are not in this checkout, or cannot be read.")
+            continue
+        }
+        out.push(Found { rule: blood_rules.NEVER_RUN, path, line: p.says.at, message: "${blood_rules.never_run(p, n)}$note", allowed })
+    }
+    (out, unknown)
+}
+
+/// The lines of Blood that this pull request adds, and where it began.
+fn lines_since(r: Run, mut from: Parted) -> Vec<Gained> needs { Programs } fails { GitFailed } {
+    from = parted(r)?
+    gained(r.root, from.at, [".blood"])?
+}
+
+fn blood_step(r: Run) -> Ended needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
+    if !is_on("INPUT_CHECK_BLOOD") {
+        output("findings_count", "0")
+        say("Blood check skipped (check-blood: false).")
+        did_not_look("The Blood check", "the caller set `check-blood` to false")
+        return Ended {}
+    }
+    let files = tracked(r.root) catch { GitFailed { why } => { return blood_unlisted(r, why) } }
+    let absent: u64 = 0
+    let manifests: Vec<Job> = []
+    let jobs: Vec<Job> = []
+    for t in files {
+        if !t.path.ends_with(".blood") { continue }
+        if size_of("${r.root}/${t.path}").is_none() { absent += 1; continue }
+        if blood_rules.is_manifest(t.path) {
+            manifests.push(Job { asks: .Blood, path: t.path.clone() })
+        } else {
+            jobs.push(Job { asks: .Blood, path: t.path.clone() })
+        }
+    }
+    if manifests.is_empty() && jobs.is_empty() && absent == 0 { output("findings_count", "0"); nothing_here("Blood", "There is no Blood code here."); say("Blood: no Blood code to check."); return Ended {} }
+    let first = read_all(r.place(), manifests, std.tasks.Tasks.width())
+    let project = blood_rules.project(first.manifests)
+    let read = read_all(Place { project: project.clone(), ..r.place() }, jobs, std.tasks.Tasks.width())
+    let (untested, unknown) = never_run(r, project, read.tests, files)
+    // What fails the job counts wherever it is. A warning on a pull request is for the lines it adds.
+    let changed: Vec<Gained> = []
+    let compares = r.is_pull()
+    let from = Parted { at: "", known: true }
+    if compares {
+        changed = lines_since(r, mut from) catch { GitFailed { why } => { warn(BLOOD_TITLE, "Git could not say which lines are new ($why), so every finding is shown. A pull request needs checkout with fetch-depth: 0."); compares = false; [] } }
+    }
+    let (found, meant) = (Vec<Found>.new(), Vec<Found>.new())
+    let failing: u64 = 0
+    let all = std.mem.take(mut first.found)
+    all.append_move(untested)
+    all.append_move(read.found)
+    for f in move all {
+        let must = blood_rules.fails_job(f.rule)
+        if compares && !must && !changed.any({ g => g.path == f.path && g.has(f.line) }) { continue }
+        if !f.allowed.is_empty() { meant.push(move f); continue }
+        if must { failing += 1 }
+        found.push(move f)
+    }
+    in_order(mut found)
+    in_order(mut meant)
+    let unread = first.unread.clone()
+    unread.append_move(read.unread.clone())
+    let cover = Cover { read: manifests.len() + jobs.len() - unread.len(), absent, unread, unknown }
+    let v = verdict(failing > 0 || first.unread.len() > 0, found.len(), cover)
+    let what = if v == .Fails { "$failing finding(s) that must be mended, and ${first.unread.len()} manifest(s) that could not be read." } else { "${found.len()} finding(s)." }
+    if v == .Fails { annotate(.Error, "", 0, "Blood", "the Blood check failed this run: $what See the job summary.") }
+    for (path, why) in first.unread {
+        annotate(.Error, path, 1, BLOOD_TITLE, "This manifest could not be read ($why), so nobody knows whether its tests run.")
+    }
+    for f in found { if blood_rules.fails_job(f.rule) { annotate(.Error, f.path, f.line, "Blood: ${f.rule}", f.message) } }
+    // The manifests are named already, each with an error of its own.
+    let told = Cover { unread: read.unread.clone(), ..cover.clone() }.tell(BLOOD_TITLE, false)
+    annotate_first([f.clone() for f in found if !blood_rules.fails_job(f.rule)], "Blood")
+    let p = Page.titled(BLOOD_HEADING)
+    p.line("What `blood check`, `blood lint` and `blood test` accept, and should not. Tests that nothing runs, and a package that is used and not listed, fail the job; the rest warns${if compares { ", on lines this pull request adds" } else { "" }}.")
+    p.line("")
+    p.verdict(v, cover, "No findings in ${cover.read} file(s).", what)
+    if found.len() > 0 {
+        if compares { p.doubt(from) }
+        p.line("")
+        p.of_all(found.len() - failing, told)
+        p.table(["Where", "Rule", "What to do"], [[code_cell("${f.path}:${f.line}"), code_cell(f.rule), cell(f.message)] for f in found])
+        p.line("")
+        p.line("If one is meant, say why on its line or right above: `// estate-checks-allow: <rule> - <reason>`.")
+    }
+    if meant.len() > 0 {
+        p.line("")
+        p.line("${meant.len()} meant, by a comment beside them:")
+        p.line("")
+        p.table(["Where", "Rule", "Reason"], [[code_cell("${f.path}:${f.line}"), code_cell(f.rule), cell(f.allowed)] for f in meant])
+    }
+    p.cover(cover)
+    p.publish()
+    output("findings_count", "${found.len()}")
+    say("Blood: ${found.len()} finding(s) in ${cover.read} file(s), and ${meant.len()} meant.")
+    // Broken Blood may be a sample for a test. It is named above on every run, and one that the exclusions name as well is meant. A manifest never is.
+    let excludes = paths.listed(variable("INPUT_EXCLUDE_PATHS"))
+    let odd = [path.clone() for (path, _) in read.unread if !paths.ignored(path, excludes)]
+    Ended { code: v.exit(), missed: absent > 0 || cover.unknown.len() > 0 || first.unread.len() > 0 || odd.len() > 0, unread: odd }
+}
+/// Git did not answer. That fails the job only where Blood code is plain to see: many a repository has none, and this step is not for it.
+fn blood_unlisted(r: Run, why: str) -> Ended needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    output("findings_count", "0")
+    let is_blood = ["workspace.blood", "package.blood"].any({ f => std.sys.Fs.exists("${r.root}/$f") ?? true })
+    could_not_run(BLOOD_TITLE, BLOOD_HEADING, "Git could not list the files to check: $why${if is_blood { ". This repository has Blood code, and nobody knows whether its tests run." } else { "" }}", is_blood)
+}

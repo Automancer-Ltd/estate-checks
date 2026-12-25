@@ -1,0 +1,97 @@
+namespace script
+
+/// The source does not follow the grammar at `at`. An attempt that fails this way may be followed by another.
+pub struct Syntax { pub at: u64, pub want: str }
+
+@derive(Copy)
+pub struct Span { pub start: u64, pub end: u64 }
+
+@derive(Copy, Eq)
+enum T { End, Word, Number, Text, Tick, Punct, Private }
+
+@derive(Copy)
+struct Token { kind: T, start: u64, end: u64, fresh_line: bool }
+
+/// Whether a byte may be part of a JavaScript name.
+@inline
+pub fn is_word(c: u8) -> bool {
+    source.is_word(c) || c == '$' || c == '\\'
+}
+
+priv fn text_end(s: [u8], start: u64) -> u64 fails { Syntax } {
+    let i = start + 1
+    while i < s.len() {
+        let c = s[i]
+        if c == '\\' { i += 2 } else if c == s[start] { return i + 1 } else if c == '\n' { break } else { i += 1 }
+    }
+    fail Syntax { at: start, want: "a closing quote" }
+}
+
+/// How long the punctuator at a byte is. `>` is always one byte: the reader joins `>>` itself, so type arguments can
+/// close one at a time.
+priv fn punct_len(c: u8, d: u8, e: u8) -> u64 {
+    match c {
+        '.' => if d == '.' && e == '.' { 3 } else { 1 },
+        '=' => if d == '=' { if e == '=' { 3 } else { 2 } } else if d == '>' { 2 } else { 1 },
+        '!' => if d == '=' { if e == '=' { 3 } else { 2 } } else { 1 },
+        '*' | '<' | '&' | '|' => if d == c { if e == '=' { 3 } else { 2 } } else if d == '=' { 2 } else { 1 },
+        '?' => if d == '?' { if e == '=' { 3 } else { 2 } } else if d == '.' && !source.is_digit(e) { 2 } else { 1 },
+        '+' | '-' => if d == c || d == '=' { 2 } else { 1 },
+        '/' | '%' | '^' => if d == '=' { 2 } else { 1 },
+        _ => 1,
+    }
+}
+
+/// How many bytes end a line here. JavaScript knows four signs that do: `\n`, `\r`, and Unicode's line and paragraph separators.
+fn ends_line(s: [u8], i: u64) -> u64 {
+    if s[i] == '\n' || s[i] == '\r' { return 1 }
+    if s[i] == 0xE2 && source.at(s, i + 1) == 0x80 && (source.at(s, i + 2) == 0xA8 || source.at(s, i + 2) == 0xA9) { 3 } else { 0 }
+}
+/// The next token at or after `from`. Comments passed on the way are kept, once each, in order.
+fn next_token(s: [u8], from: u64, mut comments: Vec<Span>) -> Token fails { Syntax } {
+    let i = from
+    let fresh_line = false
+    while i < s.len() {
+        let c = s[i]
+        if ends_line(s, i) > 0 { fresh_line = true; i += ends_line(s, i) }
+        else if c == ' ' || c == '\t' || c == 11 || c == 12 { i += 1 }
+        else if c == 0xEF && source.at(s, i + 1) == 0xBB && source.at(s, i + 2) == 0xBF { i += 3 }
+        else if c == 0xC2 && source.at(s, i + 1) == 0xA0 { i += 2 }
+        else if c == '/' && source.at(s, i + 1) == '/' {
+            let start = i
+            while i < s.len() && ends_line(s, i) == 0 { i += 1 }
+            keep_comment(mut comments, start, i)
+        }
+        else if c == '/' && source.at(s, i + 1) == '*' {
+            let start = i
+            i += 2
+            while i < s.len() && !(s[i] == '*' && source.at(s, i + 1) == '/') { if ends_line(s, i) > 0 { fresh_line = true }; i += 1 }
+            i = std.num.min(i + 2, s.len())
+            keep_comment(mut comments, start, i)
+        }
+        else { break }
+    }
+    if i >= s.len() { return Token { kind: .End, start: s.len(), end: s.len(), fresh_line: true } }
+    let c = s[i]
+    let d = source.at(s, i + 1)
+    if source.is_digit(c) || (c == '.' && source.is_digit(d)) {
+        let e = i + 1
+        while e < s.len() && (is_word(s[e]) || s[e] == '.' || ((s[e] == '+' || s[e] == '-') && (s[e - 1] == 'e' || s[e - 1] == 'E') && d != 'x' && d != 'X')) {
+            e += 1
+        }
+        return Token { kind: .Number, start: i, end: e, fresh_line }
+    }
+    if is_word(c) || (c == '#' && is_word(d)) {
+        let e = i + 1
+        while e < s.len() && is_word(s[e]) { e += 1 }
+        return Token { kind: if c == '#' { T.Private } else { T.Word }, start: i, end: e, fresh_line }
+    }
+    if c == '"' || c == '\'' { return Token { kind: .Text, start: i, end: text_end(s, i)?, fresh_line } }
+    if c == '`' { return Token { kind: .Tick, start: i, end: i + 1, fresh_line } }
+    Token { kind: .Punct, start: i, end: std.num.min(i + punct_len(c, d, source.at(s, i + 2)), s.len()), fresh_line }
+}
+
+priv fn keep_comment(mut comments: Vec<Span>, start: u64, end: u64) {
+    let n = comments.len()
+    if n == 0 || comments[n - 1].start < start { comments.push(Span { start, end }) }
+}

@@ -1,0 +1,145 @@
+// Every reader, with letters of one to four bytes and with bytes that are no letter at every place of a small file. A text cut inside a letter ends
+// the program, and with it this test.
+namespace checks
+
+/// Letters of 1 to 4 bytes. Two are spaces, one is longer in small letters, and the last six are no letters at all, or a part of one.
+fn odd_ones() -> Vec<Vec<u8>> {
+    let out = [std.bytes.of_str(l) for l in ["a", "'", "é", "\u{a0}", "İ", "\u{2028}", "€", "\u{3000}", "😀"]]
+    let parts: Vec<Vec<u8>> = [[0x80u8].to_vec(), [0xffu8].to_vec(), [0xc3u8].to_vec(), [0xe2u8, 0x82].to_vec(), [0xf0u8, 0x9f, 0x98].to_vec(), [0u8].to_vec()]
+    out.append_move(parts)
+    out
+}
+/// Each of them put in at each place, or in the place of the byte that is there.
+fn spoiled(text: str) -> Vec<Vec<u8>> {
+    let s = std.bytes.of_str(text)
+    let out: Vec<Vec<u8>> = []
+    for odd in odd_ones() { for i in 0..s.len() + 1 { for skip in 0..2u64 {
+        let one = s[0..i].to_vec()
+        for b in odd { one.push(b) }
+        for k in std.num.min(i + skip, s.len())..s.len() { one.push(s[k]) }
+        out.push(one)
+    } } }
+    out
+}
+
+layer NoScripts: workflows.Scripts { fn text(path: str) -> Option<str> { .Some("git push origin HEAD\n") } }
+
+const FLOW: str = """
+on: { pull_request: { branches: [main] } }
+concurrency: { group: "a-$${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  a:
+    if: github.actor != 'x' && true
+    runs-on: "$${{ vars.X && 'blacksmith-8vcpu' || 'ubuntu-latest' }}"
+    timeout-minutes: $${{ github.event_name == 'x' && 5 || (30) }}
+    steps:
+      # estate-checks-allow: job-missing-timeout x
+      - uses: actions/checkout@v4
+        with: { ref: "$${{ github.event.pull_request.head.sha }}" }
+      - run: |
+          npm ci; echo "$${{ secrets['KEY'] }} $${{ toJSON(github.event) }}"
+          timeout 5m ./a.sh && curl -m 5 u
+"""
+test "no letter at any place of a workflow ends the program" {
+    let where_ = workflows.Setting { owner: "", default_branch: "main", repository: "o/r" }
+    let n: u64 = 0
+    for b in spoiled(FLOW) {
+        provide { NoScripts } {
+            n += workflows.check(b.clone(), where_).len() + workflows.installs(b.clone(), ".github/workflows/a.yml", where_, []).len()
+            n += workflows.added(b.clone(), std.bytes.of_str(FLOW), where_).len()
+        }
+    }
+    assert n > 0
+}
+
+const CODE: [(str, str); 6] = [
+    ("a.sh", "#!/bin/bash\n# nosemgrep: a, b\nX=(--max-time 5)\nif a; then\n  curl -sSm 5 \"$${X[@]}\" u \\\n    -H 'b' # nosemgrep\nfi\ncat <<'E' | bash\n wget \"$$U\"\nE\ntimeout 5 vercel curl a://b -- -m 5\n"),
+    ("a.py", "import requests as r, subprocess\nfrom httpx import (get,\n  post)\nr.get(f\"{a['b']}\",\n\n  headers=h)\nget('u', timeout=None) # nosemgrep: x\nsubprocess.run([\"a\"])\n"),
+    ("a.ts", "// nosemgrep: a\nimport { execFile as e } from \"node:child_process\"\nconst o = { timeout: 0 }\nexport const a = fetch(`u$${1}/`, {\n  method: \"x\" })\ne(\"a\", o)\n"),
+    ("a.tsx", "/** oxlint-disable a/b -- c */\nconst A = () => <a b=\"c\">d{/x/g}</a> as unknown as B\nlet shapeOf: Record<string, unknown> = Reflect.get(a, 'b')\n"),
+    ("a.test.ts", "import { it } from \"vitest\"\nimport { Effect } from \"effect/Effect\"\nit(\"a\", async () => { await new Promise((r) => setTimeout(r, 5)) }) // x\n"),
+    ("a.yaml", "a:\n  - run: >-\n      curl u\n      -d 'x'\n  - &b \"wget c\"\n"),
+]
+test "no letter at any place of a script ends the program" {
+    let key = std.crypto.SipKey.from_bytes([7; 16])
+    let n: u64 = 0
+    for (path, text) in CODE {
+        let .Some(l) = calls.language(path, false, "") else { assert false; continue }
+        for b in spoiled(text) {
+            let now = calls.unbounded(b.clone(), l, key, true) catch { calls.Unreadable { .. } => [], source.TooMuch { .. } => [] }
+            n += now.len() + calls.added(now, []).len()
+            if !(l is .Script { .. }) { continue }
+            let found = try { lint.check(script.read(b.clone(), path.ends_with("x"))?, path, key)? } catch { script.Syntax { .. } => [], source.TooMuch { .. } => [] }
+            n += found.len()
+        }
+    }
+    assert n > 0
+}
+
+const BLOOD: str = "// estate-checks-allow: a - b\nnamespace a\nPackage { name: \"a\", members: [\"./b/*\"], deps: [Dep { name: \"c\" }] }\nfn f() -> str needs { std.sys.Process } { let c = std.sys.command(\"x\"); \"b$${c.d[0]}é\" }\ntest \"a\" { assert \"\"\"x\"\"\" == 'a' }\n"
+test "no letter at any place of Blood code ends the program" {
+    let n: u64 = 0
+    for b in spoiled(BLOOD) {
+        let c = blood_rules.Code.read(b.clone()) catch { blood_rules.Unreadable { .. } => { continue }, source.TooMuch { .. } => { continue } }
+        for i in 0..c.len() { n += (c.quoted(i) ?? "").len() }
+        let m = blood_rules.manifest(c)
+        let all = blood_rules.project([("package.blood", m.clone())])
+        n += blood_rules.tests(c).len() + blood_rules.faults(c, "a/b.blood", all).len() + blood_rules.manifest_faults(c, true).len()
+        for l in odd_ones() { let _ = blood_rules.covers(["./b/*", source.text(l, 0, l.len()), "é/**"], "b/${source.text(l, 0, l.len())}") }
+    }
+    assert n > 0
+}
+
+/// A checkout with the one of `READERS` with this number, spoiled.
+layer OneFile(k: u64, move bytes: Vec<u8>): tier.Checkout {
+    fn links() -> Vec<(str, str)> fails { tier.Lost } { [] }
+    fn tracked() -> Vec<str> fails { tier.Lost } { [READERS[k].0.clone(), "docs/x.md", "docs/é.md", "src/a.ts"] }
+    fn read(asked: str) -> Result<Vec<u8>, tier.Unread> fails { tier.Lost } { .Ok(if asked == READERS[k].0 { bytes.clone() } else { std.bytes.of_str("x\n") }) }
+}
+const READERS: [(str, str); 7] = [
+    ("a.py", "for p in Path(\"docs\").glob(\"*.md\"): open(p)\nX = [\"docs/x.md\"] # é\n"), ("b.sh", "#!/bin/sh\ncat ./docs/*.md \"$$D/é.md\" $${F:-docs/x.md}\nSKIP=docs/[a-z].md\n"),
+    ("src/a.test.ts", "import \"./a\"\nconst exclude = [\"docs/**\"]\nreaddirSync(join(root, `docs/$${b}.md`))\n"), ("jest.config.js", "export default { setupFiles: [\"./src/a.ts\", '<rootDir>/b'], globalSetup: \"é\" }\n"),
+    ("package.json", "{\"scripts\":{\"a\":\"cat docs/*.md\"},\"files\":[\"docs\"]}\n"), ("c.yml", "a: { exclude: [docs/**], run: \"ls docs/ | cat\" }\nb: [docs/x.md, 'é/*.md']\n"), ("list.txt", "docs/x.md\n!docs/é.md\n"),
+]
+test "no letter at any place of a file that `tier` searches ends the program" {
+    let r = tier.Rules.of(tier.Inputs {})?
+    let n: u64 = 0
+    let changes = [tier.Pending { files: [tier.Changed { path: c.clone(), lines: 1 }], labels: [], tested_tree: "" } for c in ["docs/x.md", "docs/é.md", "src/a.ts"]]
+    for k in 0..READERS.len() {
+        for b in move spoiled(READERS[k].1) {
+            provide { OneFile(k, move b) } { for p in changes { n += tier.finish(r, p)?.reason.len() } }
+        }
+    }
+    assert n > 0
+}
+
+const ORDERS: [(str, str); 4] = [
+    ("ci.sh", "DIR=é/a\ncd \"$$DIR\" && blood test pkg/a # b\n"), ("Makefile", "t:\n\tblood test pkg/é/\n"),
+    ("a.yml", "jobs: { a: { steps: [ { run: \"blood test é/a\", working-directory: pkg/a } ] } }\n"), ("a.ts", "// x\nspawnSync(\"blood\", [\"test\", 'pkg/é'])\nexecSync(\"cd é && blood test\")\n"),
+]
+test "no letter at any place of a file that may run Blood's tests ends the program" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let r = Run { root: folder.path(), event: "", base: "", home: "", owner: "", branch: "", repository: "" }
+        let n: u64 = 0
+        for (path, text) in ORDERS {
+            for b in spoiled(text) {
+                std.sys.Fs.write("${r.root}/$path", b)?
+                let (said, _) = orders(r, [Tracked { path: path.clone(), runs: false }])
+                for o in said { for f in ["pkg/a", "é/a", "é"] { if o.tests(f) { n += 1 } } }
+            }
+        }
+        assert n > 0
+    }
+}
+
+test "no letter in a name, a pattern or a message ends the program" {
+    let n: u64 = 0
+    for b in spoiled("\"src/{a,b}/[!x-é]*.t?\\303\"") {
+        let t = source.text(b, 0, b.len())
+        n += short(t).len() + unquoted(t).len() + code_cell(t).len() + cell(t).len() + words_only(t).len() + tier.plain(t.repeat(40)).len() + paths.ending(t).len() + paths.listed("$t, a/é").len()
+        for p in ["src/a/é.ts", t.clone(), "é"] { if paths.wild(t, p) || paths.ignored(p, [t.clone()]) { n += 1 } }
+    }
+    assert n > 0
+}

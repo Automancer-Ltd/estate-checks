@@ -1,0 +1,110 @@
+// The two doors to git: what a git behind each is given, and that nobody walks around them.
+namespace checks
+
+fn part(line: str, name: str) -> str { if line.contains("$name: ") { " ${line.split("$name: ")[1].split(",")[0].split(" }")[0]}" } else { "" } }
+
+/// Every program that is started, by its name in the code. Only `programs.blood` starts one, and only these three lines name git.
+test "nothing here starts git, or anything else, by another way" {
+    provide { std.sys.Host } {
+        let named: Vec<str> = []
+        for folder in std.sys.Fs.list("src")? {
+            if folder.name == "journeys" { continue }
+            for file in std.sys.Fs.list("src/${folder.name}")? {
+                if !file.name.ends_with(".blood") || file.name.ends_with("_tests.blood") || file.name == "package.blood" { continue }
+                for line in std.sys.Fs.read_text("src/${folder.name}/${file.name}")?.lines() {
+                    if line.trim().starts_with("//") { continue }
+                    for way in ["std.sys.command(", "Programs.run("] {
+                        if line.contains(way) {
+                            named.push("${folder.name}/${file.name} $way${part(line, "program")}${part(line, "sees")}")
+                        }
+                    }
+                }
+            }
+        }
+        named.sort()
+        assert std.text.join(named, "\n") == "checks/base_step.blood Programs.run( \"git\" w.sees
+checks/engines.blood Programs.run( \"curl\" .Network
+checks/engines.blood Programs.run( \"uname\" .Nothing
+checks/engines.blood Programs.run( program.clone() .Engine
+checks/git_folder.blood Programs.run( \"git\"
+checks/programs.blood std.sys.command(
+checks/reading.blood Programs.run( me.clone() .Nothing
+checks/repository.blood Programs.run( \"git\" .Git
+checks/tier_steps.blood Programs.run( \"curl\" .Network"
+    }
+}
+
+/// What the job may have set: each of these changes what git does.
+const SET: [(str, str); 8] = [("PATH", "/usr/bin:/bin"), ("HOME", "/h"), ("GIT_DIR", "/theirs"), ("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "core.fsmonitor"), ("GIT_CONFIG_VALUE_0", "/bin/false"), ("GIT_TRACE_CURL", "/t"), ("SECRET", "s")]
+
+test "a git for questions sees a path and the folder of this run, and nothing that the job set" {
+    let env = [(k.clone(), v.clone()) for (k, v) in SET]
+    provide { std.sys.Host, Programs.Live(env.clone(), Door { folder: "/own", top: "/top", programs: "/ours", path: "/p" }) } {
+        let lines = seen(.Git)?.trim().split("\n")
+        lines.sort()
+        assert std.text.join(lines, " ") == "GIT_ALLOW_PROTOCOL=none GIT_ATTR_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_DIR=/own GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1 GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 GIT_WORK_TREE=/top HOME=/own LC_ALL=C PATH=/usr/bin:/bin XDG_CONFIG_HOME=/own"
+        // One that starts git itself finds ours first. One that fetches in the job's own way has the job's settings, but none of those for git.
+        assert seen(.Engine)? == "HOME=/h\nPATH=/ours:/p\n"
+        assert seen(.Job)? == "PATH=/usr/bin:/bin\nHOME=/h\nSECRET=s\n"
+        // What a git is given goes in its environment, where a command line would show it to the whole machine.
+        let given = Programs.run(Call { program: "env", args: [], folder: "/", with: ["HOME=/x"], git: [("a.b", "c=d"), ("e.f", "")], seconds: 9 })?.text()
+        assert given == "PATH=/usr/bin:/bin\nHOME=/x\nGIT_CONFIG_KEY_0=a.b\nGIT_CONFIG_VALUE_0=c=d\nGIT_CONFIG_KEY_1=e.f\nGIT_CONFIG_VALUE_1=\nGIT_CONFIG_COUNT=2\n"
+    }
+    provide { std.sys.Host, Programs.Live(env, Door { lost: "there is no git repository here" }) } { assert why_git(try git("/", ["status"], "")) == "there is no git repository here" }
+}
+
+test "a setting is written so that git reads back the same, whatever is in it" {
+    provide { std.sys.Host, Programs.Live([("PATH", "/usr/bin:/bin"), ("HOME", "/")], Door {}) } {
+        let all: Vec<(str, str)> = [("core.eol", "lf"), ("url.https://a.example/x.y.insteadof", "git@a:"), ("branch.a \"b\" \\ c.merge", " two \\ \"words\"; # and\nlines "), ("http.proxy", "")]
+        let said = Programs.run(Call { program: "git", args: ["config", "--file", "-", "--list", "-z"], folder: "/", input: std.text.join([written(k, v) for (k, v) in all], ""), seconds: 9 })?
+        assert std.text.join(["$k=$v" for (k, v) in all], "|") == std.text.join(["${f.split("\n")[0]}=${f[f.split("\n")[0].len() + 1..f.len()]}" for f in fields(said.out)], "|")
+    }
+}
+
+/// A clone whose origin is `url`, which lacks the base. It says "ok" to a fetch only when that is given the token as it should be.
+layer Origin(move url: str, shallow: bool): Programs needs { std.sys.Stdio } {
+    fn run(c: Call) -> Ran fails { NoStart } {
+        if c.args[0] == "ls-remote" { return ran("$url\n") }
+        if c.args[0] == "config" { return ran("remote.origin.url\n$url\0credential.helper\nours\0core.hookspath\n/theirs\0") }
+        if c.args[0] != "fetch" { return Ran { end: .Code { code: 1 }, out: [] } }
+        let settings = std.text.join(["$k=$v" for (k, v) in c.git], "\n")
+        let given = settings.contains("AUTHORIZATION: basic ")
+        // Never on the command line, where the whole machine reads it.
+        assert !std.text.join(c.args, " ").contains("AUTHORIZATION") && !std.text.join(c.with, " ").contains("AUTHORIZATION")
+        assert c.args.contains("--recurse-submodules=no")
+        // With the token it is in one folder, with nothing of the job's. Without, it is in another, with the job's way and no hook.
+        assert settings == if given { "http.https://github.com/.extraheader=AUTHORIZATION: basic eC1hY2Nlc3MtdG9rZW46c2VjcmV0" } else { "" }
+        assert c.with.contains("GIT_DIR=/desk/${if given { "fetch-with-token" } else { "fetch" }}") && c.with.contains("HOME=/desk/fetch-with-token") == given && c.sees == if given { Sees.Network } else { Sees.Job }
+        let cuts = c.args.contains("--depth=1") || c.args.contains("--unshallow")
+        assert cuts == shallow
+        say(if given { "sent with the token" } else { "sent alone" })
+        // Nothing came of it.
+        Ran { end: .Code { code: 1 }, out: [] }
+    }
+}
+test "the token goes to the server it is for and to no other, and a whole clone is never made shallow" {
+    let r = Run { root: "/r", event: "pull_request", base: "base", home: "", owner: "", branch: "", repository: "" }
+    let ours = ["https://github.com/o/r", "https://name@github.com/o/r", "https://GitHub.com/o/r.git", "https://a@b@github.com/o/r"].to_vec()
+    let others = ["https://github.com.example.invalid/o/r", "https://example.invalid/https://github.com/o/r", "https://github.com@example.invalid/o/r", "https://a@github.com@example.invalid/o/r", "https://example.invalid?a@github.com/o/r", "https://example.invalid#a@github.com/o/r", "http://github.com/o/r", "git@github.com:o/r", "ssh://git@github.com/o/r", "ext::sh -c it", "/remote/made/up.git", ""].to_vec()
+    for (urls, with_token) in [(ours, true), (others, false)] {
+        for shallow in [true, false] {
+            for url in urls {
+                let said = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, Origin(url.clone(), shallow) } {
+                    std.sys.Fs.make_dir_all("/r/.git")?
+                    std.sys.write_text("/r/.git/HEAD", "ref: refs/heads/main\n")?
+                    if shallow { std.sys.write_text("/r/.git/shallow", "aaaa\n")? }
+                    let _ = base_step(r, "secret")
+                    let text = std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+                    if text.contains("sent") {
+                        assert std.sys.Fs.read_text("/desk/fetch/config")?.contains("helper = \"ours\"") && !std.sys.Fs.read_text("/desk/fetch/config")?.contains("theirs")
+                        if with_token { let c = std.sys.Fs.read_text("/desk/fetch-with-token/config")?; assert !c.contains("ours") && !c.contains("theirs") && c.contains("alternateRefsCommand = \"true\"") }
+                    }
+                    text
+                }
+                // Each way tries twice in a shallow clone: the one commit, then all of them.
+                let tries: u64 = if shallow { 2 } else { 1 }
+                assert "$url ${said.split("sent alone").len() - 1} ${said.split("sent with the token").len() - 1}" == "$url $tries ${if with_token { tries } else { 0 }}"
+            }
+        }
+    }
+}

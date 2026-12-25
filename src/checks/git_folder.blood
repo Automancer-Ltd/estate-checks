@@ -1,0 +1,167 @@
+// Git's own folder, made new for each run. It borrows the repository's objects, names and list of files, and nothing that says how git behaves:
+// no setting, hook or attribute of the checkout, the user or the machine is there, but the few below that say how the files were written.
+namespace checks
+
+/// Where a repository is: the top of its files, its git folder, and the one that this shares with its other work trees.
+struct Home { top: str, own: str, shared: str }
+
+/// The repository that this folder is in. A work tree or a submodule has a file where others have the folder.
+fn home_of(folder: str) -> Home needs { std.sys.Fs } fails { GitFailed } {
+    let top = std.sys.Fs.resolve(folder) catch { std.sys.IoError { .. } => fail GitFailed { why: "there is no folder $folder" } }
+    loop {
+        let own = "$top/.git"
+        let named = first_line(own)
+        if named.starts_with("gitdir: ") { own = whole(top, named[8..named.len()].clone()) }
+        if !is_gone("$own/HEAD") {
+            let common = first_line("$own/commondir")
+            return Home { top, own: own.clone(), shared: if common.is_empty() { own } else { whole(own, common) } }
+        }
+        if top == "/" { fail GitFailed { why: "there is no git repository here" } }
+        top = std.path.parent(top) ?? "/"
+    }
+}
+fn whole(from: str, path: str) -> str { if path.starts_with("/") { path.clone() } else { "$from/$path" } }
+/// The first line of a small file, or "" when there is none to read.
+fn first_line(path: str) -> str needs { std.sys.Fs } { (std.sys.Fs.read_text(path) ?? "").split("\n")[0].trim_end().clone() }
+fn lines_of(path: str) -> Vec<str> needs { std.sys.Fs } { [l.clone() for l in (std.sys.Fs.read_text(path) ?? "").lines() if !l.is_empty()] }
+
+/// A git folder of our own, and the files it is for. In `programs` there is a `git` that knows it, for others, and `path` is where that one
+/// finds the real one. With `lost`, there is none of this, and that is why.
+struct Door { folder: str = "", top: str = "", programs: str = "", path: str = "", lost: str = "" }
+/// All that a git there sees, but for `PATH`. It reaches for nothing over the network, not even for a file that a partial clone left out. A
+/// replaced object is the one it was.
+fn Door.sees(d: Door) -> Vec<str> {
+    let all = d.stays()
+    all.append_move(["HOME=${d.folder}", "XDG_CONFIG_HOME=${d.folder}", "GIT_ALLOW_PROTOCOL=none"])
+    all
+}
+/// The part of it that also holds for a git that fetches.
+fn Door.stays(d: Door) -> Vec<str> {
+    ["GIT_DIR=${d.folder}", "GIT_WORK_TREE=${d.top}", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ATTR_NOSYSTEM=1", "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C"]
+}
+
+/// How the files here were written, which names count, and what a person may call a commit: `@{upstream}`. None of these starts a program.
+const KEPT: [str; 9] = ["core.filemode", "core.ignorecase", "core.symlinks", "core.autocrlf", "core.eol", "core.sparsecheckout", "core.sparsecheckoutcone", "index.sparse", "core.precomposeunicode"]
+/// How the repository itself is stored. Git refuses one that it does not know, and so does this.
+const STORED: [str; 2] = ["extensions.objectformat", "extensions.refstorage"]
+const HARMLESS: [str; 6] = ["extensions.partialclone", "extensions.worktreeconfig", "extensions.preciousobjects", "extensions.noop", "extensions.relativeworktrees", "extensions.compatobjectformat"]
+
+/// Makes the folder for questions, in this run's own folder.
+fn open_door(folder: str, desk: str, path: str) -> Door needs { Programs, std.sys.Fs } fails { GitFailed } {
+    let h = home_of(folder)?
+    let at = "$desk/$GIT_FOLDER"
+    let door = Door { folder: at.clone(), top: h.top.clone(), programs: "$desk/programs", path: path.clone() }
+    let kept: Vec<(str, str)> = []
+    for (k, v) in settings(h, .Nothing, ["HOME=$at", "XDG_CONFIG_HOME=$at", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"])? {
+        let names_a_branch = (k.starts_with("branch.") && (k.ends_with(".remote") || k.ends_with(".merge"))) || (k.starts_with("remote.") && k.ends_with(".fetch"))
+        if names_a_branch || KEPT.any({ s => s == k }) || STORED.any({ s => s == k }) { kept.push((k.clone(), v.clone())) } else if k.starts_with("extensions.") && !HARMLESS.any({ s => s == k }) {
+            fail GitFailed { why: "this repository is stored in a way that is not known here (${k})" }
+        }
+    }
+    let made = try {
+        lay_out(h, at, kept)?
+        for name in ["refs", "packed-refs", "reftable", "logs"] { if !is_gone("${h.shared}/$name") { std.sys.Fs.symlink(whole("/", "${h.shared}/$name"), "$at/$name")? } }
+        for name in ["HEAD", "index", "info/sparse-checkout", "FETCH_HEAD", "ORIG_HEAD", "MERGE_HEAD"] { copied("${h.own}/$name", "$at/$name")? }
+        // A split index has its larger half beside it.
+        for f in std.sys.Fs.list(h.own)? { if f.name.starts_with("sharedindex.") { copied("${h.own}/${f.name}", "$at/${f.name}")? } }
+        copied("${h.shared}/shallow", "$at/shallow")?
+        std.sys.Fs.make_dir_all(door.programs)?
+        let f = std.sys.AtomicFile.create("${door.programs}/git", 0o755)?
+        f.write_all(std.bytes.of_str(door.stand_in(desk))) catch { x => { std.sys.AtomicFile.abort(move f); fail x } }
+        std.sys.AtomicFile.commit(move f)?
+    }
+    if made is .Err(e) { fail not_made(e) }
+    door
+}
+/// The name of that folder.
+const GIT_FOLDER: str = "git"
+
+fn not_made(e: std.sys.IoError) -> GitFailed { GitFailed { why: "the repository's git folder could not be read into the temporary folder ($e)" } }
+fn copied(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } { if !is_gone(from) { let _ = std.sys.Fs.copy_file_with(from, to, std.sys.CopyOptions {})? } }
+
+/// An empty git folder at `at` that borrows the repository's objects.
+fn lay_out(h: Home, at: str, kept: Vec<(str, str)>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for name in ["objects/info", "objects/pack", "info"] { std.sys.Fs.make_dir_all("$at/$name")? }
+    // In quotes, since a name may have a line break in it.
+    std.sys.write_text("$at/objects/info/alternates", "\"${in_quotes("${h.shared}/objects")}\"\n")?
+    let text = "[core]\n\trepositoryformatversion = 1\n\tbare = false\n\tcommitGraph = false\n"
+    for (k, v) in kept { text = "$text${written(k, v)}" }
+    std.sys.write_text("$at/config", text)?
+}
+/// A setting as git's own files have it. Between the first dot and the last there may be any text.
+fn written(key: str, value: str) -> str {
+    let (a, b) = (key.find(".") ?? 0, key.rfind(".") ?? 0)
+    let part = if a == b { "" } else { " \"${in_quotes(key[a + 1..b].clone())}\"" }
+    "[${key[0..a]}$part]\n\t${key[b + 1..key.len()]} = \"${in_quotes(value)}\"\n"
+}
+fn in_quotes(text: str) -> str { text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") }
+
+/// The repository's settings, each with its value, in the order that git takes them. Listing them starts nothing.
+fn settings(h: Home, sees: Sees, with: Vec<str>) -> Vec<(str, str)> needs { Programs } fails { GitFailed } {
+    let env = ["GIT_DIR=${h.own}", "LC_ALL=C"].to_vec()
+    for w in with { env.push(w.clone()) }
+    let r = Programs.run(Call { program: "git", args: ["config", "--list", "-z"], folder: h.top.clone(), with: env, sees, seconds: GIT_SECONDS }) catch { NoStart { why } => fail GitFailed { why } }
+    if !r.is_ok() { fail GitFailed { why: "the repository's settings could not be read${if r.err.is_empty() { "" } else { ": ${r.err.split("\n")[0]}" }}" } }
+    // One without a value is on.
+    let out: Vec<(str, str)> = []
+    for f in fields(r.out) {
+        let i = f.find("\n") ?? f.len()
+        out.push((f[0..i].clone(), if i == f.len() { "true" } else { f[i + 1..f.len()].clone() }))
+    }
+    out
+}
+
+/// A `git` for a program that looks for one itself. It has the same folder for the repository, and none for the copies that the program makes
+/// in this run's own folder, which borrow from it.
+fn Door.stand_in(d: Door, desk: str) -> str {
+    let env = std.text.join(["export ${shell_word(w)}\n" for w in d.sees() if !w.starts_with("GIT_DIR=") && !w.starts_with("GIT_WORK_TREE=")], "")
+    "#!/bin/sh\nexport ${shell_word("PATH=${d.path}")}\n${env}case \"$$(pwd -P)/\" in\n  \"$$(cd ${shell_word(desk)} && pwd -P)\"/*) ;;\n  *) export ${shell_word("GIT_DIR=${d.folder}")} ${shell_word("GIT_WORK_TREE=${d.top}")} ;;\nesac\nexec git \"$$@\"\n"
+}
+fn shell_word(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
+
+/// Puts what was fetched into `from` where the repository keeps its own, so that later steps have it. Each file gets its name once it is whole,
+/// and a pack's index comes last: a run that is stopped here leaves nothing that git would take for more than it is. `before` is what the
+/// clone said of the commits it was cut off at.
+fn bring_in(h: Home, from: str, before: Vec<str>) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let now = lines_of("$from/shallow")
+    // A commit is marked as cut off before it comes, and is no longer once its parents are there.
+    cut_off(h, [l.clone() for l in now if !before.contains(l)], [])?
+    let names = [f.name.clone() for f in std.sys.Fs.list("$from/objects/pack")? if f.name.starts_with("pack-") && !f.name.ends_with(".keep")]
+    let into = "${h.shared}/objects/pack"
+    std.sys.Fs.make_dir_all(into)?
+    for n in as_they_arrive(names) {
+        if !is_gone("$into/$n") { continue }
+        std.sys.Fs.rename("$from/objects/pack/$n", "$into/$n") catch { std.sys.IoError { .. } => {
+            // On another disk. Git removes a file with such a name itself, if this is stopped.
+            let half = "$into/tmp_${paths.file_name(paths.folder(from))}_$n"
+            let _ = std.sys.Fs.copy_file_with("$from/objects/pack/$n", half, std.sys.CopyOptions {})?
+            std.sys.Fs.rename(half, "$into/$n")?
+        } }
+    }
+    cut_off(h, [], [l.clone() for l in before if !now.contains(l)])?
+}
+/// The files of a pack in the order in which they may arrive. Git takes a pack for whole as soon as its index is there.
+fn as_they_arrive(names: Vec<str>) -> Vec<str> {
+    let out = [n.clone() for n in names if !n.ends_with(".idx")]
+    out.append_move([n.clone() for n in names if n.ends_with(".idx")])
+    out
+}
+/// Changes which commits the clone says it was cut off at, under the lock that git takes for it.
+fn cut_off(h: Home, more: Vec<str>, fewer: Vec<str>) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    if more.is_empty() && fewer.is_empty() { return }
+    let (file, lock) = ("${h.shared}/shallow", "${h.shared}/shallow.lock")
+    for i in 0..LOCK_TRIES {
+        let held = std.sys.Fs.open(lock, .CreateNew) catch { e => { if e.kind != .Exists || i + 1 == LOCK_TRIES { fail e }; std.sys.Clock.sleep(LOCK_PAUSE); continue } }
+        let all = [l.clone() for l in lines_of(file) if !fewer.contains(l)]
+        for l in more { if !all.contains(l) { all.push(l.clone()) } }
+        let wrote = try { std.sys.Fs.write_all(held, std.bytes.of_str(std.text.join(["$l\n" for l in all], "")))? }
+        let closed = try { std.sys.Fs.close(move held)? }
+        if wrote is .Err(e) { std.sys.Fs.remove(lock)?; fail e }
+        if closed is .Err(e) { std.sys.Fs.remove(lock)?; fail e }
+        if all.is_empty() { std.sys.Fs.remove(file)?; std.sys.Fs.remove(lock)? } else { std.sys.Fs.rename(lock, file)? }
+        return
+    }
+}
+/// Another git may hold it at the same moment. This asks again for five seconds.
+const LOCK_TRIES: u64 = 50
+const LOCK_PAUSE: std.time.Duration = std.time.Duration { ns: 100_000_000 }

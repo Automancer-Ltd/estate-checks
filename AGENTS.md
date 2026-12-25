@@ -1,26 +1,19 @@
 # Estate Checks
 
-Composite actions that other repositories run in their CI. [SPEC.md](SPEC.md) is
-the behaviour contract and [GLOSSARY.md](GLOSSARY.md) holds the terms.
+Four actions that other repositories run in their CI, as one Blood program. This repository is public: no names of people, clients, private
+repositories or machines in it.
 
-## Work and check
-
-Run `uv sync --frozen`, then `checkq -- scripts/check`, naming only the affected
-test files, for example `checkq -- scripts/check tier/test_classify.py`. CI owns
-the full suite, the Semgrep rule fixtures and the composite-action checks.
-`rules/` holds deliberately invalid scanner fixtures.
-
-On Windows, set `PYTHONIOENCODING=utf-8` before the test scripts, or their `✓`
-output fails on the cp1252 console codec.
-
-To prove action behaviour or prepare a release, use
-[verify-estate-checks](.agents/skills/verify-estate-checks/SKILL.md).
+- What must stay true: [docs/blood/PRODUCT.md](docs/blood/PRODUCT.md). How it is built and proved: [docs/blood/DESIGN.md](docs/blood/DESIGN.md).
+  Words: [GLOSSARY.md](GLOSSARY.md).
+- `tools/check` proves everything before a push. `tools/prove` does the same to a pushed commit, from a clean clone, on a machine of
+  ours. Nothing starts by itself on GitHub.
+- Annotation titles, log lines, outputs and exit codes are what callers see. `contract/` holds them as they were before the program was
+  rewritten, and `contract/journeys/` holds whole answers word for word. After a change you mean, record them again with
+  `JOURNEYS_KEEP=1 tools/check` and read the difference.
+- A check that cannot run must say so and never look clean. The action goes on after it; `estate-checks check` and `tools/prove` end with 11. `tier` that is unsure must answer `standard`.
+- Before you trust a new test, take away the thing it guards and see it fail.
 
 ## Production
 
-Production is the CI of the repositories that call these actions at `@v1`.
-A merge to main changes nothing for them; moving the `v1` tag does, immediately.
-Follow the release procedure in [README.md](README.md#release-process--updates)
-before touching any tag: prove the candidate in a disposable consumer PR, keep the
-previous `v1` SHA for rollback, and read the change working in a consumer's job log
-(`Tier:` and `Total findings:` lines).
+Production is the CI of every repository that uses these actions at `@v1`. A merge changes nothing for them; moving `v1` does, at once.
+Follow [the release steps](README.md#releases) before you touch a tag.

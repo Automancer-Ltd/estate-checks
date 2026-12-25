@@ -1,0 +1,225 @@
+// What a check did not see, and two runs at once: neither may ever look like a clean answer.
+namespace journeys
+
+const HELD: [str; 11] = ["a.sh", "b.sh", "a.ts", "b.ts", ".github/workflows/ci.yml", ".github/workflows/more.yml", "app/package.blood", "app/a.blood", "app/b.blood", "package.json", ".fallowrc.json"]
+fn held() -> Vec<(str, str)> {
+    [(p.clone(), match paths.ending(p) {
+        ".sh" => "true\n",
+        ".ts" => "export const one = 1\n",
+        ".yml" => CLEAN_WORKFLOW.clone(),
+        ".json" => if p == "package.json" { "{\"name\":\"t\",\"version\":\"1.0.0\",\"main\":\"a.ts\"}\n" } else { "{\"entry\":[\"*.ts\"]}\n" },
+        _ => if p == "app/package.blood" { "Package { name: \"app\", toolchain: \"0.0.20\" }\n" } else { "namespace app\n" },
+    }) for p in HELD]
+}
+/// The steps, how each names its part of the summary, and how many of its files are missing: in a sparse checkout, and when none is there.
+const STEPS: [(str, u64, u64); 6] = [("Unbounded Calls Check", 3, 6), ("Workflow Standards Check", 1, 2), ("Shared Lint", 1, 2), ("Blood Checks", 1, 3), ("Fallow", 1, 2), ("Install Timeout Check", 1, 2)]
+
+/// Leaves files out of the checkout as a sparse one does: git has them, and knows that they are not here.
+fn World.leave_out(w: World, files: [str]) needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
+    let _ = w.sh("cd work && for f in ${std.text.join([f.clone() for f in files], " ")}; do git update-index --skip-worktree $$f; rm $$f; done")?
+}
+
+test "no step says that all is well about files it did not see, and the log and the summary count the same" {
+    provide { std.sys.Host } {
+        let all: Vec<str> = [p.clone() for p in HELD if !p.ends_with(".json")]
+        let cases: Vec<(str, Vec<str>, str)> = [
+            ("full", [], ""), ("partial", ["b.sh", "b.ts", ".github/workflows/more.yml", "app/b.blood"], ""), ("absent", all, ""),
+            ("unlisted", [], "case \" $$* \" in *' ls-files '*|*' diff '*) echo 'fatal: made up' >&2; exit 128;; esac\nexec git \"$$@\""),
+        ]
+        for event_name in ["push", "pull_request"] { for (name, left_out, git) in cases {
+            let w = World.new("cover", [("read.txt", "a\n")], held(), "")?
+            w.leave_out(left_out)?
+            let o = w.run(Caller { event_name: event_name.clone(), event: if event_name == "push" { PUSH } else { w.pull() }, fakes: if git.is_empty() { [] } else { [("git", git.clone())] } })?
+            assert "$event_name $name failed: ${o.failed}" == "$event_name $name failed: false"
+            for (step, some, none) in STEPS {
+                let (log, page) = (part_of(o.log, step), heading_of(o.summary, step))
+                let missing = match name { "partial" => some, "absent" => none, _ => 0 }
+                let what = "$event_name $name $step"
+                let gap = "$missing file(s) that this checkout does not hold were not read"
+                assert "$what passed: ${page.contains("**Passed:**")}\n$page" == "$what passed: ${name == "full"}\n$page"
+                assert "$what: ${log.contains(gap)} ${page.contains(gap)}\n$log" == "$what: ${missing > 0} ${missing > 0}\n$log"
+                // The two about workflows warn of it, since hardly anybody leaves those out on purpose.
+                assert "$what loud: ${log.contains("::$gap")}" == "$what loud: ${missing > 0 && (step == "Workflow Standards Check" || step == "Install Timeout Check")}"
+                // Nothing at all is said to be missing where nothing is.
+                assert "$what: ${page.contains("does not hold")}" == "$what: ${missing > 0}"
+                assert "$what: ${page.contains("could not") || page.contains("Not all checked")}\n$page" == "$what: ${name != "full"}\n$page"
+            }
+        } }
+        // Without the file that says whether fallow has work here, it cannot tell.
+        for (file, event_name) in [("package.json", "push"), (".fallowrc.json", "push"), (".fallowrc.json", "pull_request")] {
+            let w = World.new("cover", [("read.txt", "a\n")], held(), "")?
+            w.leave_out([file.clone()])?
+            let o = w.run(Caller { action: "fallow", event_name: event_name.clone(), event: if event_name == "push" { PUSH } else { w.pull() } })?
+            assert "$file $event_name ${o.log}".contains("Fallow could not run::this checkout does not hold the repository's $file")
+        }
+    }
+}
+fn part_of(log: str, step: str) -> str { for part in log.split("## Run ") { if part.starts_with(step) { return part.clone() } }; "" }
+
+test "a script that oxlint cannot read is named, and a carriage return moves no finding" {
+    provide { std.sys.Host } {
+        let w = World.new("odd-text", spotless(), [], "printf '// \\351\\ndebugger\\n' > latin.js; printf '// a\\r\\r\\r\\ndebugger\\n' > returns.js; printf 'debugger\\n' > lib.min.js; printf '\\211PNG\\r\\n\\032\\n\\000\\377\\n' > logo.png")?
+        let o = w.run(Caller { event: w.pull(), inputs: [("check-fallow", "false")] })?
+        assert o.log.contains("latin.js is not UTF-8, so oxlint did not read it.") && o.summary.contains("latin.js is not UTF-8, so oxlint did not read it.")
+        assert o.output("lint-findings-count") == "1" && o.log.contains("file=returns.js,line=2,")
+        // The others are not named, and a file that has been named is not counted again.
+        assert !o.log.contains("returns.js is not UTF-8") && !o.log.contains("did not say which")
+        // Bundles alone are no reason to fail.
+        let b = World.new("odd-text", spotless(), [("lib.min.js", "debugger\n")], "")?
+        assert !b.run(Caller { event: b.pull(), inputs: [("check-fallow", "false")] })?.log.contains("Shared lint could not run")
+    }
+}
+
+test "the words of the calls check say whether it fails the job, strict or not" {
+    provide { std.sys.Host } {
+        for strict in [false, true] { for (name, text) in [("one new call", "curl https://example.invalid\n"), ("none", "true\n"), ("one it cannot read", "a\0b\0")] {
+            let w = World.new("words", spotless(), [("a.sh", text.clone())], "")?
+            let o = w.run(Caller { event: w.pull(), inputs: [("fail-on-findings", "$strict"), ("check-fallow", "false")] })?
+            let page = heading_of(o.summary, "Unbounded Calls Check")
+            let what = "$strict, $name"
+            assert "$what: ${o.failed}" == "$what: ${strict && name != "none"}"
+            assert "$what: ${page.contains("This fails the job.")}\n$page" == "$what: ${o.failed}\n$page"
+            assert "$what: ${page.contains("not fail the job") || page.contains("Not blocking")}" == "$what: ${!strict && name == "one new call"}"
+            assert "$what: ${o.log.contains("::error::Estate check failed")}" == "$what: ${o.failed}"
+        } }
+    }
+}
+
+test "a pull request is told of the workflow warnings it adds, and a push of all that git has" {
+    provide { std.sys.Host } {
+        let third = "on: push\njobs:\n  odd:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo odd\n"
+        let before: Vec<(str, str)> = [(".github/workflows/bad.yml", BAD_WORKFLOW.replace("curl https://example.invalid", "echo one")), (".github/workflows/other.yml", third.clone())]
+        let timer = BAD_WORKFLOW.replace("curl https://example.invalid", "echo one").replace("on: push\n", "on:\n  push:\n  schedule: [{ cron: \"0 0 * * *\" }]\n")
+        let cases: Vec<(str, Vec<(str, str)>, str, str)> = [
+            ("an echo and another file", [(".github/workflows/bad.yml", BAD_WORKFLOW.replace("curl https://example.invalid", "echo two")), ("a.sh", "true\n")], "", "0"),
+            ("a new name", [], "git mv .github/workflows/bad.yml .github/workflows/better.yml", "0"),
+            ("one rule more", [(".github/workflows/bad.yml", timer)], "", "1"),
+            ("one workflow more", [(".github/workflows/third.yml", third.clone())], "", "4"),
+            ("a file that becomes a workflow", [], "mkdir -p old; cp .github/workflows/bad.yml old/x.yml; git add old; git commit -qm old; git mv old/x.yml .github/workflows/x.yml", "4"),
+            ("no workflow", [("a.sh", "true\n")], "", "0"),
+        ]
+        for (what, change, moves, want) in cases {
+            let w = World.new("standards", before, change, moves)?
+            // Somebody's own file, which git does not have.
+            std.sys.write_text("${w.folder}/work/.github/workflows/mine.yml", third)?
+            let ask = [("check-fallow", "false"), ("check-lint", "false"), ("check-installs", "false")]
+            let o = w.run(Caller { event: w.pull(), inputs: ask.to_vec() })?
+            assert "$what: ${o.output("workflow-warnings-count")}\n${o.log}" == "$what: $want\n${o.log}"
+            assert !o.log.contains("mine.yml") && !o.summary.contains("mine.yml")
+            let whole = w.run(Caller { event_name: "push", event: PUSH, inputs: ask.to_vec() })?
+            let all = match what { "one rule more" => "9", "one workflow more" | "a file that becomes a workflow" => "12", _ => "8" }
+            assert "$what, all: ${whole.output("workflow-warnings-count")}" == "$what, all: $all"
+        }
+        // Only an organisation has machines of its own to name.
+        for (owner, told) in [("Organization", true), ("User", false), ("", true)] {
+            let one = World.new("standards-owner", [(".github/workflows/bad.yml", CLEAN_WORKFLOW.replace("self-hosted", "ubuntu-latest"))], [], "")?
+            let event = "{\"repository\": {\"default_branch\": \"main\", \"owner\": {\"type\": \"$owner\"}}}"
+            let o = one.run(Caller { event_name: "push", event, inputs: [("check-fallow", "false"), ("check-lint", "false"), ("check-installs", "false")] })?
+            assert "$owner ${o.log.contains("runs-on names a hosted runner label")}\n${o.log}" == "$owner $told\n${o.log}"
+        }
+        // Another commit to compare with, which has them all.
+        let named = World.new("standards-named", before, [(".github/workflows/bad2.yml", BAD_WORKFLOW)], "")?
+        let head = named.sh("git -C work rev-parse HEAD")?.trim().clone()
+        for (commit, new) in [("", false), (head, true)] {
+            let o = named.run(Caller { event: named.pull(), inputs: [("baseline-commit", commit.clone()), ("check-fallow", "false"), ("check-lint", "false"), ("check-installs", "false")] })?
+            assert "$commit ${o.output("workflow-warnings-count") == "0"}\n${o.log}" == "$commit $new\n${o.log}"
+        }
+        // The base went on without this branch, and has no such file any more. What this branch had from it is still not new.
+        let w = World.new("standards-parted", before, [(".github/workflows/bad.yml", BAD_WORKFLOW.replace("curl https://example.invalid", "echo two"))], "")?
+        w.base = w.sh("cd work; git commit-tree -p HEAD~1 -m on \"$$(git mktree < /dev/null)\"")?.trim().clone()
+        let o = w.run(Caller { event: w.pull(), inputs: [("check-fallow", "false"), ("check-lint", "false"), ("check-installs", "false")] })?
+        assert "${o.output("workflow-warnings-count")}\n${o.log}" == "0\n${o.log}"
+    }
+}
+
+/// Runs one command twice at the same moment, in one temporary folder, and once each alone. The first `git` that is asked for `$AT` waits
+/// until the other run is there too. Says what was not the same.
+const AT_ONCE: str = """
+mkdir -p fakes temp out
+# The program gives git none of its own settings, so each run has a git with its name in it.
+cat > fakes/git <<'E'
+PATH="$${PATH#*:}"
+if [ -n "$$GATE" ]; then case " $$* " in *" $$AT "*) : > "$$GATE/$$WHO"; for i in $$(seq 1000); do [ -e "$$GATE/a" ] && [ -e "$$GATE/b" ] && break; sleep 0.01; done;; esac; fi
+exec git "$$@"
+E
+fake() { mkdir -p "fakes/$$1"; { printf '#!/bin/bash\nWHO=%q GATE=%q AT=%q\n' "$$1" "$$2" "$${AT:-}"; cat fakes/git; } > "fakes/$$1/git"; chmod +x "fakes/$$1/git"; }
+run() { # name, gate, repository, base
+  : > "out/$$1.output"; : > "out/$$1.summary"
+  fake "$$1" "$$2"
+  env PATH="$$PWD/fakes/$$1:$$PATH" GITHUB_WORKSPACE="$$PWD/$$3" INPUT_BASELINE_COMMIT="$$4" EVENT_NAME="$${4:+pull_request}" DEFAULT_BRANCH=main REF_NAME=x ACTION_HOME="$$RELEASE" RUNNER_TEMP="$$PWD/temp" GITHUB_OUTPUT="$$PWD/out/$$1.output" GITHUB_STEP_SUMMARY="$$PWD/out/$$1.summary" timeout 90 "$$RELEASE/bin/Linux-$$RUNNER_ARCH" "$$COMMAND" > "out/$$1.log" 2>&1 && code=0 || code=$$?
+  echo "exit $$code" >> "out/$$1.log"
+}
+same() { for k in log output summary; do cmp -s "out/$$1.$$k" "out/$$2.$$k" || { echo "$$COMMAND: $$1 is not $$2 in its $$k"; diff "out/$$1.$$k" "out/$$2.$$k" | head -5; }; done; }
+one="$$(git -C one rev-list --max-parents=0 HEAD)"; two="$$(git -C two rev-list --max-parents=0 HEAD)"
+[ "$$KIND" = push ] && one= two=
+run alone-one "" one "$$one"; run alone-two "" two "$$two"
+for round in 1 2 3; do
+  for other in one two; do
+    mkdir gate; run a "$$PWD/gate" one "$$one" & run b "$$PWD/gate" "$$other" "$${!other}" & wait; rm gate/a gate/b; rmdir gate
+    same a alone-one; same b "alone-$$other"
+  done
+done
+left="$$(ls -A temp)"; [ -z "$$left" ] || echo "$$COMMAND left $$left"
+grep -c . out/alone-one.log > /dev/null || echo "$$COMMAND said nothing"
+"""
+
+test "two runs at the same moment in one temporary folder each answer as if alone, and leave nothing" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        // Enough files for several readers a run, and not the same number in both.
+        let fill = "git init -q -b main R; cd R; mkdir -p .github/workflows app; echo a > a.txt; for i in $$(seq N); do echo \"curl https://example.invalid/$$i\" > s$$i.sh; echo 'debugger' > t$$i.ts; echo 'namespace app' > app/b$$i.blood; printf 'on: push\\njobs:\\n  j:\\n    runs-on: x\\n    steps:\\n      - run: npm ci\\n' > .github/workflows/w$$i.yml; done; echo '{\"name\":\"t\",\"version\":\"1.0.0\"}' > package.json; echo '{}' > .fallowrc.json; echo 'Package { name: \"app\" }' > app/package.blood; git add -A; git commit -qm base; for i in $$(seq 1 9 N); do echo \"wget https://example.invalid/R$$i\" >> s$$i.sh; echo 'debugger' >> t$$i.ts; printf 'fn f() needs { std.sys.Process } { let r = std.sys.Process.run(std.sys.command(\"make\")) }\\n' >> app/b$$i.blood; printf '  k:\\n    runs-on: x\\n    steps:\\n      - run: true\\n' >> .github/workflows/w$$i.yml; done; git add -A; git commit -qm change; cd .."
+        let asked: Vec<(str, str, str)> = [
+            ("calls", "pull", "cat-file"), ("workflows", "pull", "cat-file"), ("lint", "pull", "diff"), ("blood", "pull", "ls-files"), ("fallow", "pull", "ls-files"),
+            ("calls", "push", "ls-files"), ("workflows", "push", "ls-files"), ("installs", "push", "ls-files"), ("lint", "push", "ls-files"), ("blood", "push", "ls-files"), ("fallow", "push", "ls-files"),
+        ]
+        let made = World.new("at-once", [], [], "")?
+        let _ = made.sh("${fill.replace("R", "one").replace("N", "150")}\n${fill.replace("R", "two").replace("N", "210")}")?
+        let given: Vec<str> = ["PATH=${std.sys.Env.var("PATH") ?? ""}", "GIT_CONFIG_NOSYSTEM=1", "RELEASE=${made.release}", "RUNNER_ARCH=${processor()?}", "RUNNER_TOOL_CACHE=${std.sys.Env.var("JOURNEYS_TOOLS") ?? "${made.folder}/tools"}"]
+        let said = std.tasks.par_map(asked, { a => try {
+            let (command, kind, git) = (a.0.clone(), a.1.clone(), a.2.clone())
+            let folder = "${made.folder}/$command-$kind"
+            std.sys.Fs.make_dir_all(folder)?
+            let env = given.clone()
+            for e in ["HOME=$folder", "COMMAND=$command", "KIND=$kind", "AT=$git"] { env.push(e.clone()) }
+            let r = bash(folder, "cp -a ../one ../two .\n$AT_ONCE", env)?
+            if r.ok { r.text } else { "$command $kind did not end well: ${r.text}" }
+        } })
+        for s in said { assert (match s { .Ok(t) => t.clone(), .Err(_) => "it could not be started" }) == "" }
+    }
+}
+
+/// Two runs that fetch the same base into one shallow checkout. Git lets one in at a time, and turns the other away.
+const FETCHED_AT_ONCE: str = """
+mkdir -p fakes temp out
+# The program gives git none of its own settings, so each run has a git with its name in it.
+cat > fakes/git <<'E'
+PATH="$${PATH#*:}"
+case " $$* " in *" fetch "*) : > "$$GATE/$$WHO"; for i in $$(seq 1000); do [ -e "$$GATE/a" ] && [ -e "$$GATE/b" ] && break; sleep 0.01; done;; esac
+exec git "$$@"
+E
+fake() { mkdir -p "fakes/$$1"; { printf '#!/bin/bash\nWHO=%q GATE=%q AT=%q\n' "$$1" "$$2" "$${AT:-}"; cat fakes/git; } > "fakes/$$1/git"; chmod +x "fakes/$$1/git"; }
+git init -q -b main from; cd from; for i in 1 2 3 4; do seq $$i 3000 > f$$i; git add -A; git commit -qm $$i; done; base="$$(git rev-parse HEAD~2)"; cd ..
+git -C from config uploadpack.allowAnySHA1InWant true
+run() { fake "$$1" "$$PWD/gate$$round"; env PATH="$$PWD/fakes/$$1:$$PATH" GITHUB_WORKSPACE="$$PWD/work$$round" INPUT_BASELINE_COMMIT="$$base" EVENT_NAME=pull_request ACTION_HOME="$$RELEASE" RUNNER_TEMP="$$PWD/temp" timeout 90 "$$RELEASE/bin/Linux-$$RUNNER_ARCH" base > "out/$$1.log" 2>&1 || echo "$$1 ended with $$?"; }
+for round in $$(seq 12); do
+  git clone -q --depth 1 "file://$$PWD/from" "work$$round"; mkdir "gate$$round"
+  run a & run b & wait
+  for w in a b; do [ "$$(cat "out/$$w.log")" = "Fetching baseline commit $$base..." ] || echo "$$w said $$(cat "out/$$w.log")"; done
+  git -C "work$$round" cat-file -e "$$base" || echo "round $$round: no base"
+  [ "$$(wc -l < "work$$round/.git/shallow")" = 2 ] || echo "round $$round: more was fetched than the base"
+done
+# The same every time: another git holds the lock for a second.
+round=alone; git clone -q --depth 1 "file://$$PWD/from" "work$$round"; mkdir "gate$$round"; : > "gate$$round/b"; : > "work$$round/.git/shallow.lock"
+(sleep 1; mv "work$$round/.git/shallow.lock" out/lock) & run a; wait
+[ "$$(wc -l < "work$$round/.git/shallow")" = 2 ] || echo "it did not wait for the lock"
+ls -A temp
+"""
+
+test "two runs that fetch into one shallow checkout wait for each other, and fetch only the base" {
+    provide { std.sys.Host } {
+        let w = World.new("fetched-at-once", [], [], "")?
+        let who: Vec<str> = ["GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@example.invalid", "GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@example.invalid"]
+        for e in ["PATH=${std.sys.Env.var("PATH") ?? ""}", "HOME=${w.folder}", "GIT_CONFIG_NOSYSTEM=1", "RELEASE=${w.release}", "RUNNER_ARCH=${processor()?}"] { who.push(e.clone()) }
+        let r = bash(w.folder, FETCHED_AT_ONCE, who)?
+        assert "${r.ok} ${r.text}" == "true "
+    }
+}

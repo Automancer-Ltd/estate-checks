@@ -1,0 +1,211 @@
+// fallow: dead code, duplication and complexity.
+namespace checks
+
+const FALLOW_TITLE: str = "Fallow could not run"
+const FALLOW_HEADING: str = "Estate Checks: Fallow"
+const FALLOW_CONFIG: str = ".fallowrc.json"
+
+/// The step's findings: on a pull request what it adds, elsewhere a count of everything.
+fn fallow_step(r: Run) -> Ended needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    if !is_on("INPUT_CHECK_FALLOW") {
+        output("findings_count", "0")
+        say("Fallow skipped (check-fallow: false).")
+        did_not_look("Fallow", "the caller set `check-fallow` to false")
+        return Ended {}
+    }
+    let own = "${r.root}/$FALLOW_CONFIG"
+    let (has_own, has_package) = try {
+        (std.sys.Fs.exists(own)?, std.sys.Fs.exists("${r.root}/package.json")?)
+    } catch { std.sys.IoError { .. } => { return fallow_failed("the repository's own settings could not be looked at") } }
+    // Without the one it does not look, and without the other it looks for something else, so a sparse checkout that lacks them gets no answer.
+    let settings = listed(r.root, ["package.json", FALLOW_CONFIG]) catch { GitFailed { why } => { return fallow_failed("git could not list the files: $why") } }
+    for f in settings { if (f.path == "package.json" && !has_package) || (f.path == FALLOW_CONFIG && !has_own) { return fallow_failed("this checkout does not hold the repository's ${f.path}") } }
+    let skipped = if !has_package {
+        "Fallow: no package.json at the repository root; skipped."
+    } else if r.is_pull() && !has_own {
+        "Fallow: this repository has no $FALLOW_CONFIG, so pull requests get no fallow annotations."
+    } else {
+        ""
+    }
+    if skipped.len() > 0 {
+        output("findings_count", "0")
+        say(skipped)
+        say("fallow-count=0")
+        if !has_package { nothing_here("Fallow", "This repository has no `package.json` at its root.") }
+        if has_package { did_not_look("Fallow", "without a `$FALLOW_CONFIG` this repository gets no fallow report on a pull request") }
+        return Ended {}
+    }
+    if r.is_pull() && !has_commit(r.root, r.base) {
+        return fallow_failed("the pull request base ${r.base} is not in the checkout. A pull request needs checkout with fetch-depth: 0.")
+    }
+    let files = tracked(r.root) catch { GitFailed { why } => { return fallow_failed("git could not list the files: $why") } }
+    // What the base got since is no work of this change.
+    let from = if r.is_pull() { parted(r) catch { GitFailed { why } => { return fallow_failed(why) } } } else { Parted { at: "", known: true } }
+    let cover = Cover {}
+    for t in files { if is_script(t.path) { if size_of("${r.root}/${t.path}").is_none() { cover.absent += 1 } else { cover.read += 1 } } }
+    if cover.absent > 0 { cover.unknown.push("fallow follows imports from file to file, so without the files that are not here its answer may be wrong either way.") }
+    let report = try { fallow_report(r, from.at, own, has_own)? } catch { EngineFailed { why } => { return fallow_failed(why) } }
+    let p = Page.titled(FALLOW_HEADING)
+    p.line("Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs/fallow). **Warning only; this never blocks.**")
+    p.line("")
+    let total: u64 = 0
+    if r.is_pull() {
+        let found = introduced(report)
+        in_order(mut found)
+        total = found.len()
+        annotate_first(found, "Fallow (warning only)")
+        p.verdict(verdict(false, total, cover), cover, "this pull request introduces no finding.", "$total finding(s) that this pull request introduces.")
+        if total > 0 { p.doubt(from) }
+        p.of_all(total, 0)
+        p.line("")
+        p.counts("Category", tally([f.rule.clone() for f in found]))
+        say("Fallow: $total finding(s) introduced by this pull request.")
+    } else {
+        let counts = categories(report)
+        for (_, n) in counts { total += n }
+        p.verdict(verdict(false, total, cover), cover, "no finding in ${cover.read} file(s).", "$total finding(s) across the repository.")
+        p.line("Counts only; pull requests annotate what they introduce when the repository has a `$FALLOW_CONFIG`.")
+        p.line("")
+        p.counts("Category", counts)
+        say("Fallow: $total finding(s) across the repository.")
+        for (name, n) in counts { say("  ${padded(n)}  $name") }
+        if !r.branch.is_empty() && variable("REF_NAME") == r.branch { keep_report(report) }
+    }
+    let _ = cover.tell(FALLOW_TITLE, false)
+    p.cover(cover)
+    p.publish()
+    output("findings_count", "$total")
+    say("fallow-count=$total")
+    verdict(false, total, cover).ended(cover)
+}
+fn fallow_failed(why: str) -> Ended needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    output("findings_count", "0")
+    say("fallow-count=0")
+    could_not_run(FALLOW_TITLE, FALLOW_HEADING, why, false)
+}
+
+/// Leaves the whole report where the next step uploads it from.
+fn keep_report(report: std.json.Value) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let saved: Option<str> = try {
+        // Not the new folder itself: its name begins with a dot, and the upload passes over such.
+        let folder = "${std.r#test.TempDir.keep(new_folder("fallow")?)}/report"
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.write_text("$folder/fallow-report.json", std.json.Value.encode(report))?
+        folder
+    }
+    if saved is .Some(folder) { output("report_dir", folder) } else { warn(FALLOW_TITLE, "the report could not be saved on the disk of this runner, so there is no artifact") }
+}
+
+/// Runs fallow with the shared settings, and the repository's own on top. A pull request is compared with `base`.
+fn fallow_report(r: Run, base: str, own: str, has_own: bool) -> std.json.Value needs { Programs, Desk, std.sys.Env, std.sys.Fs } fails { EngineFailed } {
+    let .Some(e) = fallow(processor()) else { fail EngineFailed { why: "there is no fallow for this kind of processor" } }
+    let program = ready(e)?
+    // fallow wants paths relative to the settings that name others, so the shared ones are copied beside them.
+    let written: Option<str> = try {
+        let _ = Desk.keep("base.json", std.sys.Fs.read("${r.home}/fallow/base.json")?)?
+        let extends: Vec<str> = ["./base.json"]
+        if has_own { extends.push(path_from(Desk.folder(), own)) }
+        Desk.keep("settings.json", std.bytes.of_str("{\"extends\":${std.json.encode(extends)}}"))?
+    }
+    let .Some(settings) = written else { fail EngineFailed { why: "the shared settings could not be written to the disk of this runner" } }
+    let args: Vec<str> = if r.is_pull() { ["audit", "--base", base.clone()] } else { [] }
+    for a in ["--root", r.root.clone(), "--config", settings.clone(), "--format", "json", "--quiet"] { args.push(a.clone()) }
+    report_in(ask(e, program, r.root, args)?, r.is_pull())?
+}
+/// A report, unless fallow says in it that it failed, which it may do and still exit like a success, or a part that holds findings is not there.
+fn report_in(said: [u8], audit: bool) -> std.json.Value fails { EngineFailed } {
+    let report = std.json.Value.parse_bytes(said) catch { _ => fail EngineFailed { why: "fallow gave an answer nobody can read" } }
+    if !report.is_object() { fail EngineFailed { why: "fallow gave an answer nobody can read" } }
+    if truth(report, "error") { fail EngineFailed { why: "fallow reported an error: ${words(report, "message")}" } }
+    // An audit of no files has no parts.
+    let parts: Vec<str> = if !audit {
+        ["check", "dupes", "health"]
+    } else if report.get_view("changed_files_count") is .Some(n) && n.as_u64() == .Some(0) {
+        []
+    } else {
+        ["dead_code", "duplication", "complexity"]
+    }
+    for part in parts {
+        if !(report.get_view(part) is .Some(x) && x.is_object()) { fail EngineFailed { why: "fallow's answer has no part called $part" } }
+    }
+    report
+}
+
+/// The way from one folder to a file, both from the root of the disk.
+fn path_from(folder: str, file: str) -> str { "${std.text.join([".." for part in folder.split("/") if part.len() > 0], "/")}$file" }
+
+fn words(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) && x.as_str() is .Some(s) { s } else { "" } }
+fn count(v: std.json.Value, key: str) -> u64 { if v.get_view(key) is .Some(x) { x.as_u64() ?? 0 } else { 0 } }
+fn truth(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(x) { x.as_bool() ?? false } else { false } }
+/// The objects in a list, or none when it is not one.
+fn entries(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    if v.get_view(key) is .Some(x) && x is .List { items } { [items[i].clone() for i in 0..items.len() if items[i].is_object()] } else { [] }
+}
+
+/// The dead code lists of a report, by name. Two of its lists are not findings.
+fn dead_code(report: std.json.Value, section: str) -> Vec<(str, Vec<std.json.Value>)> {
+    let out: Vec<(str, Vec<std.json.Value>)> = []
+    let .Some(s) = report.get_view(section) else { return out }
+    if s is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let k = keys[i].clone()
+            if k == "workspace_diagnostics" || k == "entry_points" { continue }
+            out.push((k.clone(), entries(s, k)))
+        }
+    }
+    out
+}
+
+/// How many findings of each kind a whole report has.
+fn categories(report: std.json.Value) -> Vec<(str, u64)> {
+    let all: Vec<str> = []
+    for (name, list) in dead_code(report, "check") { for _ in list { all.push(name.clone()) } }
+    if report.get_view("health") is .Some(h) { for _ in entries(h, "findings") { all.push("complexity") } }
+    if report.get_view("dupes") is .Some(d) { for _ in entries(d, "clone_groups") { all.push("duplication") } }
+    tally(all)
+}
+
+/// What the audited change brought in.
+fn introduced(report: std.json.Value) -> Vec<Found> {
+    let out: Vec<Found> = []
+    for (name, list) in dead_code(report, "dead_code") {
+        for f in list {
+            if truth(f, "introduced") {
+                out.push(Found { rule: name.clone(), path: place_of(f), line: std.num.max(count(f, "line"), 1), message: "${name.replace("_", " ")}: ${named(f)}" })
+            }
+        }
+    }
+    if report.get_view("complexity") is .Some(c) {
+        for f in entries(c, "findings") {
+            if !truth(f, "introduced") && words(f, "attribution") != "worsened" { continue }
+            let name = words(f, "name")
+            out.push(Found { rule: "complexity", path: place_of(f), line: std.num.max(count(f, "line"), 1), message: "`${if name.is_empty() { "function" } else { name }}` is too complex (cyclomatic ${count(f, "cyclomatic")}, cognitive ${count(f, "cognitive")})" })
+        }
+    }
+    if report.get_view("duplication") is .Some(d) {
+        for r in entries(d, "clone_regions") {
+            if !truth(r, "introduced") { continue }
+            for i in entries(r, "instances") {
+                if truth(i, "added") {
+                    out.push(Found { rule: "duplication", path: words(i, "file"), line: std.num.max(count(i, "start_line"), 1), message: "duplicated code (${words(i, "file")}:${count(i, "start_line")}-${count(i, "end_line")})" })
+                }
+            }
+        }
+    }
+    out
+}
+/// The file a finding is in. A circle of imports names several, and the first will do. With none it is still counted.
+fn place_of(f: std.json.Value) -> str {
+    let own = words(f, "path")
+    if own.len() > 0 { return own }
+    if f.get_view("files") is .Some(x) && x is .List { items } { if items.len() > 0 && items[0].as_str() is .Some(s) { return s } }
+    ""
+}
+/// The best name a finding has for itself.
+fn named(f: std.json.Value) -> str {
+    for key in ["message", "export_name", "name", "package_name", "specifier", "member_name", "binary_name", "path"] {
+        let w = words(f, key)
+        if w.len() > 0 { return w }
+    }
+    ""
+}

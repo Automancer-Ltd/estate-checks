@@ -1,0 +1,22 @@
+The job goes on.
+
+--- steps
+Classify the change
+
+--- outputs
+tier: standard
+reason: package.json always needs the full suite
+changed-files: ["package.json"]
+touched-files: ["package.json"]
+direct-tests: []
+
+--- log
+## Classify the change
+Tier: standard — package.json always needs the full suite
+::notice title=ci-tier::tier=standard tested-tree=1111111111111111111111111111111111111111
+
+--- summary
+## CI tier: `standard`
+
+package.json always needs the full suite
+

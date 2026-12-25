@@ -1,0 +1,21 @@
+namespace blood_rules
+
+fn called(name: str) -> Manifest { Manifest { name: name.clone() } }
+
+test "a file belongs to the nearest package, and a package knows those its workspace runs" {
+    let p = project([
+        ("workspace.blood", Manifest { members: ["a", "pkg/*"] }), ("a/package.blood", called("a")), ("a/in/package.blood", called("in")), ("pkg/b/package.blood", called("b")),
+        ("lone/package.blood", called("lone")), ("other/workspace.blood", Manifest { members: ["c"] }), ("other/c/package.blood", called("c")),
+    ])
+    for (path, want) in [("a/x.blood", "a"), ("a/in/x.blood", "in"), ("a/in/deep/x.blood", "in"), ("a/inner/x.blood", "a"), ("pkg/b/x.blood", "b"), ("pkg/x.blood", "none"), ("x.blood", "none"), ("other/c/x.blood", "c")] {
+        assert "$path ${if p.home_of(path) is .Some(i) { p.packages[i].says.name.clone() } else { "none" }}" == "$path $want"
+    }
+    let beside = ["${p.packages[i].says.name} ${p.packages[i].run}: ${std.text.join(p.beside(i), " ")}" for i in 0..p.packages.len()]
+    assert beside == ["a true: a b", "in false: ", "b true: a b", "lone false: ", "c true: c"]
+    // The readers get it as text.
+    let again = std.json.decode<Project>(std.json.encode(p))?
+    assert again.home_of("a/in/x.blood") == p.home_of("a/in/x.blood") && again.beside(0) == p.beside(0)
+    // With no workspace, each stands alone.
+    let alone = project([("a/package.blood", called("a")), ("b/package.blood", called("b"))])
+    assert alone.beside(0) == ["a"] && alone.beside(1) == ["b"] && alone.packages[0].run
+}

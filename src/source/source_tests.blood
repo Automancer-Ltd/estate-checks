@@ -1,0 +1,10 @@
+namespace source
+
+fn words(text: str) -> Vec<str> { [w.clone() for w in text.split(" ") if w != ""] }
+
+test "what stays alone is counted, and each partner is only one's" {
+    for (these, those, want) in [("", "", ""), ("a", "", "0"), ("", "a", ""), ("a b", "b a", ""), ("a a a", "a a", "2"), ("a b a c", "a c", "1 2")] {
+        let left = alone(words(these), words(those))
+        assert "$these - $those: ${std.text.join(["$i" for i in left], " ")}" == "$these - $those: $want"
+    }
+}

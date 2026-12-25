@@ -1,0 +1,201 @@
+// The checked-out repository, through `git`.
+namespace checks
+
+/// Git gave no answer.
+struct GitFailed { why: str }
+
+/// How long git may take over one question about a local repository.
+const GIT_SECONDS: u64 = 60
+
+/// The one door to git for a question about what is here; the other, in `base_step.blood`, fetches. A test holds that there is no third. It
+/// sees the git folder of this run and nothing else, so it starts no program, reaches for nothing, and leaves the checkout as it is.
+fn git(folder: str, args: Vec<str>, input: str) -> Vec<u8> needs { Programs } fails { GitFailed } {
+    let r = Programs.run(Call { program: "git", args: args.clone(), folder: folder.clone(), input: input.clone(), sees: .Git, seconds: GIT_SECONDS }) catch { NoStart { why } => fail GitFailed { why } }
+    if !r.is_ok() {
+        fail GitFailed { why: if r.end == .TimeOut { "git ${args[0]} took over $GIT_SECONDS seconds" } else { "git ${args[0]} failed${if r.err.is_empty() { "" } else { ": ${r.err.split("\n")[0]}" }}" } }
+    }
+    r.out.clone()
+}
+fn git_line(folder: str, args: Vec<str>) -> str needs { Programs } { let said = git(folder, args, "") catch { GitFailed { .. } => [] }; source.text(said, 0, said.len()).trim().clone() }
+
+/// The parts of an answer that git ends with zero bytes, so that no name can break it.
+fn fields(bytes: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..bytes.len() { if bytes[i] == 0 { out.push(source.text(bytes, from, i)); from = i + 1 } }
+    out
+}
+
+/// A tracked file. `runs` says it may be run as a program.
+struct Tracked { path: str, runs: bool }
+
+/// What git has under these folders, or everywhere, once each and in git's order: ordinary files, links (120000) and submodules (160000).
+struct Listed { mode: str, path: str }
+fn listed(folder: str, under: [str]) -> Vec<Listed> needs { Programs } fails { GitFailed } {
+    let out: Vec<Listed> = []
+    let asked: Vec<str> = ["ls-files", "-z", "-s", "--"]
+    for u in under { asked.push(u.clone()) }
+    // `100644 <id> 0<tab>path`. A file in the middle of a merge comes more than once.
+    for f in fields(git(folder, asked, "")?) {
+        let tab = f.find("\t") ?? f.len()
+        if tab == f.len() { fail GitFailed { why: "git ls-files gave a line nobody can read" } }
+        let path = f[tab + 1..f.len()].clone()
+        if out.len() == 0 || out[out.len() - 1].path != path { out.push(Listed { mode: f.split(" ")[0].clone(), path }) }
+    }
+    out
+}
+/// Every tracked file that is an ordinary file. Links and submodules are other people's files.
+fn tracked(folder: str) -> Vec<Tracked> needs { Programs } fails { GitFailed } {
+    [Tracked { path: f.path.clone(), runs: f.mode == "100755" } for f in listed(folder, [])? if f.mode.starts_with("100")]
+}
+/// Whether nothing at all is there under this name. A link that leads nowhere is there, and so is what nobody may look at.
+fn is_gone(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.lstat(path)) is .Err(e) && (e.kind == .NotFound || e.kind == .NotDir) }
+
+/// How large a file is, or `.None` when this checkout does not hold it, or holds a folder or a link there. One that cannot be looked at counts
+/// as empty here, so that its reader names it.
+fn size_of(path: str) -> Option<u64> needs { std.sys.Fs } {
+    let s = std.sys.Fs.lstat(path) catch { std.sys.IoError { kind, .. } => { return if kind == .NotFound || kind == .NotDir { .None } else { .Some(0) } } }
+    if s.kind == .File { .Some(s.len) } else { .None }
+}
+
+fn has_commit(folder: str, name: str) -> bool needs { Programs } {
+    !name.is_empty() && !name.starts_with("-") && (try git(folder, ["rev-parse", "--verify", "--quiet", "$name^{commit}"], "")).is_ok()
+}
+
+/// A file that a change adds or edits, and its path before.
+struct Touched { path: str, before: Option<str> }
+
+/// What changed from `base` to the files here. A file that moved keeps its old name in `before`. One that was a link or a submodule before is
+/// new: it had no text of its own.
+fn touched(folder: str, base: str) -> Vec<Touched> needs { Programs } fails { GitFailed } {
+    let f = fields(git(folder, ["diff", "--name-status", "-z", "-M", "--diff-filter=ACMRT", "--ignore-submodules", base.clone(), "--"], "")?)
+    let out: Vec<Touched> = []
+    let i: u64 = 0
+    while i + 1 < f.len() {
+        let kind = f[i].clone()
+        if kind.starts_with("R") || kind.starts_with("C") {
+            if i + 2 >= f.len() { fail GitFailed { why: "git diff stopped short" } }
+            out.push(Touched { path: f[i + 2].clone(), before: .Some(f[i + 1].clone()) })
+            i += 3
+        } else {
+            out.push(Touched { path: f[i + 1].clone(), before: if kind == "A" || kind == "T" { .None } else { .Some(f[i + 1].clone()) } })
+            i += 2
+        }
+    }
+    if i < f.len() { fail GitFailed { why: "git diff stopped short" } }
+    out
+}
+
+/// How many names git is given at a time: well within what a pipe holds.
+const NAMES_AT_ONCE: u64 = 400
+
+/// The files at these paths in `base`, or `.None` for each that is not there. "" is what git has now.
+fn at_base(folder: str, base: str, files: Vec<str>) -> Vec<Option<Vec<u8>>> needs { Programs } fails { GitFailed } {
+    let out: Vec<Option<Vec<u8>>> = []
+    let from: u64 = 0
+    while from < files.len() {
+        let to = from
+        let asked = ""
+        while to < files.len() && to - from < NAMES_AT_ONCE && asked.len() < 50_000 {
+            // A name with a line break would be two questions. It is asked on its own below.
+            asked = "$asked$base:${if files[to].contains("\n") { "" } else { files[to].clone() }}\n"
+            to += 1
+        }
+        let answer = git(folder, ["cat-file", "--batch"], asked)?
+        let i: u64 = 0
+        for k in from..to {
+            // `<id> blob <size>`, the bytes and a line break; or `<name> missing`.
+            let end = source.line_end(answer, i)
+            let head = source.text(answer, i, end)
+            i = end + 1
+            let words = head.split(" ")
+            if head.ends_with(" missing") || head.ends_with(" ambiguous") { out.push(.None); continue }
+            if words.len() != 3 { fail GitFailed { why: "git cat-file gave an answer nobody can read" } }
+            let size = std.num.parse_u64(words[2]) catch { std.Malformed | std.Overflow => fail GitFailed { why: "git cat-file gave no size" } }
+            if i + size > answer.len() { fail GitFailed { why: "git cat-file stopped short" } }
+            out.push(if words[1] == "blob" && !files[k].contains("\n") { .Some(answer[i..i + size].to_vec()) } else { .None })
+            i += size + 1
+        }
+        for k in from..to { if files[k].contains("\n") { out[k] = (try git(folder, ["cat-file", "blob", "$base:${files[k]}"], "")).ok() } }
+        from = to
+    }
+    out
+}
+
+/// What the base got rid of since this branch left it would count as new, where nobody can see that point.
+fn Page.doubt(mut p: Page, from: Parted) needs { std.sys.Stdio } {
+    if from.known { return }
+    let doubt = "This clone's history does not reach the point where the branches parted, so this is compared with the base itself. What the base got rid of since then counts as new here. With fetch-depth: 0 it would not."
+    say(doubt)
+    p.line("")
+    p.line(cell(doubt))
+}
+/// Where this branch left the base. Not `known`: this clone's history does not reach that far, and it is the base itself.
+struct Parted { at: str, known: bool }
+fn parted(r: Run) -> Parted needs { Programs } fails { GitFailed } {
+    if !has_commit(r.root, r.base) { fail GitFailed { why: "the pull request's base is not in this checkout" } }
+    let at_ = git_line(r.root, ["merge-base", r.base.clone(), "HEAD"])
+    if !at_.is_empty() { return Parted { at: at_, known: true } }
+    // A shallow clone still says which commits this one was made from. GitHub's own merge of a pull request is made from the base.
+    let base = git_line(r.root, ["rev-parse", "--verify", "${r.base}^{commit}"])
+    let known = git_line(r.root, ["cat-file", "commit", "HEAD"]).split("\n\n")[0].lines().any({ l => l == "parent $base" })
+    Parted { at: r.base.clone(), known }
+}
+
+/// The lines each file gains between `from`, where this branch began, and this commit.
+struct Gained { path: str, lines: Vec<(u64, u64)> }
+fn Gained.has(g: Gained, line: u64) -> bool { g.lines.any({ s => line >= s.0 && line < s.0 + s.1 }) }
+
+/// `endings` are those of the files it is asked about, such as `.ts`. `--text` has git show their lines whatever they are: without it, one line
+/// in the pull request's own `.gitattributes`, or a zero byte in a file, hides them.
+fn gained(folder: str, from: str, endings: [str]) -> Vec<Gained> needs { Programs } fails { GitFailed } {
+    let out: Vec<Gained> = []
+    let asked: Vec<str> = ["diff", "--no-color", "--text", "-U0", "--src-prefix=a/", "--dst-prefix=b/", "--diff-filter=ACMR", from.clone(), "HEAD", "--"]
+    for e in endings { asked.push(":(icase)*$e") }
+    let diff = git(folder, asked, "")?
+    let left: u64 = 0  // lines of the change still to pass over
+    for row in source.text(diff, 0, diff.len()).lines() {
+        if left > 0 && (row.starts_with("+") || row.starts_with("-")) { left -= 1; continue }
+        if row.starts_with("+++ ") {
+            // Git puts a tab after a name that has a space in it.
+            let shown = row[4..row.len()].clone()
+            let name = unquoted(shown.split("\t")[0])
+            if !name.starts_with("b/") { fail GitFailed { why: "git diff gave a name nobody can read" } }
+            out.push(Gained { path: name[2..name.len()].clone(), lines: [] })
+        }
+        if row.starts_with("@@ ") && out.len() > 0 {
+            let marks = row.split(" ")
+            if marks.len() < 3 { fail GitFailed { why: "git diff gave a mark nobody can read" } }
+            let (old, new) = (hunk(marks[1])?, hunk(marks[2])?)
+            left = old.1 + new.1
+            let g = out.len() - 1
+            if new.1 > 0 { out[g].lines.push(new) }
+        }
+    }
+    [g.clone() for g in out if g.lines.len() > 0]
+}
+/// A name as it is on disk. A patch puts one with a quote, a backslash or a control character in quotes, as C would write it.
+fn unquoted(name: str) -> str {
+    if name.len() < 2 || !name.starts_with("\"") || !name.ends_with("\"") { return name.clone() }
+    let b = std.bytes.of_str(name[1..name.len() - 1])
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < b.len() {
+        let next = source.at(b, i + 1)
+        if b[i] != '\\' { out.push(b[i]); i += 1; continue }
+        if source.is_digit(next) && i + 3 < b.len() {
+            // Three digits, base eight.
+            out.push((next & 3) * 64 + (b[i + 2] & 7) * 8 + (b[i + 3] & 7))
+            i += 4
+            continue
+        }
+        out.push(match next { 'a' => 7, 'b' => 8, 't' => '\t', 'n' => '\n', 'v' => 11, 'f' => 12, 'r' => '\r', _ => next })
+        i += 2
+    }
+    std.text.from_utf8_lossy(out)
+}
+/// `+12,3` is three lines from line 12; `+12` is one.
+fn hunk(mark: str) -> (u64, u64) fails { GitFailed } {
+    let numbers = [std.num.parse_u64(t) catch { _ => fail GitFailed { why: "git diff gave a mark nobody can read" } } for t in mark.replace("+", "").replace("-", "").split(",")]
+    (numbers[0], if numbers.len() > 1 { numbers[1] } else { 1 })
+}

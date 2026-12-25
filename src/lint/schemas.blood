@@ -1,0 +1,129 @@
+// `rat-stack-patterns/hoist-schema-compile`: a schema built, and so compiled, on every call.
+namespace lint
+
+/// The schema module's member a call uses, as `(module, name)`.
+fn Linter.schema_member(mut l: Linter, callee: script.Id) -> Option<(str, str)> fails { source.TooMuch } {
+    let .Some(o) = l.origin(barer(l.t, callee))? else { return .None }
+    if o.name == "" { return .None }
+    if o.module == "effect/Schema" {
+        .Some(("Schema", o.name.clone()))
+    } else if o.module == "effect/SchemaParser" {
+        .Some(("SchemaParser", o.name.clone()))
+    } else {
+        .None
+    }
+}
+fn compiles(name: str) -> bool {
+    if name == "is" || name == "asserts" { return true }
+    for verb in ["decodeUnknown", "decode", "encodeUnknown", "encode"] {
+        if name.starts_with(verb) { return one_of(name[verb.len()..name.len()].clone(), ["Effect", "Exit", "Option", "Promise", "Result", "Sync"]) }
+    }
+    false
+}
+fn is_maker(name: str) -> bool { name == "make" || name == "makeEffect" || name == "makeOption" }
+
+/// Whether a variable is made anew on each call, not once for the module.
+fn Linter.is_per_call(l: Linter, v: u64) -> bool { !l.n.lasts(v) }
+
+/// The schema a local constant holds, or `NONE`.
+fn Linter.local_schema(mut l: Linter, v: u64, hops: u64) -> script.Id fails { source.TooMuch } {
+    if l.n.variables[v].definitions.len() != 1 || l.n.variables[v].writes > 0 { return script.NONE }
+    let d = l.n.variables[v].definitions[0]
+    if d.means != .Variable || l.t.kind(l.t.child(d.node, .Name)) != .Name || !l.t.child(d.node, .Value).is_some() { return script.NONE }
+    let value = barer(l.t, l.t.child(d.node, .Value))
+    if l.built_schema(value, hops + 1)?.is_some() { value } else { script.NONE }
+}
+
+/// The part of a value that builds a schema: a call, or a local name for one; `NONE` when it builds none.
+fn Linter.built_schema(mut l: Linter, id: script.Id, hops: u64) -> script.Id fails { source.TooMuch } {
+    l.step()?
+    if hops > MAX_HOPS { return script.NONE }
+    let n = barer(l.t, id)
+    if l.t.kind(n) == .Name {
+        let .Some(v) = l.n.variable(n) else { return script.NONE }
+        return if l.is_per_call(v) && l.local_schema(v, hops)?.is_some() { n } else { script.NONE }
+    }
+    if l.t.kind(n) != .Call { return script.NONE }
+    let c = barer(l.t, l.t.child(n, .Callee))
+    if l.schema_member(c)? is .Some((_, name)) {
+        // These hand back what they were given, remembered.
+        if !one_of(name, ["flip", "readonlyKey", "revealBottom", "toEncoded", "toType"]) { return n }
+        let a = l.t.child(n, .Param)
+        return if a.is_some() && l.t.kind(a) != .Spread { l.built_schema(a, hops + 1)? } else { script.NONE }
+    }
+    if l.origin(c)? is .Some(o) { if o.name == "pipe" && (o.module == "effect" || o.module == "effect/Function") { return n } }
+    if one_of(static_member(l.t, c) ?? "", ["annotate", "annotateKey", "check", "mapElements", "mapFields", "mapMembers", "pick", "pipe", "rebuild", "transform"]) {
+        n
+    } else {
+        script.NONE
+    }
+}
+
+/// Whether a value needs something only a call has: `this`, a parameter, or a local that needs one.
+fn Linter.needs_call(mut l: Linter, id: script.Id, hops: u64) -> bool fails { source.TooMuch } {
+    if hops > MAX_HOPS { return true }
+    let n = id
+    while n.is_some() {
+        l.step()?
+        if l.t.kind(n) == .This || l.t.kind(n) == .Super { return true }
+        if l.n.variable(n) is .Some(v) {
+            let own = l.n.variables[v].definitions.all({ d => l.t.within(d.name, id) })
+            if l.is_per_call(v) && !own && !l.is_pure_local(v, hops + 1)? { return true }
+        }
+        n = l.t.following(n, id)
+    }
+    false
+}
+fn Linter.is_pure_local(mut l: Linter, v: u64, hops: u64) -> bool fails { source.TooMuch } {
+    let s = l.local_schema(v, hops)?
+    s.is_some() && !l.needs_call(s, hops + 1)?
+}
+
+/// The schema that every call builds again for this argument, or `NONE`.
+fn Linter.rebuilt_schema(mut l: Linter, id: script.Id) -> script.Id fails { source.TooMuch } {
+    if !id.is_some() || l.t.kind(id) == .Spread || l.t.kind(id) == .Super { return script.NONE }
+    let b = l.built_schema(id, 0)?
+    if !b.is_some() { return script.NONE }
+    if l.t.kind(b) != .Name { return if l.needs_call(b, 0)? { script.NONE } else { b } }
+    let .Some(v) = l.n.variable(b) else { return script.NONE }
+    if l.is_pure_local(v, 0)? { l.local_schema(v, 0)? } else { script.NONE }
+}
+
+/// Whether a schema is written out here, and not only derived from another.
+fn Linter.is_written_out(mut l: Linter, id: script.Id) -> bool fails { source.TooMuch } {
+    let n = id
+    while n.is_some() {
+        l.step()?
+        if l.t.is_function(n) { n = l.t.passing(n, id); continue }
+        if l.t.kind(n) == .Call {
+            if l.schema_member(l.t.child(n, .Callee))? is .Some((_, name)) {
+                if one_of(name, ["Literals", "Struct", "TaggedStruct", "Tuple", "Union"]) {
+                    for a in l.t.children(n, .Param) { let k = l.t.kind(barer(l.t, a)); if k == .Object || k == .Array { return true } }
+                }
+            }
+        }
+        n = l.t.following(n, id)
+    }
+    false
+}
+
+fn Linter.compiled_schema(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    if !is_runtime_path(l.path) || !function_around(l.t, id).is_some() { return }
+    let c = barer(l.t, l.t.child(id, .Callee))
+    let (schema, call, asserts) = if l.schema_member(c)? is .Some((module, name)) {
+        if !(compiles(name) || (module == "SchemaParser" && is_maker(name))) { return }
+        (l.rebuilt_schema(l.t.child(id, .Param))?, "$module.$name", name == "asserts")
+    } else {
+        let name = static_member(l.t, c) ?? ""
+        if !is_maker(name) { return }
+        (l.rebuilt_schema(l.t.child(c, .Value))?, "schema.$name", false)
+    }
+    if !schema.is_some() { return }
+    l.report("rat-stack-patterns/hoist-schema-compile", id, if asserts {
+        "This `$call` checks against a schema built inside a function body. Effect caches a compiled parser per schema AST, and a schema built on each call has a new AST, so every call misses that cache and compiles again; Workers pay that CPU on every request. Fix: move the schema to a module-level `const` and pass it, as in `Schema.asserts(Body, input)`."
+    } else if l.is_written_out(schema)? {
+        "This `$call` compiles a schema literal built inside a function body. Every call allocates the whole schema tree again, and Effect's per-AST parser cache cannot match a new AST, so each call compiles the full parser; Workers pay that CPU on every request. Fix: move the schema literal and its compiled function to module-level constants, for example `const decodeBody = Schema.decodeUnknownSync(Body)`."
+    } else {
+        "This `$call` compiles a schema derived inside a function body. Effect caches a compiled parser per schema AST, and a schema derived on each call has a new AST, so every call misses that cache and compiles again; Workers pay that CPU on every request. Fix: hoist the schema and its compiled function to a module-level `const`, for example `const decodeBody = Schema.decodeUnknownSync(Schema.fromJsonString(Body))`."
+    })
+}

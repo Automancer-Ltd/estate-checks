@@ -1,0 +1,103 @@
+namespace calls
+
+/// One call with no time limit. `at` to `end` is the call.
+pub struct Call {
+    pub rule: str
+    pub at: u64
+    pub end: u64
+    /// The rule and the lines it is on, which tell an old call from a new one. Only for a comparison.
+    seen_as: str = ""
+}
+
+/// The languages these rules read.
+@derive(Copy, Eq, Show)
+pub enum Language { Script { jsx: bool }, Python, Shell, Yaml }
+
+/// Which language a file is in: by its name, or by the first line of a program with no ending to its name.
+pub fn language(path: str, runs: bool, first_line: str) -> Option<Language> {
+    let name = path.split("/")
+    let file = source.lower(name[name.len() - 1])
+    for e in [".ts", ".mts", ".cts"] { if file.ends_with(e) { return .Some(.Script { jsx: false }) } }
+    for e in [".tsx", ".js", ".jsx", ".mjs", ".cjs"] { if file.ends_with(e) { return .Some(.Script { jsx: true }) } }
+    if file.ends_with(".py") || file.ends_with(".pyi") { return .Some(.Python) }
+    if file.ends_with(".sh") || file.ends_with(".bash") || file.ends_with(".zsh") || file.ends_with(".ksh") || file.ends_with(".bats") { return .Some(.Shell) }
+    if file.ends_with(".yml") || file.ends_with(".yaml") { return .Some(.Yaml) }
+    if !runs || !first_line.starts_with("#!") { return .None }
+    // `#!/usr/bin/env -S node --flag`, `#!/bin/bash`
+    let program = first_line.replace("/", " ").replace("#!", " ")
+    for word in program.split(" ") {
+        // `python3.12` is `python`.
+        match shell.program_name(word.trim()) {
+            "node" | "nodejs" | "js" | "ts-node" | "tsx" | "bun" | "deno" | "zx" => return .Some(.Script { jsx: true }),
+            "python" | "pypy" | "uv" => return .Some(.Python),
+            "bash" | "sh" | "zsh" | "ksh" | "dash" | "ash" | "bats" => return .Some(.Shell),
+            _ => {},
+        }
+    }
+    .None
+}
+
+/// The file does not follow its language.
+pub struct Unreadable { pub at: u64, pub why: str }
+
+/// Every call with no time limit in one file, but those a comment silences. `compares` readies them for `added`.
+pub fn unbounded(move bytes: Vec<u8>, language: Language, key: std.crypto.SipKey, compares: bool) -> Vec<Call> fails { Unreadable, source.TooMuch } {
+    match language {
+        .Script { jsx } => {
+            let t = script.read(move bytes, jsx) catch { script.Syntax { at, want } => fail Unreadable { at, why: "expected $want" }, _ => ? }
+            heard(t.source, in_script(t, key), compares)
+        },
+        .Python => heard(bytes, in_python(bytes)?, compares),
+        .Shell => heard(bytes, in_shell(bytes)?, compares),
+        .Yaml => { let f = flow.read(move bytes) catch { flow.Broken { at, why, .. } => fail Unreadable { at, why } }; heard(f.bytes, in_yaml(f)?, compares) },
+    }
+}
+/// The calls that no comment in their file silences.
+fn heard(s: [u8], move found: Vec<Call>, compares: bool) -> Vec<Call> {
+    let out: Vec<Call> = []
+    for c in move found {
+        if silenced(s, c) { continue }
+        if compares { c.seen_as = "${c.rule}\n${lines_of(s, c)}" }
+        out.push(move c)
+    }
+    out
+}
+
+/// Whether `nosemgrep`, or `nosemgrep: rule`, in small letters or capitals, is on the call's first line, or alone on the line above.
+fn silenced(s: [u8], c: Call) -> bool {
+    let a = source.line_start(s, c.at)
+    if silences(source.text(s, a, source.line_end(s, c.at)), c.rule, false) { return true }
+    a > 0 && silences(source.text(s, source.line_start(s, a - 1), a - 1), c.rule, true)
+}
+fn silences(line: str, rule: str, alone: bool) -> bool {
+    let small = source.lower(line)
+    // Beside code it needs a space before it. Alone means that nothing but the marks of a comment comes first.
+    let i = small.find(if alone { "nosem" } else { " nosem" }) ?? line.len()
+    if i == line.len() { return false }
+    if alone { for j in 0..i { if source.is_word(line.byte(j)) && line.byte(j) != '_' { return false } } }
+    let from = if alone { i + 5 } else { i + 6 }
+    if small[from..small.len()].starts_with("grep") { from += 4 }
+    let mark = source.at(line, from)
+    if mark != ':' && mark != '=' { return true }
+    // Names, split by commas. The first word of each is the name, and what follows it is the reason.
+    let names = [n.trim().clone() for n in line[from + 1..line.len()].clone().split(",") if n.trim().len() > 0]
+    names.is_empty() || names.any({ n => is_named(n, rule) })
+}
+fn is_named(said: str, rule: str) -> bool {
+    let word = said.split(" ")[0].replace("\"", "")
+    word == rule || word == "rules.$rule"
+}
+
+/// The calls that a change adds: those here beyond the ones the base already had, by rule and by the lines they are on. Both must be ready for it.
+pub fn added(calls: Vec<Call>, old: Vec<Call>) -> Vec<Call> {
+    [calls[i].clone() for i in source.alone([c.seen_as.clone() for c in calls], [c.seen_as.clone() for c in old])]
+}
+
+/// The whole lines a call is on, less their common indent and any `nosemgrep`.
+fn lines_of(s: [u8], c: Call) -> str {
+    let text = source.text(s, source.line_start(s, c.at), source.line_end(s, std.num.max(c.end, c.at + 1) - 1))
+    let lines = [l.clone() for l in text.lines()]
+    let indent = std.u64.MAX
+    for l in lines { if l.trim().len() > 0 { indent = std.num.min(indent, l.len() - l.trim_start().len()) } }
+    std.text.join([if l.len() >= indent { l[indent..l.len()].clone() } else { l.trim().clone() } for l in lines], "\n").trim().clone()
+}

@@ -1,0 +1,11 @@
+/// The program the four actions run: one command for each step.
+Package {
+    name: "checks"
+    entry: "checks.main"
+    deps: [
+        Dep { name: "source" }, Dep { name: "script" }, Dep { name: "lint" }, Dep { name: "calls" }
+        Dep { name: "workflows" }, Dep { name: "tier" }, Dep { name: "paths" }, Dep { name: "blood_rules" }
+        Dep { name: "shell" }, Dep { name: "flow" }, Dep { name: "yaml", source: .Blood }, Dep { name: "tar", source: .Blood }
+    ]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

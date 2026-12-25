@@ -1,0 +1,565 @@
+// The steps with programs that misbehave: engines, readers and git that lie, stop half way or never end.
+namespace checks
+
+/// Programs that say what the test says: the first line of `says` whose program and first argument match.
+layer Says(move says: Vec<(str, Ran)>): Programs {
+    fn run(c: Call) -> Ran fails { NoStart } {
+        for (who, r) in says { if "${paths.file_name(c.program)} ${std.text.join(c.args, " ")}".starts_with(who) { return r.clone() } }
+        fail NoStart { why: "${paths.file_name(c.program)} could not be started" }
+    }
+}
+/// A desk that keeps nothing, for programs that are not real either.
+layer Paper: Desk {
+    fn folder() -> str { "/desk" }
+    fn keep(name: str, bytes: Vec<u8>) -> str fails { NotKept } { "/desk/$name" }
+}
+fn ran(out: str) -> Ran { Ran { end: .Code { code: 0 }, out: std.bytes.of_str(out) } }
+const SOME: Engine = Engine { name: "oxlint", version: "1", url: "https://a.example", size: 3, archive: "", sum: "", member: "" }
+
+test "an engine past a limit, stopped, or with its own error gives no findings but a reason" {
+    let ends: Vec<(End, str, str)> = [(.TimeOut, "", "over 60 seconds"), (.Killed, "", "was stopped"), (.Code { code: 2 }, "bad settings", "exited 2: bad settings"), (.Code { code: 137 }, "", "exited 137"), (.Code { code: 101 }, "{\"message\":\"it fell\"}", "exited 101: it fell")]
+    for (end, out, why) in ends {
+        let r = provide { Paper, Says([("oxlint", Ran { end, out: std.bytes.of_str(out) })]) } { try ask(SOME, "/x/oxlint", "/", ["-c"]) }
+        assert r is .Err(e) && e.why.contains(why)
+    }
+    for code in [0u8, 1u8] { assert provide { Paper, Says([("oxlint", Ran { end: .Code { code }, out: [1] })]) } { ask(SOME, "/x/oxlint", "/", ["-c"])? } == [1] }
+    assert provide { Paper, Says([]) } { try ask(SOME, "/x/oxlint", "/", ["-c"]) }.is_err()
+}
+
+test "git that stops in the middle of an answer has failed, and is not a short list" {
+    let whole = "aaaa blob 3\nabc\nbbbb blob 2\nde\nname missing\n"
+    let asked: Vec<str> = ["a", "b", "c"]
+    let all = provide { Says([("git cat-file", ran(whole))]) } { at_base("/", "base", asked)? }
+    assert all[0] == Option<Vec<u8>>.Some(std.bytes.of_str("abc")) && all[1] == Option<Vec<u8>>.Some(std.bytes.of_str("de")) && all[2].is_none()
+    // Cut anywhere before the last line, it is refused.
+    for n in 0..whole.len() - 13 { assert provide { Says([("git cat-file", ran(whole[0..n].clone()))]) } { try at_base("/", "base", asked) }.is_err() }
+    for cut in ["R100\0old\0", "M\0", "M\0a\0A\0"] { assert provide { Says([("git diff", ran(cut))]) } { try touched("/", "base") }.is_err() }
+    // A name with a line break would be two questions, so it is asked on its own, and its answer is only the text.
+    assert provide { Says([("git cat-file --batch", ran("aaaa blob 3\nabc\n")), ("git cat-file blob base:a\nb", ran("mine"))]) } { at_base("/", "base", ["a\nb"])? }[0] == .Some(std.bytes.of_str("mine"))
+    assert provide { Says([("git cat-file", ran("aaaa tree 3\nabc\n"))]) } { at_base("/", "base", ["ab"])? }[0].is_none()
+    assert provide { Says([("git diff", Ran { end: .TimeOut, out: [] })]) } { try touched("/", "base") } is .Err(e) && e.why.contains("over 60 seconds")
+}
+
+test "added lines are read from a patch, also when code in it looks like a patch" {
+    let patch = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,3 @@\n--- a/not\n-old\n+++ b/not\n+@@ -9 +9,9 @@\n+c\n@@ -9 +20 @@\n-d\n+e\ndiff --git \"a/q\\\"\\303\\251\\n\" \"b/q\"\n--- a/q\n+++ \"b/q\\\"\\303\\251\\n\"\n@@ -0,0 +1 @@\n+f\ndiff --git a/s p b/s p\n+++ b/s p\t\n@@ -4,0 +5,2 @@\n+g\n+h\n"
+    let g = provide { Says([("git diff", ran(patch))]) } { gained("/", "base", [".ts"])? }
+    // A file that only lost lines gained nothing.
+    assert provide { Says([("git diff", ran("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,0 @@\n-a\n-b\n"))]) } { gained("/", "base", [".ts"])? }.is_empty()
+    assert [x.path.clone() for x in g] == ["x", "q\"é\n", "s p"]
+    assert g[0].has(1) && g[0].has(3) && !g[0].has(4) && !g[0].has(9) && g[0].has(20) && !g[0].has(21)
+    assert g[2].has(6) && !g[2].has(4)
+    assert provide { Says([("git diff", ran("+++ somewhere\n@@ -1 +1 @@\n+a\n"))]) } { try gained("/", "base", [".ts"]) }.is_err()
+    assert provide { Says([("git diff", ran("@@ -1 +1 @@\n+a\n"))]) } { gained("/", "base", [".ts"])? }.is_empty()
+    for (shown, name) in [("\"\\303\\251\"", "é"), ("a\"", "a\""), ("\"a", "\"a"), ("\"", "\""), ("\"\\t\\x\"", "\tx"), ("\"\\30\"", "30")] { assert unquoted(shown) == name }
+    for mark in ["@@ -1", "@@ -1 ", "@@ -1 +x @@", "@@ -1 +1,x @@", "@@ -1 + @@", "@@ -99999999999999999999 +1 @@"] { assert provide { Says([("git diff", ran("+++ b/x\n$mark\n+a\n"))]) } { try gained("/", "base", [".ts"]) }.is_err() }
+}
+
+test "tracked files are the ordinary ones, once each, and which of them run" {
+    let rows = "100644 a 0\tplain\0100755 b 0\truns\0120000 c 0\tlink\0160000 d 0\tsubmodule\0100644 e 1\ttwo\0100644 f 2\ttwo\0100644 g 3\ttwo\0100644 h 0\ta\tb\0"
+    let t = provide { Says([("git ls-files", ran(rows))]) } { tracked("/")? }
+    assert ["${x.path} ${x.runs}" for x in t] == ["plain false", "runs true", "two false", "a\tb false"]
+    assert provide { Says([("git ls-files", ran("100644 a 0\tplain\0100644 b 0\0"))]) } { try tracked("/") }.is_err()
+}
+
+test "every old text is asked for, however many there are, and one that is missing is not a new file" {
+    let names = ["f$i" for i in 0..900]
+    assert provide { InTurn([many(400), many(400), many(100)]) } { at_base("/", "base", names)? }.len() == 900
+    let jobs: Vec<Job> = [Job { asks: .Calls, path: "a.sh", before_path: "a.sh" }]
+    let r = Run { root: "/", event: "pull_request", base: "base", home: "", owner: "", branch: "", repository: "" }
+    let lacking = provide { std.sys.MemFs, Paper, std.sys.Env.Test, Says([("git cat-file", ran("base:a.sh missing\n"))]) } { try { with_old_texts(r, move jobs)? } }
+    assert lacking is .Err(e) && e.why.contains("is not in this checkout")
+}
+
+fn many(n: u64) -> Ran { ran(std.text.join(["i blob 1\nx\n" for _ in 0..n], "")) }
+
+/// Reads four files with one reader that says `out`, then ends so.
+fn read_four(says: Vec<Ran>) -> Readings {
+    let jobs = [Job { asks: .Calls, path: "f$i" } for i in 0..4u64]
+    provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, InTurn(says.clone()) } { read_all(Place { root: "/" }, jobs, 1) }
+}
+/// One answer for each run, in turn, and none after the last.
+layer InTurn(move says: Vec<Ran>): Programs {
+    let turn: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+    fn run(c: Call) -> Ran fails { NoStart } {
+        let i = turn.with({ n => n.fetch_add(1, .SeqCst) })
+        if i < says.len() { says[i].clone() } else { fail NoStart { why: "no more readers" } }
+    }
+}
+fn told(job: u64) -> str { "reading\n${std.json.encode(Told { job, found: [Found { rule: "r", path: "p$job", line: 1, message: "" }] })}\n" }
+
+test "a reader that dies is started again after the file that killed it, and that file is named" {
+    let died = Ran { end: .Killed, out: std.bytes.of_str("${told(0)}reading\n") }
+    let r = read_four([died, ran("${told(0)}${told(1)}")])
+    assert [f.path.clone() for f in r.found] == ["p0", "p0", "p1"]
+    assert r.unread.len() == 1 && r.unread[0].0 == "f1" && r.unread[0].1 == "the reader stopped at it"
+    // One that never starts, or says nothing, loses no file from sight.
+    assert read_four([]).unread.len() == 4
+    assert read_four([ran(""), ran(""), ran(""), ran("")]).unread.len() == 4
+    // Half a line is not an answer.
+    let half = told(1)
+    let cut = read_four([Ran { end: .Killed, out: std.bytes.of_str("${told(0)}${half[0..half.len() - 9]}") }])
+    assert cut.found.len() == 1 && cut.unread.len() == 3
+    // After twenty deaths the rest are named and not tried.
+    let deadly = [Job { asks: .Calls, path: "f$i" } for i in 0..30u64]
+    let given_up = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, InTurn([Ran { end: .Killed, out: std.bytes.of_str("reading\n") } for _ in 0..30u64]) } { read_all(Place { root: "/" }, deadly, 1) }
+    assert given_up.unread.len() == 30 && given_up.unread[19].1 == "the reader stopped at it" && given_up.unread[20].1.starts_with("too many files")
+    let slow = read_four([Ran { end: .TimeOut, out: std.bytes.of_str("reading\n") }])
+    assert slow.unread[0].1 == "reading it took over 120 seconds"
+}
+
+fn seen(sees: Sees) -> str needs { Programs } fails { NoStart } { Programs.run(Call { program: "env", args: [], folder: "/", sees, seconds: 9 })?.text() }
+
+test "nobody inherits a token that one of the steps was given" {
+    let env: Vec<(str, str)> = [("PATH", "/bin"), ("INPUT_TOKEN", "a"), ("FETCH_TOKEN", "b"), ("INPUT_TOKENS", "c")]
+    assert inherited(env) == [("PATH", "/bin"), ("INPUT_TOKENS", "c")]
+}
+
+/// The real thing, with a token among this program's settings.
+test "another program sees no more than it should, and stopping early or saying too much is no answer" {
+    provide { std.sys.Host, Programs.Live([("PATH", "/usr/bin:/bin"), ("HOME", "/h"), ("SECRET", "s"), ("GITHUB_TOKEN", "t"), ("GH_TOKEN", "t"), ("ACTIONS_RUNTIME_TOKEN", "t"), ("INPUT_TOKEN", "t"), ("NODE_OPTIONS", "n"), ("HTTPS_PROXY", "p")], Door {}) } {
+        assert seen(.Job)?.contains("SECRET=s")
+        assert seen(.Nothing)? == "PATH=/usr/bin:/bin\nHOME=/h\n"
+        assert seen(.Network)? == "PATH=/usr/bin:/bin\nHOME=/h\nHTTPS_PROXY=p\n"
+        assert Programs.run(Call { program: "sh", args: ["-c", "ulimit -d"], folder: "/", seconds: 9, megabytes: .Some(64) })?.text() == "65536\n"
+        // It goes without reading what it was given.
+        for (program, end) in [("true", End.Killed), ("false", End.Code { code: 1 })] {
+            assert Programs.run(Call { program: program.clone(), args: [], folder: "/", input: "x".repeat(200_000), seconds: 9 })?.end == end
+        }
+        for piecemeal in [false, true] {
+            let slow = Programs.run(Call { program: "sh", args: ["-c", "echo so far; exec sleep 9"], folder: "/", seconds: 1, piecemeal })?
+            assert slow.end == .TimeOut && slow.text() == if piecemeal { "so far\n" } else { "" }
+        }
+        // Its time is up also when it never reads what it is given, or says it is done and stays.
+        for size in [1u64, 2_000_000u64] { assert Programs.run(Call { program: "sleep", args: ["9"], folder: "/", input: "x".repeat(size), seconds: 1 })?.end == .TimeOut }
+        assert Programs.run(Call { program: "sh", args: ["-c", "exec >&-; exec sleep 9"], folder: "/", input: "x", seconds: 1 })?.end == .TimeOut
+        let much = std.sys.command("/bin/echo")
+        std.sys.arg(mut much, "0123456789")
+        assert quiet_run(much, 5)?.end == .Killed && quiet_run(much, 50)?.is_ok()
+    }
+}
+
+/// Takes only a run that is shown nothing, has both limits, calls nobody, starts no program of the repository through git, and keeps its cache, its
+/// copies of the source and its notes in our folder.
+layer Careful(): Programs {
+    fn run(c: Call) -> Ran fails { NoStart } { if c.sees is .Engine && c.megabytes == .Some(4_096) && c.seconds == 60 && is_kept_in(c) { ran("fine") } else { fail NoStart { why: "it was given too much" } } }
+}
+fn is_kept_in(c: Call) -> bool {
+    ["FALLOW_CACHE_DIR=/desk/fallow-cache", "FALLOW_TELEMETRY=off", "TMPDIR=/desk", "XDG_CONFIG_HOME=/desk", "XDG_CACHE_HOME=/desk"].to_vec().all({ w => c.with.contains(w) })
+}
+test "an engine is shown nothing of the job, and has its limits" { assert provide { Paper, Careful() } { ask(SOME, "/x/oxlint", "/", ["-c"])? } == std.bytes.of_str("fine") }
+
+test "an engine runs only when both the archive and the program in it are the reviewed ones" {
+    provide { std.sys.Host } {
+        let folder = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/engine-test"
+        let tar_ = provide { Programs.Live([("PATH", "/usr/bin:/bin")], Door {}) } { Programs.run(Call { program: "sh", args: ["-c", "rm -rf '$folder' && mkdir -p '$folder' && cd '$folder' && printf program > it && tar -czf - it"], folder: "/", seconds: 9 })?.out }
+        let good = Engine { name: "made-up", version: "1", url: "https://a.example", size: tar_.len(), archive: sum_of(tar_), sum: sum_of(std.bytes.of_str("program")), member: "it" }
+        provide { std.sys.Env.Test, Says([("curl", Ran { end: .Code { code: 0 }, out: tar_.clone() })]) } {
+            std.sys.Env.Test.set("RUNNER_TOOL_CACHE", folder)
+            for bad in [Engine { sum: sum_of([1u8]), ..good.clone() }, Engine { archive: sum_of([1u8]), ..good.clone() }, Engine { size: 9, ..good.clone() }] { assert (try ready(bad)) is .Err(e) && e.why.contains("reviewed") }
+            let path = ready(good)?
+            assert std.sys.Fs.read(path)? == std.bytes.of_str("program")
+        }
+    }
+}
+
+test "oxlint's findings count only when it ran every rule" {
+    assert oxlint_report("{\"diagnostics\":[],\"number_of_files\":1,\"number_of_rules\":$OXLINT_RULES}")?.number_of_files == 1
+    for bad in ["{\"diagnostics\":[],\"number_of_files\":1,\"number_of_rules\":218}", "{\"diagnostics\":[]}", "", "Failed to parse"] { assert (try oxlint_report(bad)).is_err() }
+}
+
+test "an output is one line, whatever is in it" {
+    provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.set("GITHUB_OUTPUT", "/out")
+        std.sys.write_text("/out", "")?
+        output("a", "1\nb=2\r\nc=3")
+        assert std.sys.Fs.read_text("/out")? == "a=1 b=2  c=3\n"
+    }
+}
+
+/// Starts a reader only with its limits, and only when what it says before its time is up is kept.
+layer Bounded(): Programs {
+    fn run(c: Call) -> Ran fails { NoStart } { if c.sees is .Nothing && c.megabytes == .Some(2_048) && c.seconds == 120 && c.piecemeal { ran("${told(0)}") } else { fail NoStart { why: "no limits" } } }
+}
+test "a reader sees nothing of the job, and has its limits" {
+    let r = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, Bounded() } { read_all(Place { root: "/" }, [Job { asks: .Calls, path: "a" }], 1) }
+    assert r.unread.is_empty() && r.found.len() == 1
+}
+
+test "what fallow says it could not do is not a report" {
+    let (whole, audit, none) = ("{\"check\":{},\"dupes\":{},\"health\":{}}", "{\"changed_files_count\":1,\"dead_code\":{},\"duplication\":{},\"complexity\":{}}", "{\"changed_files_count\":0}")
+    assert report_in(std.bytes.of_str(whole), false)?.is_object() && report_in(std.bytes.of_str(audit), true)?.is_object() && report_in(std.bytes.of_str(none), true)?.is_object()
+    for (bad, pull) in [(audit.clone(), false), (none.clone(), false), (whole.clone(), true)] { assert (try report_in(std.bytes.of_str(bad), pull)).is_err() }
+    for bad in ["{\"error\":true,\"message\":\"no\"}", "[]", "", "{", "{}"] { for pull in [true, false] { assert (try report_in(std.bytes.of_str(bad), pull)).is_err() } }
+    // It may say that it failed, and still be whole.
+    assert (try report_in(std.bytes.of_str("{\"error\":true,${whole[1..whole.len()]}"), false)).is_err()
+    // One part missing, or not a part at all.
+    for part in ["check", "dupes", "health"] { for with in ["x", part.clone()] { assert (try report_in(std.bytes.of_str(whole.replace("\"$part\":{}", "\"$with\":[]")), false)).is_err() } }
+    for part in ["dead_code", "duplication", "complexity"] { assert (try report_in(std.bytes.of_str(audit.replace("\"$part\"", "\"x\"")), true)).is_err() }
+}
+
+/// Whether every bar has an odd number of backslashes before it, so that none of them ends a cell.
+fn ends_nothing(shown: str) -> bool {
+    let before: u64 = 0
+    for i in 0..shown.len() {
+        if shown.byte(i) == '|' && before % 2 == 0 { return false }
+        before = if shown.byte(i) == '\\' { before + 1 } else { 0 }
+    }
+    true
+}
+test "no text can leave its place in the log, an output or a table" {
+    let bits: [str; 14] = ["\n", "\r", "::error::", "%0A", "%", ",", ":", "|", "`", "<img>", "\\", "=", "a", "&lt;"]
+    verify.property(seed: 41, trials: 3_000) { mut t =>
+        let s = std.text.join([bits[t.pick(bits.len())].clone() for _ in 0..t.pick(12)], "")
+        let (a, b, c, d) = (escaped(s), escaped_setting(s), cell(s), code_cell(s))
+        let flat = !"$a$b$c$d".contains("\n") && !"$a$b$c$d".contains("\r")
+        // The runner's own way back gives the same text.
+        let back = b.replace("%2C", ",").replace("%3A", ":").replace("%0A", "\n").replace("%0D", "\r").replace("%25", "%")
+        flat && !b.contains(",") && !b.contains(":") && back == s && !d[1..d.len() - 1].contains("`") && ends_nothing(c) && ends_nothing(d)
+    }
+}
+
+test "a cell shows code as it is written, and words as words" {
+    for (text, want) in [
+        ("give `timeout=<seconds>` & go", "give `timeout=<seconds>` &amp; go"),
+        ("[a](https://a.example) <img> *b*", "\\[a](https://a.example) &lt;img> \\*b\\*"),
+        ("`a|b` c|d", "`a\\|b` c\\|d"),
+        ("`a\\|b` c\\|d", "`a\\ \\|b` c\\\\\\|d"),
+        // One with no partner does not turn the rest into code, and two together are one.
+        ("a ` <b>", "a \\` &lt;b>"), ("``<b>`` <i>", "`<b>` &lt;i>"), ("`<b>` ` [c]", "`<b>` \\` \\[c]"),
+        ("", ""), ("`", "\\`"),
+    ] { assert cell(text) == want }
+    assert code_cell("a`b|c\\|d\ne") == "`a'b\\|c\\ \\|d e`"
+}
+
+test "the kind of file system is that of the device" {
+    let mounts = "36 35 98:0 / /mnt rw shared:1 - ext4 /dev/a rw\n37 35 0:42 / /lazy rw - fuse.lazy lazy rw\ngarbage\n38 1 x:y - z\n38 x - z\n38 1 98 - z\n39 1 98:7 / /a rw ext4\n40 1 98:9 - xfs /dev/b rw\n"
+    assert file_system(mounts, std.os.linux_makedev(0, 42)) == "fuse.lazy"
+    assert file_system(mounts, std.os.linux_makedev(98, 0)) == "ext4"
+    assert file_system(mounts, std.os.linux_makedev(98, 9)) == "xfs"
+    for n in [1u32, 7u32] { assert file_system(mounts, std.os.linux_makedev(98, n)) == "" }
+}
+
+test "an answer from GitHub counts only when it says 200" {
+    let page = answer_in("HTTP/2 200\r\nlink: <x>; rel=\"next\", <y>; rel=\"last\"\r\n\r\n[1]")?
+    assert page.more && page.body == "[1]"
+    assert !answer_in("HTTP/1.1 200 OK\r\nx-link: rel=\"next\"\r\n\r\n[]")?.more
+    for bad in ["", "HTTP/2 403\r\n\r\n{}", "HTTP/2 200\r\n", "HTTP/2 301\r\n\r\n[]", "200\r\n\r\n[]", "HTTP/2 2000\r\n\r\n[]"] { assert (try answer_in(bad)).is_err() }
+}
+
+test "why GitHub gave no answer is told apart, and no such answer is taken for one" {
+    for (code, why) in [(6u8, "could not be reached"), (7u8, "could not be reached"), (28u8, "did not answer in"), (60u8, "no safe connection"), (18u8, "cut short"), (3u8, "exit 3")] { assert (silence(.Code { code }) ?? "").contains(why) }
+    assert silence(.Code { code: 0 }).is_none() && (silence(.TimeOut) ?? "").contains("did not answer") && (silence(.Killed) ?? "").contains("was stopped")
+    for (page, why) in [("HTTP/2 403\r\n\r\n[]", "refused to answer (403)"), ("HTTP/2 302\r\n\r\n[]", "refused to answer (302)"), ("HTTP/2 404\r\n\r\n[]", "nothing at that address"), ("", "could not be read")] {
+        let said = provide { Says([("curl", ran(page))]) } { provide { Api("https://x", "o/r", "t") } { try tier.GitHub.get("p") } }
+        assert said is .Err(e) && e.why.contains(why)
+    }
+}
+
+/// Says which ways out curl was allowed.
+layer Ways: Programs { fn run(c: Call) -> Ran fails { NoStart } { let way = ""; for i in 1..c.args.len() { if c.args[i - 1] == "--proto" { way = c.args[i].clone() } }; ran("HTTP/2 200\r\n\r\n$way") } }
+test "a token goes out over HTTPS, but to a server on this machine" {
+    for (server, way) in [("https://api.github.com", "=https"), ("http://github.example", "=https"), ("http://127.0.0.1.example", "=https"), ("http://127.0.0.1:80", "=http")] {
+        assert "$server ${provide { Ways } { provide { Api(server.clone(), "o/r", "t") } { tier.GitHub.get("p")?.body } }}" == "$server $way"
+    }
+}
+
+test "a reader that cannot start is not one that stopped at a file" {
+    let r = read_four([Ran { end: .Code { code: 2 }, out: [] }, ran("${told(0)}${told(1)}${told(2)}")])
+    assert r.unread == [("f0", "the reader could not start")]
+}
+
+/// Lists these files as the ones git has.
+fn listing(paths_: [str]) -> Vec<(str, Ran)> { [("git ls-files", ran(std.text.join(["100644 a 0\t$p\0" for p in paths_], "")))] }
+
+/// What is said when everything in `a/` is excluded.
+fn warned(files: Vec<str>) -> str fails { std.sys.IoError } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Says(listing(files)) } {
+        for f in files { std.sys.Fs.make_dir_all("/r/${paths.folder(f)}")?; std.sys.write_text("/r/$f", if f.ends_with("act.ts") { "\"use server\"\n" } else if f.ends_with("act2.ts") { "'use server'\n" } else { "x\n" })? }
+        let n = warn_of_hidden_servers(Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }, ["a/**"]).warnings
+        let said = std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+        if said.lines().len() == n { said } else { "$n warnings are counted, and said is:\n$said" }
+    }
+}
+test "server code that an exclusion hides is told of, and beyond ten how many there are" {
+    let hidden: Vec<str> = ["a/app/x/route.ts", "a/app/x/route.js", "a/app/api/x.ts", "a/pages/api/x.ts", "a/server/x.py", "a/workers/x.ts", "a/functions/x.ts", "a/convex/x.ts", "a/act.ts", "a/act2.ts"]
+    let quiet: Vec<str> = ["a/lib/route.ts", "a/app/x/page.ts", "a/server/x.txt", "a/web.ts", "b/server/x.ts"]
+    for f in hidden { assert "$f ${warned([f.clone()])?.contains("file=$f,line=1,")}" == "$f true" }
+    for f in quiet { assert "$f ${warned([f.clone()])?}" == "$f " }
+    // Ten are named. With one more, that is said first, so that GitHub shows it.
+    assert warned(hidden)?.lines().len() == SHOWN && !warned(hidden)?.contains("11 files")
+    hidden.push("a/server/last.ts")
+    let many = warned(hidden)?
+    assert many.lines().len() == SHOWN + 1 && many.starts_with("::warning title=exclude-paths hides server code::11 files look server-side") && !many.contains("last.ts")
+}
+
+test "hidden files that nobody could read, or list, are said to be unknown" {
+    let r = Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }
+    let said = provide { std.sys.MemFs, std.sys.Stdio.Capture, Says(listing(["a/gone.ts", "a/folder.ts", "a/other.ts"])) } {
+        for d in ["/r/a/folder.ts", "/r/a/other.ts"] { std.sys.Fs.make_dir_all(d)? }
+        let _ = warn_of_hidden_servers(r, ["a/**"])
+        std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+    }
+    assert said.contains("::2 file(s) that exclude-paths skips could not be read")
+    let refused: Vec<(str, Ran)> = [("git ls-files", Ran { end: .Code { code: 128 }, out: [] })]
+    let unlisted = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, std.sys.Stdio.Capture, Says(refused) } {
+        let _ = warn_of_hidden_servers(r, ["a/**"])
+        let _ = workflows_step(r)
+        std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+    }
+    assert unlisted.contains("Nobody knows whether exclude-paths hides server code") && unlisted.contains("and nobody knows whether one is missing")
+}
+
+test "a script outside the repository is not read" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/r")?
+        std.sys.write_text("/r/a.sh", "in")?
+        std.sys.write_text("/b.sh", "out")?
+        provide { InRepository("/r") } {
+            assert workflows.Scripts.text("a.sh") == Option<str>.Some("in") && workflows.Scripts.text("x/../a.sh") == Option<str>.Some("in")
+            for path in ["../b.sh", "x/../../b.sh", "/b.sh", ".", "none.sh"] { assert workflows.Scripts.text(path).is_none() }
+        }
+    }
+}
+
+test "what fallow says of a change is what the change brought in" {
+    let said = "{\"dead_code\":{\"unused_exports\":[{\"path\":\"b.ts\",\"line\":4,\"export_name\":\"n\",\"introduced\":true},{\"path\":\"old.ts\",\"introduced\":false},{\"path\":\"odd.ts\",\"introduced\":\"yes\"},{\"introduced\":true},{\"files\":[\"r1.ts\",\"r2.ts\"],\"introduced\":true},{\"files\":[],\"introduced\":true}],\"entry_points\":[{\"path\":\"e.ts\",\"introduced\":true}],\"workspace_diagnostics\":[{\"path\":\"w.ts\",\"introduced\":true}]},\"complexity\":{\"findings\":[{\"path\":\"c.ts\",\"line\":1,\"introduced\":true},{\"path\":\"d.ts\",\"line\":2,\"attribution\":\"worsened\"},{\"path\":\"f.ts\",\"attribution\":\"unchanged\"}]},\"duplication\":{\"clone_regions\":[{\"introduced\":true,\"instances\":[{\"file\":\"g.ts\",\"start_line\":7,\"added\":true},{\"file\":\"h.ts\",\"added\":false}]},{\"introduced\":false,\"instances\":[{\"file\":\"i.ts\",\"added\":true}]}]}}"
+    let found = introduced(std.json.Value.parse_bytes(std.bytes.of_str(said))?)
+    assert ["${f.rule} ${f.path}:${f.line}" for f in found] == ["unused_exports b.ts:4", "unused_exports :1", "unused_exports r1.ts:1", "unused_exports :1", "complexity c.ts:1", "complexity d.ts:2", "duplication g.ts:7"]
+    let whole = "{\"check\":{\"unused_files\":[{\"path\":\"a\"},{\"path\":\"b\"}],\"unused_types\":[],\"entry_points\":[{\"path\":\"c\"}],\"workspace_diagnostics\":[{\"path\":\"c\"}]},\"health\":{\"findings\":[{\"path\":\"a\"}]},\"dupes\":{\"clone_groups\":[{}]}}"
+    let counts = categories(std.json.Value.parse_bytes(std.bytes.of_str(whole))?)
+    let total: u64 = 0
+    for (_, n) in counts { total += n }
+    assert counts.len() == 3 && total == 4
+}
+
+test "a finding comes back to the file that oxlint was asked about" {
+    let files: Vec<str> = ["a/b.ts", "a\\b.ts", "c\\d.ts", "e.ts"]
+    let odd: Vec<str> = ["a\\b.ts", "c\\d.ts"]
+    // `a/b.ts` may be either, so each gets the finding, and its own changed lines decide.
+    for (shown, want) in [("e.ts", "e.ts"), ("c/d.ts", "c\\d.ts"), ("a/b.ts", "a\\b.ts a/b.ts")] { assert std.text.join(asked_as(shown, files, odd), " ") == want }
+}
+
+test "a finding is on the line that git counts, whatever breaks a line for oxlint" {
+    // A lone carriage return and U+2028 end a line for oxlint, and not for git.
+    let lines = source.Lines.of(std.bytes.of_str("a\r\rb\n\u{2028}c\nd\n"))
+    for (label, want) in [("{\"span\":{\"offset\":3,\"length\":1,\"line\":3}}", 1u64), ("{\"span\":{\"offset\":8,\"length\":1,\"line\":5}}", 2u64), ("{\"span\":{\"offset\":10,\"length\":1}}", 3u64), ("", 1u64)] {
+        let r = oxlint_report("{\"diagnostics\":[{\"message\":\"m\",\"code\":\"eslint(x)\",\"filename\":\"a.ts\",\"labels\":[$label]}],\"number_of_files\":1,\"number_of_rules\":$OXLINT_RULES}")?
+        assert "$label ${line_of(lines, r.diagnostics[0])}" == "$label $want"
+    }
+    // When it reads none of the files it says so in words before the answer.
+    assert oxlint_report("No files found to lint. Please check.\n{\"diagnostics\":[],\"number_of_files\":0,\"number_of_rules\":$OXLINT_RULES}")?.number_of_files == 0
+}
+
+test "a disk is ready only when every look at it says so" {
+    let mounts = "36 35 0:0 / / rw - ext4 /dev/a rw\n"
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        for d in ["/lazy", "/w", "/proc/self"] { std.sys.Fs.make_dir_all(d)? }
+        assert disk_step("/lazy", "/w", "1") == NOT_YET
+        std.sys.write_text("/lazy/hydration-done", "")?
+        // The kernel's list cannot be read.
+        assert disk_step("/lazy", "/w", "1") == NOT_YET
+        std.sys.write_text("/proc/self/mountinfo", mounts)?
+        assert disk_step("/lazy", "/w", "1") == 0 && disk_step("/lazy", "/gone", "1") == NOT_YET
+        std.sys.write_text("/lazy/active", "")?
+        assert disk_step("/lazy", "/w", "1") == NOT_YET && disk_step("/lazy\0", "/w", "1") == NOT_YET
+    }
+}
+
+test "findings are shown by file and line, the first ten, and more than ten are said to be more" {
+    let found: Vec<Found> = []
+    for (path, line) in [("b.ts", 1u64), ("a.ts", 10u64), ("a.ts", 2u64)] { found.push(Found { rule: "r", path: path.clone(), line, message: "m" }) }
+    in_order(mut found)
+    assert ["${f.path}:${f.line}" for f in found] == ["a.ts:2", "a.ts:10", "b.ts:1"]
+    for (n, more) in [(SHOWN - 1, false), (SHOWN, false), (SHOWN + 1, true)] {
+        let many = [Found { rule: "r", path: "a", line: k + 1, message: "m" } for k in 0..n]
+        let said = provide { std.sys.Stdio.Capture } { annotate_first(many, "T"); std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()) }
+        let (p, beside) = (Page { lines: [] }, Page { lines: [] })
+        p.of_all(n, 0)
+        // Another warning of the step takes one of the ten places.
+        beside.of_all(n, 1)
+        assert beside.lines.is_empty() == (n < SHOWN)
+        assert said.lines().len() == std.num.min(n, SHOWN) && said.starts_with("::warning file=a,line=1,title=T%3A r::m\n") && p.lines.is_empty() == !more
+    }
+}
+
+test "a table goes on to the size GitHub shows, and says how many rows are left" {
+    let wide = "x".repeat(996)
+    for (n, left) in [(10u64, 0u64), (900u64, 0u64), (2_000u64, 1_002u64)] {
+        let p = Page { lines: [] }
+        p.table(["A"], [[wide.clone()] for _ in 0..n])
+        let text = std.text.join(p.lines, "\n")
+        assert text.len() < 1_000_000 && "$n ${text.contains("$left more are not shown")}" == "$n ${left > 0}"
+    }
+}
+
+test "a changed file is compared with its own old text, also beside new files" {
+    let r = Run { root: "/r", event: "", base: "base", home: "", owner: "", branch: "", repository: "" }
+    let jobs = provide { std.sys.MemFs, OnDisk("/desk"), Says([("git cat-file", ran("aaaa blob 3\nabc\nbbbb blob 2\nde\n"))]) } {
+        std.sys.Fs.make_dir_all("/desk")?
+        let made = with_old_texts(r, [Job { asks: .Calls, path: "new.sh" }, Job { asks: .Calls, path: "a.sh", before_path: "a.sh" }, Job { asks: .Calls, path: "new2.sh" }, Job { asks: .Calls, path: "b.sh", before_path: "old.sh" }])?
+        ["${j.path} ${if j.before.is_empty() { "" } else { std.sys.Fs.read_text(j.before)? }}" for j in made]
+    }
+    assert jobs == ["new.sh ", "a.sh abc", "new2.sh ", "b.sh de"]
+    // The base names it, and this checkout does not hold it.
+    assert provide { std.sys.MemFs, Paper, std.sys.Env.Test, Says([("git cat-file", ran("base:a.sh missing\n"))]) } { try with_old_texts(r, [Job { asks: .Calls, path: "a.sh", before_path: "a.sh" }]) } is .Err(e) && e.why == "the base's a.sh is not in this checkout"
+}
+
+test "a Blood package says which compiler it needs only when no workspace above it does" {
+    provide { std.sys.MemFs } {
+        for d in ["/r/w/src/a", "/r/alone/src"] { std.sys.Fs.make_dir_all(d)? }
+        std.sys.write_text("/r/w/workspace.blood", "")?
+        for (path, want) in [("w/workspace.blood", true), ("w/src/a/package.blood", false), ("w/package.blood", false), ("alone/src/package.blood", true), ("package.blood", true)] { assert "$path ${is_blood_root("/r", path)}" == "$path $want" }
+        std.sys.write_text("/r/workspace.blood", "")?
+        assert !is_blood_root("/r", "alone/src/package.blood") && !is_blood_root("/r", "package.blood")
+    }
+}
+
+test "the token's other form is hidden before git is given it, and nothing is said of a token that is not there" {
+    let r = Run { root: "/r", event: "pull_request", base: "base", home: "", owner: "", branch: "", repository: "" }
+    for (token, github, want) in [("secret", "true", "::add-mask::eC1hY2Nlc3MtdG9rZW46c2VjcmV0"), ("secret", "", ""), ("", "true", "")] {
+        let said = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, Says([("git ls-remote", ran("https://github.com/o/r\n")), ("git config", ran(""))]) } {
+            std.sys.Fs.make_dir_all("/r/.git")?
+            std.sys.write_text("/r/.git/HEAD", "aaaa\n")?
+            std.sys.Env.Test.set("GITHUB_ACTIONS", github)
+            assert base_step(r, token) == 0
+            std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+        }
+        assert "$token $github ${said.contains("add-mask")}" == "$token $github ${want.len() > 0}" && said.contains(want) && !said.contains("secret\n")
+    }
+}
+
+/// What a step says when git, or the disk, answers like this. The repository is on `root`.
+fn fallow_says(root: str, move git_: Ran) -> str fails { std.sys.IoError } {
+    provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, Says([("git ls-files", git_)]) } {
+        std.sys.Env.Test.set("INPUT_CHECK_FALLOW", "true")
+        std.sys.Fs.make_dir_all("/r")?
+        std.sys.write_text("/r/package.json", "{}")?
+        let _ = fallow_step(Run { root: root.clone(), event: "", base: "", home: "", owner: "", branch: "", repository: "" })
+        std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+    }
+}
+test "fallow that cannot see the repository could not run, and is not skipped or clean" {
+    let said = fallow_says("/r", Ran { end: .TimeOut, out: [] })?
+    assert said.contains("title=Fallow could not run::git could not list the files")
+    let shut = fallow_says("/r\0", ran(""))?
+    assert shut.contains("title=Fallow could not run::the repository's own settings could not be looked at")
+}
+
+fn partial_clone() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/r/.git/objects/pack")?
+    std.sys.write_text("/r/.git/HEAD", "aaaa\n")?
+    std.sys.write_text("/r/.git/objects/pack/pack-a.promisor", "")?
+}
+test "a partial clone whose changes git cannot list says so" {
+    let r = Run { root: "/r", event: "pull_request", base: "base", home: "", owner: "", branch: "", repository: "" }
+    let said = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, Says([("git rev-parse", ran("base\n")), ("git config", ran("")), ("git ls-remote", ran("")), ("git diff", Ran { end: .Killed, out: [] })]) } {
+        partial_clone()?
+        let _ = base_step(r, "")
+        std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+    }
+    assert said.contains("Could not see which old files this partial clone left out")
+    // The changed files are listed. Only the commits in between are not, which other checks say for themselves.
+    let half = provide { std.sys.MemFs, Paper, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Live, InTurn([ran("base\n"), ran(""), ran("head\n"), ran(""), ran("base\n"), ran(""), ran(""), ran(""), Ran { end: .Killed, out: [] }]) } {
+        partial_clone()?
+        let _ = base_step(r, "")
+        std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+    }
+    assert half == ""
+}
+
+test "a script that is not here, or that nobody can read, may run the tests" {
+    let files = [Tracked { path: p.clone(), runs: false } for p in ["here.sh", "gone.sh", "shut\0.sh", "notes.md"]]
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/r")?
+        std.sys.write_text("/r/here.sh", "cd pkg/a && blood test\n")?
+        let (said, unseen) = orders(Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }, files)
+        assert unseen == 2 && said.len() == 1 && said[0].tests("pkg/a") && !said[0].tests("pkg/b")
+        // Then the doubt is said, and not that nothing runs them.
+        let r = Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }
+        let all = blood_rules.project([("workspace.blood", blood_rules.Manifest {}), ("lone/package.blood", blood_rules.Manifest { name: "lone" })])
+        let tests: Vec<(str, u64)> = [("lone/x_tests.blood", 3)]
+        let (found, unknown) = never_run(r, all, tests, files)
+        assert found.is_empty() && unknown.len() == 1 && unknown[0].contains("the 3 test(s) of lone: 2 script(s)")
+        let (found, unknown) = never_run(r, all, tests, [Tracked { path: "here.sh", runs: false }])
+        assert found.len() == 1 && found[0].path == "lone/package.blood" && unknown.is_empty()
+    }
+}
+
+test "a workflow is a YAML file right in its folder, and one that git cannot list is not said to be fine" {
+    let rows = "100644 a 0\t.github/workflows/README.md\0100644 a 0\t.github/workflows/a.yml\0120000 a 0\t.github/workflows/b.yaml\0160000 a 0\t.github/workflows/c.yml\0100644 a 0\t.github/workflows/old/d.yml\0"
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, Paper, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/r/.github/workflows/old")?
+        for f in ["README.md", "a.yml", "b.yaml", "old/d.yml"] { std.sys.write_text("/r/.github/workflows/$f", "")? }
+        let all = provide { Says([("git ls-files", ran(rows))]) } { workflows_of(in_folder("/r"))? }
+        assert all.here == [".github/workflows/a.yml", ".github/workflows/b.yaml"] && all.absent == 0 && all.unknown.is_empty()
+        for path in ["a.yaml", "a.yml", ".github/a.yaml", ".github/workflows/old/a.yaml", ".github/workflows/a.json"] { assert !is_workflow(path) }
+        assert provide { Says([]) } { workflows_step(in_folder("/r\0")).code } == 0
+        assert std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()).contains(".github/workflows could not be read")
+    }
+}
+
+test "an excluded file that nobody can read is something the check missed" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Says(listing(["a/folder.ts"])) } {
+        std.sys.Fs.make_dir_all("/r/a/folder.ts")?
+        let h = warn_of_hidden_servers(in_folder("/r"), ["a/**"])
+        assert h.unknown && h.warnings == 1
+    }
+}
+fn in_folder(root: str) -> Run { Run { root: root.clone(), event: "", base: "", home: "", owner: "", branch: "", repository: "" } }
+test "Blood code that cannot be looked at is taken to be there" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/r")?
+        assert blood_unlisted(in_folder("/r"), "why").code == 0 && blood_unlisted(in_folder("/r\0"), "why").code == FAIL_JOB
+        assert is_blood_root("/r", "a/package.blood") && !is_blood_root("/r\0", "a/package.blood")
+    }
+}
+
+test "a folder is named by its whole path, wherever it stands on the line" {
+    for (line, named) in [
+        ("pkg/a", true), ("pkg/a && blood test", true), ("cd pkg/a", true), ("cd ./pkg/a/", true), ("cd \"pkg/a\"", true), ("cd pkg/ab pkg/a", true),
+        ("cd pkg/ab", false), ("cd pkg/a-b", false), ("cd pkg/a.b", false), ("cd my-pkg/a", false), ("pkg/ab", false), ("", false),
+    ] { assert "$line ${names_folder(line, "pkg/a")}" == "$line $named" }
+}
+
+test "each way that wide text begins is no UTF-8, and ordinary text is" {
+    provide { std.sys.MemFs } {
+        let cases: Vec<(Vec<u8>, bool)> = [
+            ([0xff, 0xfe, 97, 0], true), ([0xfe, 0xff, 0, 97], true), ([97, 0, 98, 0], true), ([0, 97, 0, 98], true),
+            ([97, 98], false), ([0xef, 0xbb, 0xbf, 97], false), ([0xff, 97], false), ([97, 0xff], false), ([97], false), ([0], false), ([], false),
+        ]
+        for (bytes, wide) in cases {
+            std.sys.Fs.write("/f", bytes)?
+            let read: Option<Vec<u8>> = try text_at("/f")
+            assert "$bytes ${read.is_none()}" == "$bytes $wide"
+        }
+    }
+}
+
+test "a table that just fits is whole, and one byte more leaves out one row, and says so" {
+    // The head is 12 bytes, and a row its text and 5 more.
+    let whole = Page { lines: [] }
+    whole.table(["A"], [["x".repeat(SUMMARY_BYTES - 12 - 5 - 6)], ["y"]])
+    let over = Page { lines: [] }
+    over.table(["A"], [["x".repeat(SUMMARY_BYTES - 12 - 5 - 6)], ["yy"]])
+    assert std.text.join(whole.lines, "\n").len() + 1 == SUMMARY_BYTES && whole.lines[whole.lines.len() - 1] == "| y |"
+    assert over.lines[over.lines.len() - 1].starts_with("1 more are not shown") && !over.lines.contains("| yy |")
+}
+
+test "up to five unread files are named in the log, and more are said to be more" {
+    provide { std.sys.Stdio.Capture } {
+        for n in [5u64, 6u64] { tell_unread("T", [("f$i", "why") for i in 0..n]) }
+        let said = std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()).lines()
+        assert said[0].ends_with("f4 (why)") && said[1].ends_with("f4 (why); and more") && said[1].contains("::6 file(s)")
+    }
+}
+
+test "names are asked for in groups, and none falls between two of them" {
+    for n in [NAMES_AT_ONCE - 1, NAMES_AT_ONCE, NAMES_AT_ONCE + 1, 2 * NAMES_AT_ONCE] {
+        let answers: Vec<Ran> = [many(std.num.min(NAMES_AT_ONCE, n - i * NAMES_AT_ONCE)) for i in 0..(n + NAMES_AT_ONCE - 1) / NAMES_AT_ONCE]
+        assert provide { InTurn(answers) } { at_base("/", "base", ["f$i" for i in 0..n])? }.len() == n
+    }
+}
+
+test "a pack that is fetched arrives before its index" {
+    assert as_they_arrive(["pack-1.idx", "pack-1.pack", "pack-2.idx", "pack-1.rev", "pack-2.pack"]) == ["pack-1.pack", "pack-1.rev", "pack-2.pack", "pack-1.idx", "pack-2.idx"].to_vec()
+}

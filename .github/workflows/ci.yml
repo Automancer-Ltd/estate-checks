@@ -1,107 +1,97 @@
-name: CI
+name: On GitHub's machines
 
+# Started by hand only. Every pull request is proved by tools/prove on a machine of ours. This is for what only GitHub has: the real runner, on both
+# kinds of processor, and a clean machine that builds a release again and compares every byte, before anyone moves v1. It can only read.
 on:
-  pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: A release's tag, branch or full commit, to build again and compare. Empty tries this commit's four actions instead
+        required: false
+        type: string
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.release }}
 
 permissions:
   contents: read
 
 jobs:
-  check:
-    name: check
-    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+  actions:
+    if: ${{ inputs.release == '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 20
     steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          # No later step needs git credentials: npm, uv and Semgrep install here (t41533).
           persist-credentials: false
-
-      - name: Run disk-ready (a no-op unless this is a boat VM)
-        uses: ./disk-ready
-
-      - name: Test the disk-ready wait
-        run: bash disk-ready/test-wait.sh
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-
-      - name: Install check tools
-        run: |
-          set -euo pipefail
-          uv sync --locked
-          # The consumer's own install path: every package checked against requirements/semgrep.txt.
-          bash scripts/install-semgrep.sh 1.179.0
-          mkdir -p "$HOME/.local/bin"
-          # actionlint by digest, not by running a script fetched from a movable tag (t41533).
-          curl --fail --silent --show-error --location --max-time 60 --retry 2 \
-            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
-            -o "$RUNNER_TEMP/actionlint.tar.gz"
-          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check --quiet
-          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$HOME/.local/bin" actionlint
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Install gitleaks
+      - name: Fetch actionlint
         timeout-minutes: 3
+        run: |
+          kind=amd64 sum=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          [ "$RUNNER_ARCH" = X64 ] || kind=arm64 sum=325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6
+          mkdir "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          curl --fail --silent --show-error --location --max-time 40 --retry 3 --retry-all-errors -o a.tar.gz "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_$kind.tar.gz"
+          echo "$sum  a.tar.gz" | sha256sum --check --quiet
+          tar -xzf a.tar.gz actionlint
+          echo "$PWD" >> "$GITHUB_PATH"
+      - if: runner.arch == 'X64'
+        uses: anomalyco/blood/.github/actions/setup-blood@aca318dd3399d2e5fd63f1c4ac201eb34419c615 # v0.0.20
+      # That action refuses Linux on Arm, though Blood is published for it. Another version needs its own sum here, from its SHA256SUMS.txt.
+      - if: runner.arch == 'ARM64'
+        name: Fetch Blood for Arm
+        timeout-minutes: 5
         env:
-          GITLEAKS_VERSION: 8.30.1
+          VERSION: 0.0.20
+          SHA256: 0a743a752bc9577bb88f3b4a73ca159025f5397d893754c868adaec1799b280c
         run: |
-          set -euo pipefail
-          # Bounded per attempt, digest-pinned and retried, so a stalled or truncated transfer
-          # retries here instead of reddening Check and the scan reading a truncated archive.
-          scripts/fetch-gitleaks.sh "$GITLEAKS_VERSION" "$RUNNER_TEMP"
-          "$RUNNER_TEMP/gitleaks" version
-      - name: Scan commit for secrets
+          if ! grep -qxF "    toolchain: \"$VERSION\"" workspace.blood; then
+            echo "::error::workspace.blood names another Blood than $VERSION: change VERSION and SHA256 here as well"
+            exit 1
+          fi
+          archive="$RUNNER_TEMP/blood.tar.gz" folder="$HOME/.blood/toolchains/v$VERSION"
+          curl --fail --silent --show-error --location --max-time 90 --retry 2 --retry-all-errors -o "$archive" "https://github.com/anomalyco/blood/releases/download/v$VERSION/blood-$VERSION-linux-arm64.tar.gz"
+          echo "$SHA256  $archive" | sha256sum --check --quiet
+          mkdir -p "$folder"
+          tar -xzf "$archive" -C "$folder"
+          "$folder/blood" --version
+          echo "$folder" >> "$GITHUB_PATH"
+      - name: Every proof
+        run: blood pkg fetch && tools/check trial-release
+      # The real runner, with the trial release that was just proved, on this repository.
+      - uses: ./trial-release/disk-ready
+      - uses: ./trial-release
+        id: ours
+      - name: Every check gave a count
+        env:
+          COUNTS: ${{ steps.ours.outputs.findings-count }} ${{ steps.ours.outputs.workflow-warnings-count }} ${{ steps.ours.outputs.lint-findings-count }} ${{ steps.ours.outputs.fallow-findings-count }} ${{ steps.ours.outputs.blood-findings-count }} ${{ steps.ours.outputs.install-timeout-count }}
         run: |
-          set -euo pipefail
-          # gitleaks exits 0 when Git failed and it read nothing (t44655).
-          # scan-secrets.sh fails unless the output says commits were scanned.
-          PATH="$RUNNER_TEMP:$PATH" scripts/scan-secrets.sh
-      - name: Lint, typecheck and script tests
-        run: |
-          set -euo pipefail
-          scripts/check scripts/test-validation.py scripts/test-workflow-standards.py scripts/test-install-timeouts.py tier/test_classify.py scripts/test-git-safety.py
-          PATH="$RUNNER_TEMP:$PATH" scripts/test-scan-secrets.sh
+          echo "$COUNTS"
+          [[ "$COUNTS" =~ ^[0-9]+(\ [0-9]+){5}$ ]]
 
-      - name: Shared lint bundles are fresh and the rules run
-        timeout-minutes: 5
-        run: |
-          set -euo pipefail
-          # dist/ is generated from lint/vendor by lint/build.mjs; a stale bundle fails here.
-          (cd lint && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && npm run build --silent)
-          git diff --exit-code -- lint/dist
-          python3 scripts/test-shared-lint.py
-
-      - name: Shared fallow check
-        timeout-minutes: 5
-        run: python3 scripts/test-shared-fallow.py
-
-      - name: Bounded Semgrep install test
-        run: scripts/test-install-semgrep.sh
-
-      # An invalid rule file passes `semgrep --test` (exit 0) but fails every scan the
-      # next step drives (exit 7), so a separate `semgrep --validate` (~5 s) adds nothing.
-      - name: Semgrep rule fixtures
-        run: semgrep --test --legacy rules/
-
-      - name: Verify real action journeys
-        run: uv run --frozen python scripts/verify-estate-checks.py --evidence .audit/ci-proof
-
-      - name: Retain action proof
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+  release:
+    if: ${{ inputs.release != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: action-proof
-          path: .audit/ci-proof
-          include-hidden-files: true
-          retention-days: 14
-
-      - name: Run local action
-        uses: ./
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: anomalyco/blood/.github/actions/setup-blood@aca318dd3399d2e5fd63f1c4ac201eb34419c615 # v0.0.20
+      - name: Fetch LLVM 21
+        timeout-minutes: 5
+        run: |
+          curl --fail --silent --show-error --max-time 30 --retry 3 https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/llvm.asc > /dev/null
+          echo "deb https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update -qq && sudo apt-get install -qq --no-install-recommends clang-21 lld-21
+      - env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          git fetch --quiet origin "$RELEASE"
+          tools/verify-release "$(git rev-parse FETCH_HEAD)"

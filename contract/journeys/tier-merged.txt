@@ -1,0 +1,22 @@
+The job goes on.
+
+--- steps
+Classify the change
+
+--- outputs
+tier: none
+reason: reused standard pull request run 7
+changed-files: []
+touched-files: []
+direct-tests: []
+
+--- log
+## Classify the change
+Tier: none — reused standard pull request run 7
+::notice title=ci-tier::tier=none reused-pr-run=7
+
+--- summary
+## CI tier: `none`
+
+reused standard pull request run 7
+

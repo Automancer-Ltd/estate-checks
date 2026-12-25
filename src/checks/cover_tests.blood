@@ -1,0 +1,67 @@
+// One decision: whatever a step saw and found, its words, its level and its exit code agree.
+namespace checks
+
+test "a check passes only when it read all there was, and its words, its level and its exit code are one" {
+    for fails in [false, true] { for found in [0u64, 1u64] { for read in [0u64, 2u64] { for absent in [0u64, 1u64] { for unread in [0u64, 1u64] { for unknown in [0u64, 1u64] { for left_out in [0u64, 7u64] {
+        let c = Cover { read, left_out, absent, unread: [("f$i", "why") for i in 0..unread], unknown: ["gap $i" for i in 0..unknown] }
+        let v = verdict(fails, found, c)
+        let p = Page { lines: [] }
+        p.verdict(v, c, "CLEAN.", "FOUND.")
+        let said = p.lines[0].clone()
+        let whole = absent + unread + unknown == 0
+        let shown = "$fails $found $read $absent $unread $unknown $left_out: $said"
+        assert "$shown ${said.contains("Passed") && said.contains("CLEAN")}" == "$shown ${!fails && found == 0 && read > 0 && whole}"
+        assert "$shown ${said.contains("Nothing to check")}" == "$shown ${!fails && found == 0 && read == 0 && whole}"
+        assert "$shown ${said.contains("Not all checked")}" == "$shown ${!fails && found == 0 && !whole}"
+        assert "$shown ${said.contains("FOUND. This fails the job.")}" == "$shown ${v.exit() == FAIL_JOB}"
+        assert "$shown ${said.contains("FOUND. This does not fail the job.")}" == "$shown ${!fails && found > 0}"
+        assert (v.exit() == FAIL_JOB) == fails && (v.level() == .Error) == fails && (v.exit() == 0) == !fails
+        // What the caller leaves out is counted each time, whatever else is said.
+        assert "$shown ${said.contains("7 file(s)")}" == "$shown ${left_out == 7}"
+    } } } } } } }
+}
+
+test "the log and the summary say the same of what was not read" {
+    let c = Cover { absent: 3, left_out: 5, unread: [("a.ts", "why")], unknown: ["Nobody knows b."] }
+    for loud in [false, true] {
+        let log = provide { std.sys.Stdio.Capture } { let n = c.tell("T", loud); "$n\n${std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())}" }
+        let p = Page { lines: [] }
+        p.cover(c)
+        let page = std.text.join(p.lines, "\n")
+        for said in ["3 file(s) that this checkout does not hold", "Nobody knows b.", "1 file(s) could not be read", "a.ts"] { assert log.contains(said) && page.contains(said) }
+        assert log.contains("leave out 5 file(s)")
+        // The log's warnings are as many as the step counts among the ten that GitHub shows.
+        assert log.starts_with("${[l.clone() for l in log.lines() if l.starts_with("::warning")].len()}\n")
+    }
+}
+
+test "a check that could not run fails the job exactly when it says so" {
+    for fails in [false, true] {
+        provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+            std.sys.Env.Test.set("GITHUB_STEP_SUMMARY", "/s")
+            let code = could_not_run("T", "H", "why", fails).code
+            let (log, page) = (std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()), std.sys.Fs.read_text("/s")?)
+            assert (code == FAIL_JOB) == fails && log.starts_with("::error") == fails && page.contains("This fails the job") == fails && page.contains("could not run:** why")
+        }
+    }
+}
+
+test "each first look at a tier is taken from its own folder, whoever else left one" {
+    provide { std.sys.Host } {
+        let (look, other) = (a_look("a"), a_look("b"))
+        let (a, b) = (leave(look)?, leave(other)?)
+        assert a != b
+        assert collect(b)?.labels == other.labels && collect(a)?.labels == look.labels
+        // Taken once, it is gone, with its folder.
+        for file in [a, b] { assert !std.sys.Fs.exists(paths.folder(file))? && (try collect(file)) is .Err(_) }
+        // One that cannot be read is taken away too, and any other folder is left alone.
+        let c = leave(look)?
+        std.sys.write_text(c, "{")?
+        assert (try collect(c)) is .Err(_) && !std.sys.Fs.exists(paths.folder(c))?
+        let own = std.r#test.TempDir.new_in("/tmp", "not-ours")?
+        defer std.r#test.TempDir.close_quiet(move own)
+        std.sys.write_text("${own.path()}/pending.json", "{")?
+        assert (try collect("${own.path()}/pending.json")) is .Err(_) && std.sys.Fs.exists(own.path())?
+    }
+}
+fn a_look(label: str) -> tier.Pending { tier.Pending { files: [], labels: [label.clone()], tested_tree: "" } }

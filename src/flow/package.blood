@@ -1,0 +1,6 @@
+/// YAML files as the rules need them: values with the line each one is on.
+Package {
+    name: "flow"
+    deps: [Dep { name: "source" }, Dep { name: "yaml", source: .Blood }]
+    caps: []
+}

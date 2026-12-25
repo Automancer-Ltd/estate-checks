@@ -1,0 +1,493 @@
+// Rules about tests: doubles, sleeps, retries, long time limits and polls.
+namespace lint
+
+/// What a file says about the tests in it, asked once.
+struct TestFile {
+    /// It imports a test runner.
+    runs: bool = false
+    vitest: bool = false
+    config: bool = false
+    effect: bool = false
+    /// Its name or its imports say it is test code.
+    is_test: bool = false
+    clocks: Vec<script.Id> = []
+}
+
+const ALCHEMY: str = "@alchemy.run/test/Vitest"
+
+fn is_vitest(from: str) -> bool { from == "vitest" || from == "@effect/vitest" }
+
+fn Linter.test_file(l: Linter) -> TestFile {
+    let f = TestFile {}
+    for id in l.imports {
+        let from = source_of(l.t, id)
+        if is_vitest(from) { f.vitest = true; f.runs = true }
+        if from == ALCHEMY || from == "bun:test" || from == "node:test" { f.runs = true }
+        if from == "vitest/config" { f.config = true }
+        if from == "effect" || from == "effect/Effect" { f.effect = true }
+    }
+    f.is_test = f.runs || is_test_place(l.path)
+    f
+}
+
+/// Whether a path says it holds test code: `test/x.ts`, `x.spec.ts`, `setup.ts`.
+fn is_test_place(path: str) -> bool {
+    let parts = path.split("/")
+    for p in parts { if one_of(p, ["__tests__", "test", "tests", "testing", "test-utils"]) { return true } }
+    let words = parts[parts.len() - 1].split(".")
+    // The word itself, or the last but one: `mock.ts`, `x.mock.ts`, `x.mock`.
+    let n = words.len()
+    for i in std.num.max(n, 2) - 2..n { if one_of(words[i], ["test", "spec", "fixture", "mock", "setup"]) { return true } }
+    false
+}
+
+/// What a value was imported as: where from, and the path of names, `vi.fn` for example.
+struct Imported { from: str, name: str }
+fn Imported.is_from_vitest(i: Imported, name: str) -> bool { is_vitest(i.from) && i.name == name }
+
+/// What an expression refers to in another module. `follow` also sees through `const { test } = make(..)` and `layer(..)((it) => ..)`.
+fn Linter.imported(mut l: Linter, id: script.Id, follow: bool) -> Option<Imported> fails { source.TooMuch } {
+    l.step()?
+    if l.t.kind(id) == .Dot || l.t.kind(id) == .Index {
+        if is_optional(l.t, id) { return .None }
+        let .Some(name) = member(l.t, id) else { return .None }
+        let .Some(owner) = l.imported(l.t.child(id, .Value), follow)? else { return .None }
+        return .Some(Imported { from: owner.from.clone(), name: if owner.name == "" { move name } else { "${owner.name}.$name" } })
+    }
+    if l.t.kind(id) != .Name { return .None }
+    let .Some(d) = l.n.first(id) else { return .None }
+    if d.means == .Variable && follow { return l.made_runner(d, l.t.text(id))? }
+    if d.means == .Parameter && follow { return l.layered_runner(d)? }
+    if d.means != .Import { return .None }
+    let statement = l.t.parent(d.node)
+    if l.t.node(statement).flags.types_only || l.t.node(d.node).flags.types_only { return .None }
+    let from = source_of(l.t, statement)
+    match l.t.kind(d.node) {
+        .ImportName => {
+            let k = l.t.child(d.node, .Key)
+            .Some(Imported { from, name: if l.t.quoted(k) is .Some(q) { std.text.from_utf8_lossy(q) } else { l.t.text(k) } })
+        },
+        .ImportStar => .Some(Imported { from, name: "" }),
+        _ => .None,
+    }
+}
+/// `const test = make(..)` and `const { test } = make(..)` of Alchemy's runner.
+fn Linter.made_runner(mut l: Linter, d: script.Definition, name: str) -> Option<Imported> fails { source.TooMuch } {
+    let v = l.t.child(d.node, .Value)
+    if !l.declared_with(d.node, 'c') || l.t.kind(v) != .Call { return .None }
+    let .Some(i) = l.imported(l.t.child(v, .Callee), false)? else { return .None }
+    if i.from != ALCHEMY || i.name != "make" { return .None }
+    let p = l.t.child(d.node, .Name)
+    if l.t.kind(p) == .Name { return .Some(Imported { from: ALCHEMY, name: "" }) }
+    for f in l.t.children(p, .Item) {
+        if l.t.kind(f) == .Property && (key_name(l.t, f) ?? "") == name && l.t.node(f).flags.shorthand {
+            return .Some(Imported { from: ALCHEMY, name: name.clone() })
+        }
+    }
+    .None
+}
+/// `layer(x)("name", (it) => ..)`: `it` runs tests.
+fn Linter.layered_runner(mut l: Linter, d: script.Definition) -> Option<Imported> fails { source.TooMuch } {
+    let call = l.t.parent(d.node)
+    if !is_function_value(l.t, d.node) || l.t.child(l.t.child(d.node, .Param), .Name) != d.name || l.t.kind(call) != .Call { return .None }
+    let made = l.t.child(call, .Callee)
+    if l.t.kind(made) != .Call { return .None }
+    let .Some(i) = l.imported(l.t.child(made, .Callee), true)? else { return .None }
+    if i.from == "@effect/vitest" && (i.name == "layer" || i.name == "it.layer") {
+        .Some(Imported { from: "@effect/vitest", name: "it" })
+    } else {
+        .None
+    }
+}
+
+/// A call that runs a test, a group or a hook.
+struct Runner { name: str, members: Vec<str>, alchemy: bool, live: bool }
+fn Runner.is_hook(r: Runner) -> bool { one_of(r.name, ["beforeEach", "afterEach", "beforeAll", "afterAll"]) }
+
+fn Linter.runner(mut l: Linter, call: script.Id) -> Option<Runner> fails { source.TooMuch } {
+    if l.t.kind(call) != .Call { return .None }
+    let direct = l.t.child(call, .Callee)
+    let c = direct
+    while l.t.kind(c) == .Call || l.t.kind(c) == .Tagged { l.step()?; c = l.t.child(c, .Callee) }
+    if c == direct && member(l.t, c) is .Some(last) && one_of(last, ["each", "extend", "for", "layer", "runIf", "skipIf"]) { return .None }
+    let .Some(i) = l.imported(c, true)? else { return .None }
+    let names = i.name.split(".")
+    let known = one_of(names[0], ["test", "it", "describe", "suite", "beforeEach", "afterEach", "beforeAll", "afterAll"])
+    if !known || !(is_vitest(i.from) || i.from == ALCHEMY || i.from == "bun:test" || i.from == "node:test") { return .None }
+    let alchemy = i.from == ALCHEMY
+    let members = [names[k].clone() for k in 1..names.len()]
+    .Some(Runner { name: names[0].clone(), live: (i.from == "@effect/vitest" && members.contains("live")) || (alchemy && names[0] == "test"), members, alchemy })
+}
+
+/// A constant's value, or the value inside one cast.
+fn Linter.inline(l: Linter, id: script.Id) -> script.Id {
+    if l.t.kind(id) == .As || l.t.kind(id) == .Satisfies { return l.t.child(id, .Value) }
+    if l.t.kind(id) != .Name { return id }
+    let .Some(d) = l.n.first(id) else { return id }
+    if d.means != .Variable || l.t.kind(l.t.child(d.node, .Name)) != .Name || !l.declared_with(d.node, 'c') || !l.t.child(d.node, .Value).is_some() {
+        return id
+    }
+    l.t.child(d.node, .Value)
+}
+/// Whether a node is a function written in place, with a body.
+fn is_callback(t: script.Tree, id: script.Id) -> bool { is_function_value(t, id) && t.kind(id) != .Method && t.child(id, .Body).is_some() }
+
+// Mocks and doubles
+
+fn Linter.module_mocks(mut l: Linter, id: script.Id) {
+    let c = l.t.child(id, .Callee)
+    let method = member(l.t, c) ?? ""
+    if method != "mock" && method != "doMock" && method != "unstable_mockModule" { return }
+    let o = l.t.child(c, .Value)
+    if l.t.kind(o) != .Name { return }
+    let ours = false
+    if l.n.variable(o) is .Some(v) {
+        for d in l.n.variables[v].definitions {
+            if l.t.kind(d.node) != .ImportName { continue }
+            let (from, name) = (source_of(l.t, l.t.parent(d.node)), l.t.text(l.t.child(d.node, .Key)))
+            if (from == "vitest" && name == "vi") || (from == "@jest/globals" && name == "jest") { ours = true }
+        }
+    } else { ours = l.t.is(o, "vi") || l.t.is(o, "jest") }
+    if ours {
+        l.report("anti-slop/no-module-mocking", id, "This test mocks a module. The mock replaces a dependency the code never declared, so the test passes against a fake no type checks. Fix: inject the dependency as a `Context.Service` and provide a test `Layer`, or use a faithful test implementation.")
+    }
+}
+
+fn Linter.manual_runtime(mut l: Linter, id: script.Id) {
+    if !is_test_path(l.path) { return }
+    let c = l.t.child(id, .Callee)
+    let (o, k) = (l.t.child(c, .Value), l.t.child(c, .Key))
+    if !(l.t.kind(c) == .Dot || l.t.kind(c) == .Index) || is_optional(l.t, c) || l.t.kind(o) != .Name || l.t.kind(k) != .Name { return }
+    let method = l.t.text(k)
+    let runs = one_of(method, ["runCallback", "runCallbackWith", "runFork", "runForkWith", "runPromise", "runPromiseExit", "runPromiseExitWith", "runPromiseWith", "runSync", "runSyncExit", "runSyncExitWith", "runSyncWith"])
+    if (l.t.is(o, "Effect") && runs) || (l.t.is(o, "ManagedRuntime") && method == "make") {
+        l.report("effect-tests/no-manual-effect-runtime-in-tests", c, "Tests cannot run Effects by hand. Effect.run* and ManagedRuntime.make skip the test runtime's scope, clock, and layer cleanup. Fix: write the test with `it.effect(...)` or `it.layer(layer)(...)` from `@effect/vitest`.")
+    }
+}
+
+/// Browser and runtime globals a test should not replace.
+fn is_guarded_global(name: str) -> bool {
+    one_of(name, ["AbortController", "AbortSignal", "fetch", "document", "CSS", "scrollTo", "scrollBy", "visualViewport", "addEventListener", "removeEventListener", "dispatchEvent", "CompressionStream", "DecompressionStream", "Worker", "SharedWorker", "WebSocket", "XMLHttpRequest", "ResizeObserver", "IntersectionObserver", "MutationObserver", "requestIdleCallback", "cancelIdleCallback", "requestAnimationFrame", "cancelAnimationFrame", "localStorage", "sessionStorage", "navigator", "Notification", "matchMedia", "open", "performance", "screen", "crypto", "Date", "FileReader", "BroadcastChannel", "innerWidth", "innerHeight", "devicePixelRatio"])
+}
+/// The same for the members of one of them.
+fn is_guarded_member(owner: str, name: str) -> bool {
+    match owner {
+        "document" | "Document.prototype" => one_of(name, ["querySelector", "querySelectorAll", "getElementById", "createElement", "addEventListener", "removeEventListener", "dispatchEvent", "visibilityState", "hidden", "hasFocus"]),
+        "navigator" | "Navigator.prototype" => one_of(name, ["clipboard", "permissions", "storage", "serviceWorker", "gpu", "credentials", "userAgent", "userAgentData", "webdriver", "platform", "onLine"]),
+        "AbortSignal" => one_of(name, ["abort", "any", "timeout"]),
+        "Date" | "performance" => name == "now",
+        "Math" => name == "random",
+        "crypto" => name == "randomUUID" || name == "getRandomValues",
+        "history" => one_of(name, ["pushState", "replaceState", "go", "back", "forward"]),
+        "Storage.prototype" | "localStorage" | "sessionStorage" => one_of(name, ["getItem", "setItem", "removeItem", "clear", "key", "length"]),
+        "navigator.clipboard" => one_of(name, ["read", "readText", "write", "writeText"]),
+        "navigator.credentials" => one_of(name, ["get", "create", "store", "preventSilentAccess"]),
+        "navigator.permissions" => name == "query",
+        "navigator.storage" => one_of(name, ["estimate", "persist", "persisted", "getDirectory"]),
+        "navigator.userAgentData" => name == "getHighEntropyValues" || name == "toJSON",
+        _ => false,
+    }
+}
+
+/// The path of a global, without `window.` and its like: `navigator.clipboard`; "" for the global object itself.
+fn Linter.global_path(l: Linter, id: script.Id) -> Option<str> {
+    let names: Vec<str> = []
+    let n = id
+    while member(l.t, n) is .Some(name) { if l.t.node(n).flags.optional { return .None }; names.push(name); n = l.t.child(n, .Value) }
+    if l.t.kind(n) != .Name || l.n.variable(n).is_some() { return .None }
+    let root = l.t.text(n)
+    if !one_of(root, ["globalThis", "window", "global", "self"]) { names.push(root) }
+    names.reverse()
+    .Some(std.text.join(names, "."))
+}
+/// Whether setting `name` on `target` replaces something real.
+fn Linter.replaces(l: Linter, target: script.Id, name: str) -> bool {
+    if (member(l.t, target) ?? "") == "prototype" { return true }
+    match l.global_path(target) { .Some("") => is_guarded_global(name), .Some(owner) => is_guarded_member(owner, name), .None => false }
+}
+
+fn Linter.report_double(mut l: Linter, id: script.Id) {
+    l.report("landmines/no-test-doubles", id, "This test replaces real behaviour with a test double. A canned stand-in keeps passing when the code it replaces breaks. Fix: provide the real implementation or a shared in-memory adapter `Layer`, and keep `vi.fn()` and `vi.spyOn` observation-only.")
+}
+
+fn Linter.test_doubles(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    let c = l.t.child(id, .Callee)
+    let given = l.t.children(id, .Param)
+    if l.imported(c, false)? is .Some(i) {
+        let parts = i.name.split(".")
+        if is_vitest(i.from) && parts.len() == 2 && (parts[0] == "vi" || parts[0] == "vitest") {
+            if parts[1] == "fn" && given.len() > 0 && !l.t.is(given[0], "undefined") { l.report_double(id); return }
+            if parts[1] == "stubGlobal" || parts[1] == "mockObject" || parts[1] == "importMock" { l.report_double(id); return }
+        }
+        if (i.from == "effect" && i.name == "Layer.mock") || (i.from == "effect/Layer" && i.name == "mock") { l.report_double(id); return }
+    }
+    let .Some(name) = member(l.t, c) else { return }
+    if one_of(name, ["mockImplementation", "mockImplementationOnce", "mockReturnValue", "mockReturnValueOnce", "mockResolvedValue", "mockResolvedValueOnce", "mockRejectedValue", "mockRejectedValueOnce", "mockReturnThis", "withImplementation"]) {
+        l.report_double(id)
+        return
+    }
+    // `Object.defineProperty(window, "fetch", ..)` and its like
+    let o = l.t.child(c, .Value)
+    if !l.tests.is_test || given.is_empty() || l.t.kind(o) != .Name || l.n.variable(o).is_some() { return }
+    let object = l.t.is(o, "Object")
+    if !object && !l.t.is(o, "Reflect") { return }
+    if name == "defineProperty" || (!object && (name == "set" || name == "deleteProperty")) {
+        if given.len() > 1 && l.t.quoted(given[1]) is .Some(q) { if l.replaces(given[0], std.text.from_utf8_lossy(q)) { l.report_double(id) } }
+        return
+    }
+    if !object || (name != "defineProperties" && name != "assign") { return }
+    for i in 1..(if name == "assign" { given.len() } else { std.num.min(given.len(), 2) }) {
+        if l.t.kind(given[i]) != .Object { continue }
+        for p in l.t.children(given[i], .Item) {
+            if l.t.kind(p) != .Property { continue }
+            if key_name(l.t, p) is .Some(k) { if l.replaces(given[0], k) { l.report_double(id) } }
+        }
+    }
+}
+fn Linter.replaced_global(mut l: Linter, id: script.Id) {
+    if !l.tests.is_test { return }
+    let left = l.t.child(id, .Left)
+    if l.t.kind(left) == .Name { if is_guarded_global(l.t.text(left)) && l.n.variable(left).is_none() { l.report_double(id) }; return }
+    if member(l.t, left) is .Some(name) { if l.replaces(l.t.child(left, .Value), name) { l.report_double(id) } }
+}
+fn Linter.deleted_global(mut l: Linter, id: script.Id) {
+    if !l.tests.is_test || !l.t.op(id, "delete") { return }
+    let what = l.t.child(id, .Value)
+    if !is_optional(l.t, what) && member(l.t, what) is .Some(name) { if l.replaces(l.t.child(what, .Value), name) { l.report_double(id) } }
+}
+
+// Sleeps
+
+fn Linter.report_sleep(mut l: Linter, id: script.Id) {
+    l.report("landmines/no-fixed-sleep", id, "This test waits for a fixed real-time sleep. The delay can guess when work will finish and race machine load. Fix: await the operation or its completion `Deferred`; use `TestClock` when testing time.")
+}
+
+/// The test or hook whose body runs this node directly, or through callbacks that run at once.
+fn Linter.test_around(mut l: Linter, id: script.Id, effects: bool) -> Option<Runner> fails { source.TooMuch } {
+    let n = id
+    loop {
+        l.step()?
+        let f = function_around(l.t, n)
+        let call = l.t.parent(f)
+        if !f.is_some() || l.t.kind(call) != .Call { return .None }
+        if l.runner(call)? is .Some(r) { return .Some(r) }
+        let c = l.t.child(call, .Callee)
+        let name = if l.t.kind(c) == .Name { l.t.text(c) } else { member(l.t, c) ?? "" }
+        let now = one_of(name, ["act", "waitFor", "then", "catch", "finally", "step"])
+        if !now && !(effects && l.is_effect_method(c, "gen")?) { return .None }
+        n = call
+    }
+    .None
+}
+fn Linter.is_effect_method(mut l: Linter, id: script.Id, name: str) -> bool fails { source.TooMuch } {
+    let .Some(i) = l.imported(id, true)? else { return false }
+    (i.from == "effect/Effect" && i.name == name) || (i.from == "effect" && i.name == "Effect.$name")
+}
+
+fn Linter.effect_sleep(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    if !l.tests.runs { return }
+    let c = l.t.child(id, .Callee)
+    let method = member(l.t, c) ?? ""
+    if method == "useFakeTimers" || method == "useRealTimers" {
+        if l.imported(l.t.child(c, .Value), true)? is .Some(i) { if i.is_from_vitest("vi") { l.tests.clocks.push(id) } }
+    }
+    if !l.tests.effect || !l.is_effect_method(c, "sleep")? { return }
+    if l.test_around(id, true)? is .Some(r) { if r.live { l.report_sleep(id) } }
+}
+
+/// The one expression a function's body runs, or `NONE`.
+fn only_expression(t: script.Tree, body: script.Id) -> script.Id {
+    if t.kind(body) != .Block { return body }
+    let s = t.node(body).first
+    if s.is_some() && !t.node(s).next.is_some() && t.kind(s) == .Expression { t.child(s, .Value) } else { script.NONE }
+}
+fn is_timer(t: script.Tree, id: script.Id) -> bool {
+    (t.kind(id) == .Name && t.is(id, "setTimeout")) || is_member(t, id, "globalThis", "setTimeout") || is_member(t, id, "window", "setTimeout")
+}
+
+/// `new Promise((done) => setTimeout(done, 100))`
+fn is_promised_timer(t: script.Tree, id: script.Id) -> bool {
+    let c = t.child(id, .Callee)
+    if t.kind(id) != .New || t.kind(c) != .Name || !t.is(c, "Promise") { return false }
+    let f = t.child(id, .Param)
+    if !is_callback(t, f) { return false }
+    let done = t.child(t.child(f, .Param), .Name)
+    let call = only_expression(t, t.child(f, .Body))
+    if t.kind(done) != .Name || t.kind(call) != .Call || !is_timer(t, t.child(call, .Callee)) { return false }
+    let h = t.child(call, .Param)
+    if t.kind(h) == .Name { return t.bytes(h).eq(t.bytes(done)) }
+    if !is_callback(t, h) { return false }
+    let settle = only_expression(t, t.child(h, .Body))
+    t.kind(settle) == .Call && t.kind(t.child(settle, .Callee)) == .Name && t.bytes(t.child(settle, .Callee)).eq(t.bytes(done))
+}
+
+/// Whether the last clock change before this node, in the same body, was `vi.useFakeTimers()`.
+fn Linter.has_fake_clock(l: Linter, id: script.Id) -> bool {
+    let s = id
+    while l.t.parent(s).is_some() && l.t.kind(l.t.parent(s)) != .Block && !is_callback(l.t, l.t.parent(s)) { s = l.t.parent(s) }
+    let block = l.t.parent(s)
+    if l.t.kind(block) != .Block || !is_callback(l.t, l.t.parent(block)) { return false }
+    let last = script.NONE
+    for c in l.tests.clocks { if l.t.start(c) >= l.t.start(block) && l.t.node(c).end < l.t.start(id) { last = c } }
+    let own = l.t.parent(last)
+    last.is_some() && l.t.kind(own) == .Expression && l.t.parent(own) == block && l.t.node(last).end < l.t.start(s) && !l.t.child(last, .Param).is_some() && (member(l.t, l.t.child(last, .Callee)) ?? "") == "useFakeTimers"
+}
+
+fn Linter.fixed_sleep(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    if !l.tests.runs { return }
+    let v = l.t.child(id, .Value)
+    let promised = is_promised_timer(l.t, v)
+    if promised { if l.has_fake_clock(id) { return } } else {
+        if l.t.kind(v) != .Call { return }
+        let c = l.t.child(v, .Callee)
+        let native = is_member(l.t, c, "scheduler", "wait") || is_member(l.t, c, "Bun", "sleep")
+        if !native {
+            let .Some(i) = l.imported(c, true)? else { return }
+            if i.name != "setTimeout" || !(i.from == "node:timers/promises" || i.from == "timers/promises") { return }
+        }
+    }
+    if l.test_around(id, false)?.is_some() { l.report_sleep(id) }
+}
+
+// Retries and long limits
+
+fn Linter.report_retry(mut l: Linter, id: script.Id) {
+    l.report("landmines/no-flake-masking", id, "This test can rerun after a failure. Reruns can turn a flaky failure into a green run. Fix: use `retry: 0`, remove `flakyTest`, or await the missing completion signal.")
+}
+fn Linter.report_timeout(mut l: Linter, id: script.Id) {
+    l.report("landmines/no-flake-masking-timeout", id, "This test or config sets an explicit timeout. A larger deadline can hide a test that never receives its completion signal. Fix: await the completion signal, move setup into a shared `Layer`, or say in a reasoned directive why the limit is right.")
+}
+
+/// Looks for retries and limits among the options of a test, or of a test runner's config.
+priv fn Linter.masks_in(mut l: Linter, options: script.Id, config: bool, retries: bool) {
+    let o = l.inline(options)
+    if l.t.kind(o) != .Object { return }
+    for p in l.t.children(o, .Item) {
+        if l.t.kind(p) != .Property || l.t.node(p).flags.computed { continue }
+        let key = key_name(l.t, p) ?? ""
+        let v = l.inline(property_value(l.t, p))
+        if retries && key == "retry" && !(l.t.kind(v) == .Number && is_zero(l.t.text(v))) { l.report_retry(p) }
+        if (config && (key == "testTimeout" || key == "hookTimeout")) || (!config && key == "timeout") { l.report_timeout(p) }
+    }
+}
+fn is_zero(number: str) -> bool { (std.num.parse_f64(number) ?? 1.0) == 0.0 }
+
+fn Linter.masks_in_config(mut l: Linter, test_: script.Id) fails { source.TooMuch } {
+    l.step()?
+    if !test_.is_some() { return }
+    l.masks_in(test_, true, true)
+    let o = l.inline(test_)
+    if l.t.kind(o) != .Object { return }
+    let projects = property(l.t, o, "projects")
+    if !projects.is_some() || l.t.kind(property_value(l.t, projects)) != .Array { return }
+    for project in l.t.children(property_value(l.t, projects), .Item) {
+        if l.t.kind(project) != .Object { continue }
+        let inner = property(l.t, project, "test")
+        if inner.is_some() { l.masks_in_config(property_value(l.t, inner))? }
+    }
+}
+
+fn Linter.flake_masks(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    if !l.tests.runs && !l.tests.config { return }
+    let given = l.t.children(id, .Param)
+    if l.imported(l.t.child(id, .Callee), true)? is .Some(i) {
+        if i.from == "@effect/vitest" && (i.name == "flakyTest" || i.name == "it.flakyTest") { l.report_retry(id); return }
+        if i.is_from_vitest("vi.setConfig") { if given.len() > 0 { l.masks_in_config(given[0])? }; return }
+        if i.from == "vitest/config" && (i.name == "defineConfig" || i.name == "defineProject" || i.name == "mergeConfig") {
+            for a in given {
+                for c in if is_callback(l.t, a) {
+                    own_returns(l.t, a)
+                } else {
+                    just(a)
+                } {
+                    let o = l.inline(c)
+                    if l.t.kind(o) == .Object { let p = property(l.t, o, "test"); if p.is_some() { l.masks_in_config(property_value(l.t, p))? } }
+                }
+            }
+            return
+        }
+    }
+    let .Some(r) = l.runner(id)? else { return }
+    if r.is_hook() || r.members.contains("layer") { return }
+    let prop = r.members.contains("prop")
+    if !prop && !r.alchemy && given.len() > 1 && l.t.kind(l.inline(given[1])) == .Object { l.masks_in(given[1], false, true); return }
+    let last = if prop { 3u64 } else { 2 }
+    if given.len() <= last { return }
+    let limit = given[last]
+    l.masks_in(limit, false, !r.alchemy)
+    let v = l.inline(limit)
+    if l.t.kind(v) != .Object && l.t.kind(v) != .Spread && !is_callback(l.t, v) { l.report_timeout(limit) }
+}
+
+// Polls
+
+fn is_spy_matcher(name: str) -> bool {
+    one_of(name, ["toHaveBeenCalled", "toHaveBeenCalledOnce", "toHaveBeenCalledTimes", "toHaveBeenCalledWith", "toHaveBeenCalledExactlyOnceWith", "toHaveBeenLastCalledWith", "toHaveBeenNthCalledWith", "toHaveReturned", "toHaveReturnedTimes", "toHaveReturnedWith", "toHaveLastReturnedWith", "toHaveNthReturnedWith", "toHaveResolved", "toHaveResolvedTimes", "toHaveResolvedWith", "toHaveLastResolvedWith", "toHaveNthResolvedWith"])
+}
+/// The names along `a.b[0].c`, with `[]` for what is not written out; empty when it is not such a path.
+fn path_names(t: script.Tree, id: script.Id) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = id
+    while t.kind(n) == .Dot || t.kind(n) == .Index { out.push(member(t, n) ?? "[]"); n = t.child(n, .Value) }
+    if t.kind(n) != .Name { return [] }
+    out.push(t.text(n))
+    out.reverse()
+    out
+}
+fn is_recorder(name: str) -> bool { one_of(name, ["requests", "recordedRequests", "requestedChunks", "requestLog", "recordedCalls"]) }
+fn reads_recorder(t: script.Tree, id: script.Id, matcher: str) -> bool {
+    let names = path_names(t, id)
+    if names.is_empty() || names.contains("current") { return false }
+        let last = names.len() - 1
+    for i in 0..last {
+        if names[i] == "mock" && one_of(names[i + 1], ["calls", "contexts", "instances", "invocationCallOrder", "lastCall", "results", "settledResults"]) {
+            return true
+        }
+    }
+    (last > 0 && (names[last] == "length" || names[last] == "size") && is_recorder(names[last - 1])) || (matcher == "toHaveLength" && is_recorder(names[last]))
+}
+fn names_spy(t: script.Tree, id: script.Id, matcher: str) -> bool {
+    let names = path_names(t, id)
+    names.len() > 0 && !names.contains("current") && is_spy_matcher(matcher)
+}
+
+fn Linter.unsignaled_poll(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    let c = l.t.child(id, .Callee)
+    let method = member(l.t, c) ?? ""
+    if !l.tests.vitest || (method != "poll" && method != "waitFor") { return }
+    let poll = method == "poll"
+    let .Some(i) = l.imported(l.t.child(c, .Value), true)? else { return }
+    if !i.is_from_vitest(if poll { "expect" } else { "vi" }) { return }
+    let f = l.t.child(id, .Param)
+    if !is_callback(l.t, f) { return }
+    let body = l.t.child(f, .Body)
+    let value = body
+    if l.t.kind(body) == .Block {
+        let s = l.t.node(body).first
+        if !s.is_some() || l.t.node(s).next.is_some() || (l.t.kind(s) != .Return && l.t.kind(s) != .Expression) { return }
+        value = l.t.child(s, .Value)
+        if !value.is_some() { return }
+    }
+    let polls = if poll {
+        // `expect.poll(() => spy).not.toHaveBeenCalled()`
+        let up = l.t.parent(id)
+        let matcher = member(l.t, up) ?? ""
+        if matcher == "not" && member(l.t, l.t.parent(up)) is .Some(m) { matcher = m }
+        reads_recorder(l.t, value, matcher) || names_spy(l.t, value, matcher)
+    } else { reads_recorder(l.t, value, "") || l.asserts_recorder(value)? }
+    if polls {
+        l.report("landmines/no-unsignaled-poll", id, "This test polls a spy or recorder against a deadline. The counter does not signal when its producer has finished. Fix: await the producer or complete a `Deferred` from the recording callback.")
+    }
+}
+/// `expect(spy).toHaveBeenCalled()` or `expect(requests).toHaveLength(2)`
+fn Linter.asserts_recorder(mut l: Linter, id: script.Id) -> bool fails { source.TooMuch } {
+    let c = l.t.child(id, .Callee)
+    if l.t.kind(id) != .Call || !(l.t.kind(c) == .Dot || l.t.kind(c) == .Index) { return false }
+    let matcher = member(l.t, c) ?? ""
+    let subject = l.t.child(c, .Value)
+    if (member(l.t, subject) ?? "") == "not" { subject = l.t.child(subject, .Value) }
+    if l.t.kind(subject) != .Call { return false }
+    let .Some(i) = l.imported(l.t.child(subject, .Callee), true)? else { return false }
+    let target = l.t.child(subject, .Param)
+    i.is_from_vitest("expect") && target.is_some() && (names_spy(l.t, target, matcher) || reads_recorder(l.t, target, matcher))
+}

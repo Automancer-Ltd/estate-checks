@@ -1,0 +1,130 @@
+namespace flow
+
+/// The file is not YAML.
+pub struct Broken { pub at: u64, pub line: u64, pub why: str }
+
+pub struct File {
+    pub bytes: Vec<u8>
+    doc: yaml.Doc
+    /// Where each node starts, in the order of the nodes.
+    places: Vec<u64>
+    lines: source.Lines
+}
+
+/// One key of a mapping: its value, and the line the key is on.
+@derive(Copy)
+pub struct Entry { pub key: yaml.NodeId, pub value: yaml.NodeId, pub line: u64 }
+
+pub fn read(move bytes: Vec<u8>) -> File fails { Broken } {
+    // The defaults bound depth, nodes and aliases, so no file can grow without end.
+    let doc = yaml.parse_all_bytes(bytes) catch { yaml.Error { line, offset, msg, .. } => fail Broken { at: offset, line: line, why: msg } }
+    let places = places(doc, bytes)?
+    let lines = source.Lines.of(bytes)
+    File { bytes, doc, places, lines }
+}
+
+/// The documents in the file, without empty ones.
+pub fn File.documents(f: File) -> Vec<yaml.NodeId> {
+    let out: Vec<yaml.NodeId> = []
+    for i in 0..f.doc.doc_count() {
+        if f.doc.doc_root(i) is .Some(id) && !(f.doc.kind(id) == .Scalar && f.text(id) == "" && f.doc.scalar_style(id) == .Plain) { out.push(id) }
+    }
+    out
+}
+pub fn File.is_mapping(f: File, id: yaml.NodeId) -> bool { f.doc.kind(id) == .Map }
+pub fn File.is_list(f: File, id: yaml.NodeId) -> bool { f.doc.kind(id) == .Seq }
+pub fn File.is_scalar(f: File, id: yaml.NodeId) -> bool { f.doc.kind(id) == .Scalar }
+/// Whether a text is written as a block: `|` or `>`.
+pub fn File.is_block(f: File, id: yaml.NodeId) -> bool { let s = f.doc.scalar_style(id); s == .Literal || s == .Folded }
+
+/// The line that a place in the file is on, counting from 1.
+pub fn File.line_at(f: File, place: u64) -> u64 { f.lines.number(place) }
+/// The line a value is on, counting from 1.
+pub fn File.line(f: File, id: yaml.NodeId) -> u64 { f.lines.number(f.places[id.idx.to_u64()]) }
+/// The line that holds byte `offset` of a text's value.
+pub fn File.line_in(f: File, id: yaml.NodeId, offset: u64) -> u64 {
+    if !f.is_block(id) { return f.line(id) }
+    let n = f.line(id) + 1
+    let text = f.doc.as_bytes(id)
+    for i in 0..std.num.min(offset, text.len()) { if text[i] == '\n' { n += 1 } }
+    n
+}
+
+/// A scalar's text, or "" for anything else.
+pub fn File.text(f: File, id: yaml.NodeId) -> str { if f.is_scalar(id) { std.text.from_utf8_lossy(f.doc.as_bytes(id)) } else { "" } }
+/// The one text a value is, or every text in the list it is.
+pub fn File.texts(f: File, id: yaml.NodeId) -> Vec<str> {
+    if f.is_scalar(id) { return [f.text(n) for n in [id]] }
+    [f.text(n) for n in f.items(id) if f.is_scalar(n)]
+}
+/// The items of a list.
+pub fn File.items(f: File, id: yaml.NodeId) -> Vec<yaml.NodeId> { if f.is_list(id) { f.under(id) } else { [] } }
+
+fn File.under(f: File, id: yaml.NodeId) -> Vec<yaml.NodeId> {
+    let out: Vec<yaml.NodeId> = []
+    let c = f.doc.first_child(id)
+    while c is .Some(n) { out.push(f.doc.resolve(n) ?? n); c = f.doc.next_child(id, n) }
+    out
+}
+
+/// The entries of a mapping whose keys are plain texts, in order.
+pub fn File.entries(f: File, id: yaml.NodeId) -> Vec<Entry> {
+    let out: Vec<Entry> = []
+    if !f.is_mapping(id) { return out }
+    let c = f.doc.first_child(id)
+    while c is .Some(key) {
+        let .Some(value) = f.doc.next_child(id, key) else { break }
+        if f.is_scalar(key) { out.push(Entry { key, value: f.doc.resolve(value) ?? value, line: f.line(key) }) }
+        c = f.doc.next_child(id, value)
+    }
+    out
+}
+/// The first entry with this key.
+pub fn File.find(f: File, id: yaml.NodeId, key: str) -> Option<Entry> {
+    for e in f.entries(id) { if f.text(e.key) == key { return .Some(e) } }
+    .None
+}
+pub fn File.has(f: File, id: yaml.NodeId, key: str) -> bool { f.find(id, key).is_some() }
+/// The texts under a key, or none.
+pub fn File.texts_at(f: File, id: yaml.NodeId, key: str) -> Vec<str> { if f.find(id, key) is .Some(e) { f.texts(e.value) } else { [] } }
+/// The first text under a key, or "".
+pub fn File.text_at(f: File, id: yaml.NodeId, key: str) -> str { let t = f.texts_at(id, key); if t.is_empty() { "" } else { t[0].clone() } }
+
+/// Every text under a node, keys included.
+pub fn File.every_text(f: File, id: yaml.NodeId) -> Vec<str> {
+    let out: Vec<str> = []
+    let left: Vec<yaml.NodeId> = [n for n in [id]]
+    // Aliases can point at the same node many times over; one look at each is enough.
+    let seen: Set<u32> = Set.new()
+    while (try left.pop()).ok() is .Some(n) {
+        if !seen.insert(n.idx) { continue }
+        if f.is_scalar(n) { out.push(f.text(n)) } else { let c = f.under(n); c.reverse(); left.append_move(move c) }
+    }
+    out
+}
+
+/// The text of a `run:`, and the `shell:` that stands beside it, empty with none.
+pub struct Run { pub text: yaml.NodeId, pub shell: str }
+
+/// Each `run:` in the file.
+pub fn File.runs(f: File) -> Vec<Run> {
+    let out: Vec<Run> = []
+    for i in 0..f.doc.node_count() {
+        let id = yaml.NodeId { idx: i.to_u32() }
+        if f.is_mapping(id) { if f.find(id, "run") is .Some(e) { if f.is_scalar(e.value) { out.push(Run { text: e.value, shell: f.text_at(id, "shell") }) } } }
+    }
+    out
+}
+/// For each byte of a text, where it stands in the file: YAML takes indents, quotes and line ends away.
+pub fn File.places_in(f: File, id: yaml.NodeId) -> Vec<u64> {
+    let text = f.doc.as_bytes(id)
+    let at = f.places[id.idx.to_u64()]
+    if f.is_block(id) { at = source.line_end(f.bytes, at) }
+    let out: Vec<u64> = []
+    for i in 0..text.len() {
+        if !source.is_space(text[i]) { while at < f.bytes.len() && f.bytes[at] != text[i] { at += 1 } }
+        out.push(at)
+        if !source.is_space(text[i]) { at += 1 }
+    }
+    out
+}

@@ -1,0 +1,21 @@
+namespace calls
+
+/// What a finding says: what is wrong, what it costs, and the fix.
+pub fn advice(rule: str) -> str {
+    match rule {
+        "fetch-no-signal" => "Unbounded fetch call: `fetch(...)` invoked without an `AbortSignal`. A hung upstream network request will block execution indefinitely and freeze pages, workers, or CI jobs. Fix: Pass `signal: AbortSignal.timeout(ms)` or an AbortController signal in options.",
+        "axios-no-timeout" => "Unbounded Axios request or client: Axios invocation or `axios.create()` without `timeout`. A hung HTTP request will hold connections and resources open indefinitely. Fix: Provide `timeout: <milliseconds>` (or `signal: AbortSignal.timeout(ms)`) in request config or client defaults.",
+        "got-no-timeout" => "Unbounded Got request: `got(...)` call or instance without `timeout`. A stalled upstream HTTP call will freeze async tasks indefinitely. Fix: Add `timeout: { request: <ms> }` or `timeout: <ms>` in the options argument.",
+        "child-process-no-timeout" => "Unbounded child_process invocation: `exec`, `execFile`, or `spawnSync` called without `timeout`. A hung child process permanently blocks the event loop or worker queues. Fix: Pass `timeout: <milliseconds>` (or `signal`) in the options object.",
+        "node-http-no-timeout" => "Unbounded node:http/https request: `http.request`, `https.request`, `http.get`, or `https.get` called without a timeout. An unclosed socket will hang Node.js worker processes indefinitely. Fix: Pass `timeout: <milliseconds>` or `signal` in the request options.",
+        "python-requests-no-timeout" => "Unbounded requests call: `requests` network call without `timeout=` or with `timeout=None`. A dropped connection will block the thread indefinitely. Fix: Add `timeout=<seconds>` (e.g. `timeout=10` or a tuple `(connect, read)`) to the call.",
+        "python-httpx-no-timeout" => "Unbounded httpx call or client: `httpx` call or client without `timeout=` or with `timeout=None`. A hanging request will freeze async/sync workers indefinitely. Fix: Pass `timeout=<seconds>` (e.g. `timeout=10.0`) in the call or client initialization.",
+        "python-urllib-no-timeout" => "Unbounded urllib call: `urllib.request.urlopen` without `timeout` or with `timeout=None`. Default Python socket behavior waits indefinitely on non-responsive peers. Fix: Pass `timeout=<seconds>` (e.g. `timeout=10`).",
+        "python-subprocess-no-timeout" => "Unbounded subprocess call: `subprocess.run`, `check_output`, or `check_call` without `timeout=` or with `timeout=None`. A blocked subprocess halts pipeline execution indefinitely. Fix: Add `timeout=<seconds>` (e.g. `timeout=30`) to the invocation.",
+        "shell-curl-no-timeout" => "Unbounded curl command: `curl` invoked without `--max-time` or `-m`. A hung server or dropped connection will freeze shell scripts or CI steps until killed. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.",
+        "shell-wget-no-timeout" => "Unbounded wget command: `wget` invoked without `--timeout`. Stalled remote hosts will hold the download process indefinitely. Fix: Add `--timeout=<seconds>` or `-T <seconds>` to the wget command.",
+        "workflow-curl-no-timeout" => "Unbounded curl command in workflow: GitHub Actions `run:` step invokes `curl` without `--max-time` or `-m`. A hung request can exhaust runner minutes up to job timeout limits. Fix: Add `--max-time <seconds>` or `-m <seconds>` to the curl invocation.",
+        "workflow-wget-no-timeout" => "Unbounded wget command in workflow: GitHub Actions `run:` step invokes `wget` without `--timeout`. A stalled download consumes runner minutes until killed. Fix: Add `--timeout=<seconds>` or `-T <seconds>` to the wget command.",
+        _ => rule.clone(),
+    }
+}

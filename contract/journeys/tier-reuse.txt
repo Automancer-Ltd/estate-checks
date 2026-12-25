@@ -1,0 +1,28 @@
+The job goes on.
+
+--- steps
+Classify the change
+Reuse the caller's checkout when it already holds the commit
+Finish classifying
+
+--- outputs
+tier: core
+reason: small change: 1 files, 1 lines, 1 test files name the changed code
+changed-files: ["src/cost.ts"]
+touched-files: ["src/cost.ts"]
+direct-tests: ["tests/cost.test.ts"]
+
+--- log
+## Classify the change
+Checking the code for doc readers and tests.
+## Reuse the caller's checkout when it already holds the commit
+The caller's checkout already holds 5427989ae5b864a212205d0f29bd7bfe33f057c2 with full history; keeping it.
+## Finish classifying
+Tier: core — small change: 1 files, 1 lines, 1 test files name the changed code
+::notice title=ci-tier::tier=core tested-tree=1111111111111111111111111111111111111111
+
+--- summary
+## CI tier: `core`
+
+small change: 1 files, 1 lines, 1 test files name the changed code
+

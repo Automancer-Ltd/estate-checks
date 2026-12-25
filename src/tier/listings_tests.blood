@@ -1,0 +1,249 @@
+// What files say of a document that they do or do not read.
+namespace tier
+
+/// How surely a file with this text, at this path, reads `document`.
+fn read_by(document: str, path: str, text: str) -> str {
+    let own: Set<str> = Set.new()
+    if path.ends_with(".md") { let _ = own.insert(path.clone()) }
+    let found = provide { Holds(.Some([Kept { path: path.clone(), text: .Some(text.clone()) }])) } { try { document_readers([document.clone()], [path.clone()], own)?.found } catch { Lost { .. } => { return "lost" } } }
+    if found.is_empty() { "no" } else if found[0].named.len() > 0 { "yes" } else { "perhaps" }
+}
+
+test "a program that lists a folder or uses a pattern reads every document it could match" {
+    let all: Vec<(str, str, str)> = [
+        ("docs/x.md", "src/docs.test.ts", "for (const f of readdirSync(\"docs\")) check(f)"),
+        ("docs/x.md", "src/docs.test.ts", "for (const f of readdirSync(\"docs/\")) check(f)"),
+        ("docs/x.md", "src/docs.test.ts", "const files = await fs.readdir('./docs')"),
+        ("docs/x.md", "src/a.ts", "readdirSync(join(root, \"docs\"))"),
+        ("docs/x.md", "src/a.ts", "readdirSync(`$${root}/docs`)"),
+        ("docs/x.md", "src/a.js", "fs.readdirSync(__dirname + '/docs')"),
+        ("docs/a/b/x.md", "src/a.ts", "readdirSync(\"docs\", { recursive: true })"),
+        ("web/docs/x.md", "web/src/a.ts", "readdirSync(\"docs\")"),
+        ("docs/x.md", "a.py", "for p in Path('docs').iterdir(): print(p)"),
+        ("docs/x.md", "a.py", "for p in (ROOT / \"docs\").rglob(\"*.md\"): print(p)"),
+        ("docs/x.md", "a.ts", "readFileSync(\"docs/\" + slug + \".md\")"),
+        ("docs/x.md", "a.ts", "readFileSync(join(root, \"docs\", name))"),
+        ("docs/a/x.md", "a.ts", "readFileSync(path.resolve(\"docs\", name))"),
+        ("docs/x.md", "a.py", "(ROOT / \"docs\" / name).read_text()"),
+        ("docs/x.md", "a.py", "(Path(\"docs\") / name).read_text()"),
+        ("docs/x.md", "a.go", "os.ReadFile(filepath.Join(\"docs\", name))"),
+        ("docs/x.md", "a.rs", "for e in walkdir::WalkDir::new(\"docs\") {}"),
+        ("docs/x.md", "a.py", "os.listdir(\"docs\")"),
+        ("docs/x.md", "a.go", "filepath.WalkDir(\"docs\", f)"),
+        ("docs/x.md", "a.rs", "std::fs::read_dir(\"docs\")"),
+        ("docs/x.md", "a.blood", "let all = std.sys.Fs.list(\"docs\")?"),
+        ("docs/x.md", "Dockerfile", "FROM a\nCOPY docs/ /srv/docs\n"),
+        ("docs/x.md", "a.sh", "cat docs/x.md;"),
+        ("docs/x.md", "a.sh", "pandoc --from=docs/"),
+    ]
+    let wrong = [("$document | $path | $text | ${read_by(document, path, text)}") for (document, path, text) in all if read_by(document, path, text) != "yes"]
+    assert std.text.join(wrong, "\n~~") == ""
+}
+
+test "an ending, a pattern or a folder's bare name may mean a document, in a file that opens or lists files" {
+    let all: Vec<(str, str, str)> = [
+        ("docs/x.md", "src/a.ts", "const DIR = \"../docs\"\nfs.readdirSync(DIR)"),
+        ("docs/x.md", "src/site.ts", "const all = import.meta.glob(\"../docs/*.md\")"),
+        ("docs/x.md", "src/site.ts", "const all = import.meta.glob('../docs/**/*.md')"),
+        ("docs/guide/y.md", "src/s.ts", "glob(\"docs/guide/*.md\")"),
+        ("docs/guide/y.md", "src/s.ts", "glob(\"docs/**\")"),
+        ("docs/guide/y.md", "src/s.ts", "glob(\"**/*\")"),
+        ("docs/guide/y.md", "src/s.ts", "glob(\"**/*.{md,mdx}\")"),
+        ("docs/guide/y.md", "src/s.ts", "glob(\"docs/[a-g]*/?.md\")"),
+        ("docs/guide/y.md", "src/s.ts", "for f in walk(root) { if f.endsWith(\".md\") { check(f) } }"),
+        ("docs/guide/y.md", "src/s.ts", "exec(\"prettier --check docs/guide/*.md\")"),
+        ("docs/x.md", "a.ts", "readFileSync(`docs/$${slug}.md`)"),
+        ("docs/x.md", "a.ts", "readFileSync(`$${root}/docs/$${ slug ?? 'x' }.md`)"),
+        ("docs/x.md", "a.py", "open(f\"docs/{slug}.md\")"),
+        ("docs/x.md", "a.py", "open(\"docs/%s.md\" % slug)"),
+        ("docs/x.md", "a.sh", "cat docs/$$1.md"),
+        ("docs/x.md", "a.sh", "cat \"$$ROOT/docs/$${name}.md\""),
+        ("SPEC.md", "a.ts", "globSync(\"SP*\")"),
+        ("docs/x.md", "a.rb", "Dir.glob(\"docs/*.md\")"),
+        ("docs/x.md", "Taskfile", "build:\n\tpandoc docs/*.md -o out.pdf\n"),
+        ("docs/x.md", "Makefile", "build:\n\tpandoc -d docs -o out.pdf\n"),
+        ("docs/x.md", "a.sh", "for f in docs/*; do cat \"$$f\"; done"),
+        ("docs/x.md", "a.sh", "ls docs | wc -l"),
+        ("docs/x.md", "a.sh", "cd docs && cat *.md"),
+        ("docs/x.md", "a.sh", "find ./docs -type f -exec wc {} +"),
+        ("docs/x.md", "a.sh", "find . -name '*.md' | xargs wc"),
+        ("docs/x.md", "a.sh", "DOCS=$$ROOT/docs\ntar cf x.tar \"$$DOCS\""),
+        ("docs/x.md", "a.sh", "git ls-files '*.md' | xargs wc"),
+        ("docs/x.md", "package.json", "{\"scripts\":{\"check\":\"markdownlint 'docs/**/*.md'\"}}"),
+        ("docs/x.md", "package.json", "{\"scripts\":{\"check\":\"cspell docs\"}}"),
+        ("docs/x.md", ".github/workflows/a.yml", "jobs:\n  a:\n    steps:\n      - run: |\n          wc docs/*\n"),
+        ("docs/x.md", ".github/workflows/a.yml", "jobs:\n  a:\n    steps:\n      - uses: a/b@v1\n        with:\n          path: docs\n"),
+        ("docs/x.md", ".github/workflows/a.yml", "jobs:\n  a:\n    steps:\n      - uses: a/b@v1\n        with:\n          path: |\n            dist\n            docs/*.md\n"),
+        ("docs/x.md", "mkdocs.yml", "docs_dir: docs\n"),
+        ("docs/x.md", "compose.yml", "services:\n  a:\n    volumes:\n      - ./docs:/srv/docs:ro\n"),
+        ("web/docs/x.md", "src/a.ts", "readdirSync(\"docs\")"),
+        ("docs/x.md", "a.ts", "readFileSync(join(\"src\", name))\nconst t = [\"docs\", name]"),
+    ]
+    let wrong = [("$document | $path | $text | ${read_by(document, path, text)}") for (document, path, text) in all if read_by(document, path, text) != "perhaps"]
+    assert std.text.join(wrong, "\n~~") == ""
+}
+
+test "a list of what to pass over, a word that is no path, and what a workflow starts on read nothing" {
+    let all: Vec<(str, str, str)> = [
+        ("docs/x.md", ".oxlintrc.json", "{\"ignorePatterns\":[\"docs/**\"]}"),
+        ("docs/x.md", ".fallowrc.json", "{\"ignorePatterns\":[\"docs/**\"],\"entry\":[\"docs/**\"]}"),
+        ("docs/x.md", "knip.json", "{\"ignore\":[\"docs/**\"]}"),
+        ("docs/x.md", "tsconfig.json", "{\"include\":[\"**/*\"],\"exclude\":[\"docs\"]}"),
+        ("docs/x.md", "package.json", "{\"files\":[\"docs\"],\"lint-staged\":{\"*.md\":\"x\"},\"scripts\":{\"docs\":\"npm run docs\"}}"),
+        ("docs/x.md", "package.json", "{\"scripts\":{\"lint\":\"eslint src --ignore-pattern 'docs/**'\"}}"),
+        ("docs/x.md", "eslint.config.js", "export default [{ ignores: [\"dist/**\", \"docs/**\"] }]"),
+        ("docs/x.md", "eslint.config.js", "export default [globalIgnores([\"docs/**\", glob(\"**/*.md\")])]"),
+        ("docs/x.md", "vitest.config.ts", "export default { test: { exclude: [...configDefaults.exclude, 'docs/**'] } }"),
+        ("docs/x.md", "a.ts", "const ignorePatterns: string[] = [\n  \"docs/**\",\n  \"**/*.md\",\n]"),
+        ("docs/x.md", "a.ts", "const SKIP = new Set([\"docs\", \"dist\"])\nreaddirSync(\".\")"),
+        ("docs/x.md", "a.py", "EXCLUDED = (\"docs\", \"*.md\")\nos.walk(\".\")"),
+        ("docs/x.md", "a.ts", "glob(\"!docs/**\")"),
+        ("docs/x.md", "pyproject.toml", "[tool.ruff]\nextend-exclude = [\"docs/**\"]\n"),
+        ("docs/x.md", "a.toml", "\"exclude\" = [\"docs/**\"]\n"),
+        ("docs/x.md", ".github/workflows/a.yml", "on:\n  push:\n    paths: ['docs/**']\n    paths-ignore:\n      - '**/*.md'\njobs: {}\n"),
+        ("docs/x.md", ".github/workflows/a.yml", "jobs:\n  a:\n    name: Check docs\n    steps:\n      - uses: a/filter@v1\n        with:\n          filters: |\n            docs: 'docs/**'\n"),
+        ("docs/x.md", ".github/workflows/a.yml", "jobs:\n  a:\n    steps:\n      - uses: Automancer-Ltd/estate-checks@v1\n        with:\n          exclude-paths: docs/**\n"),
+        ("docs/x.md", ".github/workflows/a.yml", "jobs:\n  a:\n    steps:\n      - run: npm run docs\n"),
+        ("docs/x.md", ".github/workflows/a.yml", "jobs:\n  docs:\n    steps:\n      - run: echo 'see docs/*.md'\n"),
+        ("docs/x.md", "a.sh", "case \"$$f\" in docs/*|*.md) continue ;; esac"),
+        ("docs/x.md", "a.sh", "case \"$$f\" in\n  docs/*) continue ;;\n  *.md) continue ;;\nesac"),
+        ("docs/x.md", "a.sh", "if [[ $$f == docs/* ]]; then continue; fi"),
+        ("docs/x.md", "a.sh", "find . -path ./docs -prune -o -type f"),
+        ("docs/x.md", "a.sh", "find src -not -path './docs/*'"),
+        ("docs/x.md", "a.sh", "tar czf x.tgz --exclude docs --exclude='*.md' src"),
+        ("docs/x.md", "a.sh", "mkdir -p docs && make docs && npm run docs && git push origin docs"),
+        ("docs/x.md", "a.sh", "echo \"wrote docs/*.md\" # docs/*.md"),
+        ("docs/x.md", "a.sh", "cat other/*.md x/*"),
+        ("docs/x.md", "Makefile", ".PHONY: docs build\nbuild:\n\tgo build\n"),
+        ("docs/x.md", "a.ts", "const kinds = [\"feat\", \"fix\", \"docs\"]"),
+        ("docs/x.md", "a.tsx", "<a href=\"/docs\">docs</a>\nconst all = import.meta.glob(\"./pages/*.tsx\")"),
+        ("docs/x.md", "a.ts", "fetch(\"https://example.invalid/docs\")\nreaddirSync(\"src\")"),
+        ("docs/x.md", "a.ts", "glob(\"*\")\nreaddirSync(\"src/docs\")"),
+        ("docs/x.md", "a.ts", "glob(\"src/**\")\nglob(\"**/*.ts\")"),
+        ("docs/x.md", "a.ts", "// readdirSync(\"docs\")\n"),
+        ("docs/guide/y.md", "a.ts", "glob(\"docs/*.md\")"),
+        ("docs/x.md", "a.ts", "glob(\"docs/*.txt\")"),
+        ("docsx/x.md", "a.ts", "readdirSync(\"docs\")"),
+        ("docs/x.md", "web/a.ts", "readdirSync(\"web/docs\")"),
+        ("docs/x.md", "README.md", "glob(\"docs/*.md\")"),
+        ("docs/x.md", ".gitignore", "docs/*.md"),
+        ("docs/x.md", "a.csv", "docs/*.md"),
+        ("docs/x.md", "a.ts", "readFileSync(`src/$${slug}.md`)"),
+        ("docs/x.md", "a.ts", "readFileSync(`docs/$${slug}.json`)"),
+        ("docs/x.md", "a.ts", "writeFileSync(`$${slug}.md`, text)"),
+        ("docs/x.md", "a.ts", "fetch(`https://example.invalid/docs/$${slug}`)\nlink(`/docs/$${slug}`)"),
+        ("docs/x.md", "a.ts", "add(\"docs\", icon)\nconst a = \"docs\" // name"),
+        ("SPEC.md", "a.ts", "const spared = [\"SP*\", \"* hound\"]"),
+        ("docs/x.md", "a.ts", "<input pattern=\"[0-9]*\" />\nglob(\"src/*.ts\")"),
+        ("docs/x.md", "a.ts", "globalThis.kinds = [\"docs\", \"walks\"]\nstartWalkthrough(\"docs\")"),
+        ("content/x.md", "LICENSE", "see the content of this file"),
+    ]
+    let wrong = [("$document | $path | $text | ${read_by(document, path, text)}") for (document, path, text) in all if read_by(document, path, text) != "no"]
+    assert std.text.join(wrong, "\n~~") == ""
+    // More choices than anybody follows could be any document. Code between two quotes that do not belong together only looks like that.
+    let choices = "{a,b}".repeat(40)
+    assert read_by("docs/x.md", "a.js", "glob('docs/$choices')") == "perhaps" && read_by("docs/x.md", "a.js", "/'x/.test(y)?docs/$choices;f='g'") == "no"
+}
+
+/// The eight ways of naming a document that a search for paths alone passes over (t44824), each with no test beside it.
+test "a document that is named sideways runs the whole suite when no test names it" {
+    let all: Vec<(str, str, str)> = [
+        ("docs/GUIDE.md", "src/lib.rs", "const G: &str = include_str!(\"../docs/GUIDE.md\");\n"), ("docs/GUIDE.md", "cmd/main.go", "package main\n//go:embed docs/GUIDE.md\nvar guide string\n"),
+        ("README.md", "src/load.py", "NAME = \"README.md\"\nopen(os.path.join(ROOT, NAME))\n"), ("handbook/chapter.md", "src/load.py", "DIR = \"handbook\"\nos.listdir(DIR)\n"),
+        ("docs/GUIDE.md", "web/page.js", "fs.readFileSync(path.join(__dirname, \"/docs\"))\n"), ("docs/GUIDE.md", "pytest.ini", "[pytest]\naddopts = --doctest-glob=*.md\n"),
+        ("docs/GUIDE.md", ".markdownlint-cli2.jsonc", "{ \"globs\": [\"*.md\", \"docs/**/*.md\"] }\n"), ("docs/GUIDE.md", "src/load.py", "open(\"docs/GUIDE.md\").read()\n"),
+    ]
+    let p = Pending { files: [], labels: [], tested_tree: "t" }
+    for (document, path, text) in all {
+        p.files = [Changed { path: document.clone(), lines: 2 }]
+        for (tested, want) in [(false, "Standard"), (true, "Core")] {
+            let files = [Kept { path: document.clone(), text: .Some("") }, Kept { path: path.clone(), text: .Some(text.clone()) }].to_vec()
+            if tested { files.push(Kept { path: "tests/one.test.ts", text: .Some("readFileSync(\"$document\")") }) }
+            let d = provide { Holds(.Some(files)) } { finish(Rules.of(Inputs {})?, p)? }
+            let said = match d.tier { .Standard => "Standard", .Core { tests } => { assert tests.tests == ["tests/one.test.ts"].to_vec(); "Core" }, .None { .. } => "None" }
+            assert "$path $tested: $said ${d.reason}" == "$path $tested: $want ${d.reason}"
+        }
+    }
+}
+
+/// How the changelog is read, with one file beside another.
+fn who_reads(a: Kept, path: str, text: str) -> str {
+    let files: Vec<Kept> = []
+    files.push(a.clone())
+    files.push(Kept { path: path.clone(), text: .Some(text.clone()) })
+    let names = [f.path.clone() for f in files]
+    let found = provide { Holds(.Some(files)) } { try { document_readers(["CHANGELOG.md"], names, Set.new())?.found } catch { Lost { .. } => { return "lost" } } }
+    if found.is_empty() { "none" } else if found[0].named.len() > 0 { "Named" } else { "Perhaps" }
+}
+
+test "settings that belong to no program here read nothing, and those that another file knows do" {
+    let settings = Kept { path: ".release-notes.json", text: .Some("{\"changelog\": \"CHANGELOG.md\"}") }
+    for (path, text, want) in [
+        ("a.ts", "let x = 1", "none"), ("a.sh", "node release-notes.js", "Named"), ("a.sh", "npx --yes release-notes@1.2.0 build", "Named"), ("a.mjs", "execFileSync(\"release-notes\", [\"build\"])", "Named"),
+        ("a.mjs", "execSync('npx release-notes build')", "Named"), ("package.json", "{\"scripts\":{\"a\":\"release-notes build\"}}", "Named"), ("a.service", "ExecStart=/usr/bin/release-notes build", "Named"),
+        (".github/workflows/a.yml", "jobs:\n  a:\n    steps:\n      - uses: a/release-notes@v1\n", "Named"), (".github/workflows/a.yml", "jobs:\n  a:\n    steps:\n      - run: release-notes build\n", "Named"),
+        ("a.ts", "// what .release-notes.json says", "Named"), ("a.toml", "read = [\".release-notes.json\"]", "Named"), (".oxfmtrc.json", "{\"files\":[\".release-notes.json\"]}", "Named"),
+        // The word alone, in a longer name, in a sentence or in a list of what to pass over.
+        ("a.ts", "// the release-notes job", "none"), ("a.mjs", "const HOOK = \"/srv/made-up/release-notes-later.sh\"", "none"), ("a.sh", "NOTES=\"$${NOTES:-/srv/made-up/release-notes-later.sh}\"", "none"),
+        ("a.sh", "grep -q 'release-notes publish' log", "none"), (".oxfmtrc.json", "{\"ignorePatterns\":[\".release-notes.json\"]}", "none"), ("scripts/release-notes.sh", "true", "none"),
+        // Who reads the changelog itself still does.
+        ("web/notes.test.ts", "const live = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8')", "Named"),
+        ("scripts/notes.sh", "git -C \"$$repo\" show \"$$release:CHANGELOG.md\" | grep -q x", "Named"),
+        ("scripts/lint.py", "for rel in git('ls-files'):\n    if rel.endswith(\".md\"): check(open(rel).read())", "Perhaps"),
+    ] {
+        assert "$path $text: ${who_reads(settings, path, text)}" == "$path $text: $want"
+    }
+    assert who_reads(Kept { path: "docs.json", text: .Some("{\"pages\": [\"CHANGELOG.md\"]}") }, "a.ts", "let x = 1") == "Named"
+    // One in a folder may be found by whatever lists that folder, and a package is known to its own tools.
+    assert who_reads(Kept { path: "config/pages.json", text: .Some("[\"CHANGELOG.md\"]") }, "a.ts", "let x = 1") == "Named"
+    assert who_reads(Kept { path: "package.json", text: .Some("{\"scripts\":{\"a\":\"cat CHANGELOG.md\"}}") }, "a.ts", "let x = 1") == "Named"
+}
+
+test "a path that is only compared, and an ending that means no document, read nothing" {
+    let docs = "docs/x.md"
+    // Each with a file beside it that differs in one thing, and does read documents.
+    let all: Vec<(str, str, str, str)> = [
+        ("a.ts", "if (file.startsWith(\"docs/\")) skip()\nreadFileSync(\"package.json\")", "no", "a path compared"),
+        ("a.ts", "if (file.startsWith(\"docs/\")) check(file)\nfor (const file of walk(\".\")) readFileSync(file)", "yes", "and the whole tree read"),
+        ("a.ts", "if (file.startsWith(\"docs/\")) skip()\nreaddirSync(\"docs/\")", "yes", "and that folder listed"),
+        ("a.py", "if name == \"docs/x.md\": skip()\nopen(\"a.txt\")", "no", "a name compared"),
+        ("a.py", "open(\"docs/x.md\")", "yes", "and opened"),
+        ("a.ts", "if (/^[^/]+\\.md$$/i.test(file)) skip()\nreaddirSync(\"src\")", "no", "a pattern for a whole name"),
+        ("a.ts", "for (const f of readdirSync(dir)) if (/\\.md$$/i.test(f)) check(f)", "perhaps", "and one for an ending"),
+        ("a.tsx", "const sizes = [\"sm\", \"md\", \"lg\"]\nwalk(tree)", "no", "sizes"),
+        ("a.tsx", "const kinds = [\"md\", \"txt\"]\nwalk(tree)", "perhaps", "and endings"),
+        ("a.sql", "CREATE TABLE docs (\n  id INTEGER\n);", "no", "a table"),
+        ("a.sql", "SELECT pg_read_file('docs/x.md');", "yes", "and a file"),
+        ("convex/tsconfig.json", "{\"include\":[\"./**/*\"]}", "no", "what the compiler takes in"),
+        ("tools/check.json", "{\"path\":\"docs/x.md\"}", "yes", "and what another tool does"),
+        ("a.mjs", "build({ loader: { '.md': 'text', '.png': 'binary' } })\nreadFile(a.path)", "no", "a loader's table"),
+        ("a.mjs", "const how = { '.md': check, '.png': skip }\nreadFile(a.path)", "perhaps", "and one of what to do"),
+        ("a.ts", "writeFileSync(`$${slug}.md`, text)\nreadFileSync(\"a.txt\")", "no", "a file written"),
+        ("a.ts", "readFileSync(`$${dir}/$${slug}.md`)", "perhaps", "and read"),
+        ("a.dang", "exclude: [\"**/*.md\", \"dist/**\"],", "no", "a list of what to leave out"),
+        ("a.dang", "include: [\"**/*.md\", \"dist/**\"],", "perhaps", "and of what to take in"),
+        ("a.ts", "await page.route(\"**/*\", go)\nwalk(tree)", "no", "addresses"),
+        ("a.ts", "await page.route(\"**/*\", go)\nglob(\"**/*\")", "perhaps", "and files"),
+        ("a.ts", "const KINDS = ['.ts', '.md', '.yml']\nif (KINDS.includes(kind)) readFileSync(p)", "no", "kinds of file that are allowed"),
+        ("a.ts", "const KINDS = ['.ts', '.md', '.yml']\nfor (const f of readdirSync(dir)) if (KINDS.includes(extname(f))) check(f)", "perhaps", "and looked for"),
+        ("a.ts", "const KIND = '.md'\nif (KIND === kind) readFileSync(p)", "perhaps", "and one alone"),
+        ("a.mjs", "build({ loader: Object.fromEntries(['.md', '.png'].map(e => [e, 'copy'])) })\nwalk(tree)", "no", "a loader's list"),
+        ("a.mjs", "const all = Object.fromEntries(['.md', '.png'].map(e => [e, find(e)]))\nwalk(tree)", "perhaps", "and another"),
+        ("a.ts", "await cpSync('assets', out, { recursive: true, filter: f => !f.endsWith('.md') })", "no", "an ending kept out"),
+        ("a.ts", "await cpSync('.', out, { recursive: true, filter: f => f.endsWith('.md') })", "perhaps", "and kept"),
+        ("a.ts", "for (const f of walk('.')) { if (!f.endsWith('.md')) continue; check(f) }", "perhaps", "and all others passed over"),
+        ("qa/a.ts", "readFile(new URL(`./$${id}.md`, import.meta.url))", "no", "a file beside the program"),
+        ("docs/a.ts", "readFile(new URL(`./$${id}.md`, import.meta.url))", "perhaps", "which is beside this document"),
+        ("a.ts", "readFile(new URL(`./$${id}.md`, import.meta.url))", "perhaps", "or above it"),
+        ("qa/a.ts", "readFile(new URL(`./$${id}.md`, base))", "perhaps", "or nobody knows where"),
+        ("qa/a.js", "readFileSync(path.join(__dirname, `$${id}.md`))", "no", "beside the program, by its folder"),
+        ("a.mjs", "readFile(join(directory, 'overrides', `$${target}.md`))", "no", "another folder"),
+        ("a.mjs", "readFile(join(directory, 'docs', `$${target}.md`))", "yes", "and this one"),
+        ("a.mjs", "readFile(join('overrides', directory, `$${target}.md`))", "perhaps", "and one that is not written there"),
+        ("a.mjs", "readFile(join(directory, '..', `$${target}.md`))", "perhaps", "nor there"),
+        ("a.sh", "ok \"$$rc\" 2 \"a missing .md path ends with 2\"", "no", "a sentence"),
+        ("a.sh", "run \"cat docs/*.md\"", "perhaps", "and a command"),
+    ]
+    let wrong = ["$why | $path | $text | ${read_by(docs, path, text)}, not $want" for (path, text, want, why) in all if read_by(docs, path, text) != want]
+    assert std.text.join(wrong, "\n~~") == ""
+}

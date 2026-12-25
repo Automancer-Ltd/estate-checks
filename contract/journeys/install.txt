@@ -1,0 +1,72 @@
+The job fails.
+
+--- steps
+Run Unbounded Calls Check
+Run Workflow Standards Check
+Run Shared Lint
+Run Fallow
+Run Blood Checks
+Run Install Timeout Check
+
+--- outputs
+findings-count: 0
+workflow-warnings-count: 1
+lint-findings-count: 0
+fallow-findings-count: 0
+blood-findings-count: 0
+install-timeout-count: 1
+
+--- log
+## Run Unbounded Calls Check
+Running full repository scan (no baseline commit specified).
+Total findings: 0
+## Run Workflow Standards Check
+::warning title=Workflow standards::1 ci-standards rule warning(s) in this repository's workflows — see the annotations and job summary. Warning only; this does not block the PR.
+::warning file=.github/workflows/ci.yml,line=4,title=Job declares no timeout-minutes::job 'check' declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes.
+Workflow standards: 1 warning(s) across 1 workflow file(s).
+workflow-standards-count=1
+## Run Shared Lint
+Shared lint: no JavaScript or TypeScript files to check.
+shared-lint-count=0
+## Run Fallow
+Fallow: no package.json at the repository root; skipped.
+fallow-count=0
+## Run Blood Checks
+Blood: no Blood code to check.
+## Run Install Timeout Check
+::error title=Install timeouts::the install-timeout check failed this run: 1 unbounded install step(s), 0 workflow(s) that could not be read. See the job summary.
+::error file=.github/workflows/ci.yml,line=7,title=Step installs packages with no timeout::job 'check' step #1 runs `npm ci / npm install` with no timeout-minutes on the step or the job. An install that stalls holds the job until its limit (360 minutes with none declared). Add the job's `timeout-minutes:` (20 or more; it bounds every step). A step limit, if any, sits at several times the install's slowest honest time, never near its normal time. A deliberate exception is a row in install-timeout-allowlist.tsv in Automancer-Ltd/estate-checks.
+Install timeouts: 1 unbounded install step(s) across 1 workflow file(s).
+install-timeout-count=1
+
+--- summary
+## Estate Checks: Unbounded Outside Calls
+
+:white_check_mark: **Passed:** No unbounded network or subprocess calls detected.
+
+## Workflow standards: 1 warning(s)
+
+Warn-only check of the CI rules (job timeouts, concurrency groups, a filtered `push:`, `runs-on` from `vars.CI_RUNNER`, and no `on: schedule`), CI cost guards, and token safety (checkout credentials, untrusted text in scripts, privileged pull_request_target checkouts). It never fails this job.
+
+:warning: **Warning only:** 1 warning(s) in this repository's workflows. This does not fail the job.
+
+| Where | Rule | What to fix |
+|---|---|---|
+| `.github/workflows/ci.yml:4` | Job declares no timeout-minutes | job 'check' declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes. |
+
+:heavy_minus_sign: **Shared lint: nothing to check.** There is no JavaScript or TypeScript here.
+
+:heavy_minus_sign: **Fallow: nothing to check.** This repository has no `package.json` at its root.
+
+:heavy_minus_sign: **Blood: nothing to check.** There is no Blood code here.
+
+## Install timeouts: 1 unbounded install step(s)
+
+Failing check of `.github/workflows`: a step that installs packages (`pip install`, `uv pip install`, `npm ci`/`npm install`, `apt-get install`, `go install`) must declare `timeout-minutes` on the step or its job. Deliberate exceptions are rows in `install-timeout-allowlist.tsv` in Automancer-Ltd/estate-checks.
+
+:x: **Failed:** 1 unbounded install step(s), 0 workflow(s) that could not be read. This fails the job.
+
+| Where | Rule | What to fix |
+|---|---|---|
+| `.github/workflows/ci.yml:7` | Step installs packages with no timeout | job 'check' step #1 runs `npm ci / npm install` with no timeout-minutes on the step or the job. An install that stalls holds the job until its limit (360 minutes with none declared). Add the job's `timeout-minutes:` (20 or more; it bounds every step). A step limit, if any, sits at several times the install's slowest honest time, never near its normal time. A deliberate exception is a row in install-timeout-allowlist.tsv in Automancer-Ltd/estate-checks. |
+

@@ -1,0 +1,573 @@
+namespace script
+
+fn Reader.statement(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    r.deeper()?
+    let n = r.statement_here()?
+    r.may.shallower()
+    r.close(n)
+}
+
+fn Reader.block(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Block, r.t.start)
+    r.need("{")?
+    while !r.is("}") { let c = r.statement()?; r.adopt(n, c, .Item) }
+    r.step()?
+    r.close(n)
+}
+
+/// `(test)` of an `if`, `while` or `switch`.
+fn Reader.condition(mut r: Reader, n: Id) fails { Syntax, source.TooMuch } {
+    r.need("(")?
+    let e = r.expression()?
+    r.adopt(n, e, .Test)
+    r.need(")")?
+}
+
+fn Reader.statement_here(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let start = r.t.start
+    if r.is("{") { return r.block()? }
+    if r.is(";") { return r.leaf(.Empty)? }
+    if r.is("@") {
+        let decorators: Vec<Id> = []
+        while r.is("@") { decorators.push(r.decorator()?) }
+        let c = r.statement()?
+        for d in decorators { r.adopt(c, d, .Decorator) }
+        r.nodes[c.at.to_u64()].start = start
+        return c
+    }
+    if r.t.kind == .Word { if r.keyword_statement(start)? is .Some(n) { return n } }
+    let e = r.expression()?
+    let n = r.wrap(.Expression, e, .Value)
+    r.semi()?
+    n
+}
+
+/// A statement that opens with a word that means something here, or `.None` for an expression.
+priv fn Reader.keyword_statement(mut r: Reader, start: u64) -> Option<Id> fails { Syntax, source.TooMuch } {
+    let next = r.peek()?
+    let declares = next.kind == .Word || r.token_is(next, "{") || r.token_is(next, "[")
+    if r.is("const") && r.token_is(next, "enum") { r.step()?; return .Some(r.enumeration(start)?) }
+    if r.is("var") || r.is("const") || (r.is("let") && declares) || (r.is("using") && next.kind == .Word && !next.fresh_line && !r.token_is(next, "in") && !r.token_is(next, "instanceof")) {
+        let n = r.variables()?
+        r.semi()?
+        return .Some(n)
+    }
+    if r.is("await") && r.token_is(next, "using") { r.step()?; let n = r.variables()?; r.semi()?; return .Some(n) }
+    if r.is("function") || (r.is("async") && r.token_is(next, "function") && !next.fresh_line) { return .Some(r.function()?) }
+    if r.is("class") { return .Some(r.class()?) }
+    if r.is("import") && !r.token_is(next, "(") && !r.token_is(next, ".") { return .Some(r.import_statement()?) }
+    if r.is("export") { return .Some(r.export_statement()?) }
+    if r.is("return") || r.is("throw") {
+        let n = r.open(if r.is("return") { Kind.Return } else { Kind.Throw }, start)
+        r.step()?
+        if !(r.t.fresh_line || r.is(";") || r.is("}") || r.t.kind == .End) { let e = r.expression()?; r.adopt(n, e, .Value) }
+        r.semi()?
+        return .Some(n)
+    }
+    if r.is("if") {
+        let n = r.open(.If, start)
+        r.step()?
+        r.condition(n)?
+        let yes = r.statement()?
+        r.adopt(n, yes, .Yes)
+        if r.eat("else")? { let no = r.statement()?; r.adopt(n, no, .No) }
+        return .Some(n)
+    }
+    if r.is("for") { return .Some(r.for_statement()?) }
+    if r.is("while") || (r.is("with") && r.token_is(next, "(")) {
+        let n = r.open(.While, start)
+        r.step()?
+        r.condition(n)?
+        let b = r.statement()?
+        r.adopt(n, b, .Body)
+        return .Some(n)
+    }
+    if r.is("do") {
+        let n = r.open(.While, start)
+        r.step()?
+        let b = r.statement()?
+        r.adopt(n, b, .Body)
+        r.need("while")?
+        r.condition(n)?
+        let _ = r.eat(";")?
+        return .Some(n)
+    }
+    if r.is("try") { return .Some(r.try_statement()?) }
+    if r.is("switch") { return .Some(r.switch_statement()?) }
+    if r.is("break") || r.is("continue") || r.is("debugger") {
+        let n = r.open(.Jump, start)
+        r.step()?
+        if r.t.kind == .Word && !r.t.fresh_line { r.step()? }
+        r.semi()?
+        return .Some(n)
+    }
+    if r.token_is(next, ":") {
+        let n = r.open(.Label, start)
+        r.step()?
+        r.step()?
+        let b = r.statement()?
+        r.adopt(n, b, .Body)
+        return .Some(n)
+    }
+    if next.fresh_line { return .None }
+    r.type_statement(start, next)?
+}
+
+/// Declarations that only TypeScript has. Their first words are ordinary names everywhere else.
+priv fn Reader.type_statement(mut r: Reader, start: u64, next: Token) -> Option<Id> fails { Syntax, source.TooMuch } {
+    if next.kind == .Word && !r.token_is(next, "in") && !r.token_is(next, "instanceof") && !r.token_is(next, "as") && !r.token_is(next, "satisfies") {
+        if r.is("interface") { return .Some(r.interface()?) }
+        if r.is("type") { return .Some(r.alias()?) }
+        if r.is("enum") { return .Some(r.enumeration(start)?) }
+        if r.is("declare") || r.is("abstract") {
+            r.step()?
+            let n = r.statement_here()?
+            r.nodes[n.at.to_u64()].start = start
+            return .Some(n)
+        }
+    }
+    if (r.is("namespace") || r.is("module")) && (next.kind == .Word || next.kind == .Text) { return .Some(r.namespace_statement()?) }
+    if r.is("global") && r.token_is(next, "{") { return .Some(r.namespace_statement()?) }
+    .None
+}
+
+fn Reader.variables(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Var, r.t.start)
+    r.step()?
+    loop {
+        let d = r.open(.Declarator, r.t.start)
+        r.binds(d)?
+        if r.eat("=")? { let e = r.assignment()?; r.adopt(d, e, .Value) }
+        let _ = r.close(d)
+        r.adopt(n, d, .Item)
+        if !r.eat(",")? { break }
+    }
+    r.close(n)
+}
+
+priv fn Reader.for_statement(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.For, r.t.start)
+    r.step()?
+    let _ = r.eat("await")?
+    r.need("(")?
+    if !r.is(";") {
+        let next = r.peek()?
+        let declares = next.kind == .Word || r.token_is(next, "{") || r.token_is(next, "[")
+        r.head = true
+        let first = if r.is("var") || r.is("const") || (r.is("let") && declares) || (r.is("using") && next.kind == .Word && !r.token_is(next, "of")) {
+            r.variables()?
+        } else {
+            r.expression()?
+        }
+        r.head = false
+        r.adopt(n, first, .Left)
+        if r.eat("of")? || r.eat("in")? {
+            r.nodes[n.at.to_u64()].kind = .ForEach
+            let e = r.expression()?
+            r.adopt(n, e, .Right)
+            r.need(")")?
+            let b = r.statement()?
+            r.adopt(n, b, .Body)
+            return n
+        }
+    }
+    r.need(";")?
+    if !r.is(";") { let e = r.expression()?; r.adopt(n, e, .Test) }
+    r.need(";")?
+    if !r.is(")") { let e = r.expression()?; r.adopt(n, e, .Right) }
+    r.need(")")?
+    let b = r.statement()?
+    r.adopt(n, b, .Body)
+    n
+}
+
+priv fn Reader.try_statement(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Try, r.t.start)
+    r.step()?
+    let b = r.block()?
+    r.adopt(n, b, .Body)
+    if r.is("catch") {
+        let c = r.open(.Catch, r.t.start)
+        r.step()?
+        if r.eat("(")? { let p = r.slot()?; r.adopt(c, p, .Param); r.need(")")? }
+        let body = r.block()?
+        r.adopt(c, body, .Body)
+        let _ = r.close(c)
+        r.adopt(n, c, .No)
+    }
+    if r.eat("finally")? { let f = r.block()?; r.adopt(n, f, .Item) }
+    n
+}
+
+priv fn Reader.switch_statement(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Switch, r.t.start)
+    r.step()?
+    r.condition(n)?
+    r.need("{")?
+    while !r.is("}") {
+        let c = r.open(.Case, r.t.start)
+        if r.eat("case")? { let e = r.expression()?; r.adopt(c, e, .Test) } else { r.need("default")? }
+        r.need(":")?
+        while !r.is("}") && !r.is("case") && !(r.is("default") && r.next_is(":")?) { let b = r.statement()?; r.adopt(c, b, .Item) }
+        let _ = r.close(c)
+        r.adopt(n, c, .Item)
+    }
+    r.step()?
+    n
+}
+
+// Imports and exports
+
+/// `a`, `a as b`, `"a-b" as c`: `.Key` is the module's name for it, `.Name` is ours.
+priv fn Reader.import_name(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.ImportName, r.t.start)
+    if r.is("type") {
+        let next = r.peek()?
+        if next.kind == .Text || (next.kind == .Word && !(r.token_is(next, "as") && { let t = r.after(next)?; !r.token_is(t, "as") })) {
+            r.nodes[n.at.to_u64()].flags.types_only = true
+            r.step()?
+        }
+    }
+    let key = if r.t.kind == .Text { r.leaf(.Text)? } else { r.name()? }
+    r.adopt(n, key, .Key)
+    if r.eat("as")? { let local = r.name()?; r.adopt(n, local, .Name) }
+    r.close(n)
+}
+
+priv fn Reader.source_text(mut r: Reader, n: Id) fails { Syntax, source.TooMuch } {
+    if r.t.kind != .Text { fail r.want("a module's name") }
+    let m = r.leaf(.Text)?
+    r.adopt(n, m, .Source)
+    if (r.is("with") || r.is("assert")) && !r.t.fresh_line { r.step()?; let o = r.primary()?; r.adopt(n, o, .Value) }
+    r.semi()?
+}
+
+priv fn Reader.import_statement(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Import, r.t.start)
+    r.step()?
+    if r.is("type") || r.is("defer") {
+        let next = r.peek()?
+        let after = r.after(next)?
+        if r.token_is(next, "{") || r.token_is(next, "*") || (next.kind == .Word && (!r.token_is(next, "from") || r.token_is(after, "from"))) {
+            r.nodes[n.at.to_u64()].flags.types_only = r.is("type")
+            r.step()?
+        }
+    }
+    if r.t.kind == .Word {
+        let d = r.open(.ImportDefault, r.t.start)
+        let local = r.name()?
+        r.adopt(d, local, .Name)
+        let _ = r.close(d)
+        r.adopt(n, d, .Item)
+        if r.eat("=")? { let e = r.expression()?; r.adopt(n, e, .Value); r.semi()?; return n }
+        let _ = r.eat(",")?
+    }
+    if r.is("*") {
+        let star = r.open(.ImportStar, r.t.start)
+        r.step()?
+        r.need("as")?
+        let local = r.name()?
+        r.adopt(star, local, .Name)
+        let _ = r.close(star)
+        r.adopt(n, star, .Item)
+    } else if r.eat("{")? {
+        while !r.is("}") { let i = r.import_name()?; r.adopt(n, i, .Item); if !r.eat(",")? { break } }
+        r.need("}")?
+    }
+    let _ = r.eat("from")?
+    r.source_text(n)?
+    n
+}
+
+priv fn Reader.export_statement(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Export, r.t.start)
+    r.step()?
+    if r.eat("default")? {
+        let next = r.peek()?
+        let declares = r.is("function") || r.is("class") || r.is("@") || (r.is("async") && r.token_is(next, "function")) || (r.is("abstract") && r.token_is(next, "class")) || (r.is("interface") && next.kind == .Word)
+        let d = if declares { r.statement()? } else { r.assignment()? }
+        r.adopt(n, d, .Value)
+        if !declares { r.semi()? }
+        return n
+    }
+    if r.eat("=")? { let e = r.expression()?; r.adopt(n, e, .Value); r.semi()?; return n }
+    if r.is("as") && r.next_is("namespace")? { r.step()?; r.step()?; r.step()?; r.semi()?; return n }
+    if r.is("type") {
+        let next = r.peek()?
+        if r.token_is(next, "{") || r.token_is(next, "*") { r.nodes[n.at.to_u64()].flags.types_only = true; r.step()? }
+    }
+    if r.eat("*")? {
+        if r.eat("as")? { if r.t.kind == .Text { r.step()? } else { let _ = r.name()? } }
+        r.need("from")?
+        r.source_text(n)?
+        return n
+    }
+    if r.eat("{")? {
+        while !r.is("}") {
+            if r.is("type") && !r.next_is(",")? && !r.next_is("}")? && !r.next_is("as")? { r.step()? }
+            let i = r.open(.ExportName, r.t.start)
+            let key = if r.t.kind == .Text { r.leaf(.Text)? } else { r.name()? }
+            r.adopt(i, key, .Key)
+            if r.eat("as")? { let given = if r.t.kind == .Text { r.leaf(.Text)? } else { r.name()? }; r.adopt(i, given, .Name) }
+            let _ = r.close(i)
+            r.adopt(n, i, .Item)
+            if !r.eat(",")? { break }
+        }
+        r.need("}")?
+        if r.eat("from")? { r.source_text(n)? } else { r.semi()? }
+        return n
+    }
+    let d = r.statement()?
+    r.adopt(n, d, .Value)
+    n
+}
+
+// Declarations
+
+fn Reader.type_parameters(mut r: Reader, n: Id) fails { Syntax, source.TooMuch } {
+    if r.is("<") { let g = r.type_params()?; r.adopt(n, g, .TypeParams) }
+}
+
+priv fn Reader.interface(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Interface, r.t.start)
+    r.step()?
+    let a = r.name()?
+    r.adopt(n, a, .Name)
+    r.type_parameters(n)?
+    if r.eat("extends")? { loop { let t = r.read_type()?; r.adopt(n, t, .Super); if !r.eat(",")? { break } } }
+    let b = r.type_object()?
+    r.adopt(n, b, .Body)
+    n
+}
+
+priv fn Reader.alias(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Alias, r.t.start)
+    r.step()?
+    let a = r.name()?
+    r.adopt(n, a, .Name)
+    r.type_parameters(n)?
+    r.need("=")?
+    let t = r.read_type()?
+    r.adopt(n, t, .Type)
+    r.semi()?
+    n
+}
+
+priv fn Reader.enumeration(mut r: Reader, start: u64) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Enum, start)
+    r.need("enum")?
+    let a = r.name()?
+    r.adopt(n, a, .Name)
+    r.need("{")?
+    while !r.is("}") {
+        let p = r.open(.Property, r.t.start)
+        r.key(p)?
+        if r.eat("=")? { let e = r.assignment()?; r.adopt(p, e, .Value) }
+        let _ = r.close(p)
+        r.adopt(n, p, .Item)
+        if !r.eat(",")? { break }
+    }
+    r.need("}")?
+    n
+}
+
+priv fn Reader.namespace_statement(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Namespace, r.t.start)
+    if !r.is("global") { r.step()? }
+    if r.t.kind == .Text { let t = r.leaf(.Text)?; r.adopt(n, t, .Key) } else {
+        let a = r.name()?
+        r.adopt(n, a, .Name)
+        while r.eat(".")? { let _ = r.name()? }
+    }
+    if r.is("{") { let b = r.block()?; r.adopt(n, b, .Body) } else { r.semi()? }
+    n
+}
+
+// What declarations bind
+
+/// `name`, `{ a, b: c = 1 }` or `[a, , ...b]`, then `?` and a type, all as children of `n`.
+fn Reader.binds(mut r: Reader, n: Id) fails { Syntax, source.TooMuch } {
+    let p = if r.is("[") { r.array_pattern()? } else if r.is("{") { r.object_pattern()? } else { r.name()? }
+    r.adopt(n, p, .Name)
+    if r.eat("?")? { r.nodes[n.at.to_u64()].flags.optional = true } else { let _ = r.eat("!")? }
+    if r.eat(":")? { let t = r.read_type()?; r.adopt(n, t, .Type) }
+}
+
+/// One parameter, or one place in a pattern.
+fn Reader.slot(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    r.deeper()?
+    let n = r.open(.Slot, r.t.start)
+    if r.eat("...")? { r.nodes[n.at.to_u64()].flags.rest = true }
+    r.binds(n)?
+    if r.eat("=")? { let e = r.assignment()?; r.adopt(n, e, .Value) }
+    r.may.shallower()
+    r.close(n)
+}
+
+priv fn Reader.array_pattern(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.ArrayPattern, r.t.start)
+    r.step()?
+    while !r.is("]") {
+        if r.eat(",")? { continue }
+        let s = r.slot()?
+        r.adopt(n, s, .Item)
+        if !r.eat(",")? { break }
+    }
+    r.need("]")?
+    r.close(n)
+}
+
+priv fn Reader.object_pattern(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.ObjectPattern, r.t.start)
+    r.step()?
+    while !r.is("}") {
+        if r.is("...") { let s = r.slot()?; r.adopt(n, s, .Item) } else {
+            let p = r.open(.Property, r.t.start)
+            let plain = r.t.kind == .Word
+            r.key(p)?
+            if r.eat(":")? { let s = r.slot()?; r.adopt(p, s, .Value) } else {
+                if !plain { fail r.want(":") }
+                r.nodes[p.at.to_u64()].flags.shorthand = true
+                if r.eat("=")? { let e = r.assignment()?; r.adopt(p, e, .Value) }
+            }
+            let _ = r.close(p)
+            r.adopt(n, p, .Item)
+        }
+        if !r.eat(",")? { break }
+    }
+    r.need("}")?
+    r.close(n)
+}
+
+/// `(a, b): T`, as children of the function `n`.
+fn Reader.signature(mut r: Reader, n: Id) fails { Syntax, source.TooMuch } {
+    r.type_parameters(n)?
+    r.parameters(n)?
+    if r.eat(":")? { let t = r.return_type()?; r.adopt(n, t, .Returns) }
+}
+
+fn Reader.parameters(mut r: Reader, n: Id) fails { Syntax, source.TooMuch } {
+    r.need("(")?
+    while !r.is(")") {
+        while r.is("@") { let d = r.decorator()?; r.adopt(n, d, .Decorator) }
+        let start = r.t.start
+        while r.is("public") || r.is("private") || r.is("protected") || r.is("readonly") || r.is("override") {
+            let next = r.peek()?
+            if next.kind != .Word && !r.token_is(next, "{") && !r.token_is(next, "[") { break }
+            r.step()?
+        }
+        let p = r.slot()?
+        r.nodes[p.at.to_u64()].start = start
+        r.adopt(n, p, .Param)
+        if !r.eat(",")? { break }
+    }
+    r.need(")")?
+}
+
+/// A function's body, or the end of a declaration that has none.
+fn Reader.body(mut r: Reader, n: Id) fails { Syntax, source.TooMuch } {
+    let (head, middle) = (std.mem.replace(mut r.head, false), std.mem.replace(mut r.middle, false))
+    if r.is("{") { let b = r.block()?; r.adopt(n, b, .Body) } else { r.semi()? }
+    r.head = head
+    r.middle = middle
+}
+
+fn Reader.function(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Function, r.t.start)
+    let _ = r.eat("async")?
+    r.need("function")?
+    if r.eat("*")? { r.nodes[n.at.to_u64()].flags.generator = true }
+    if r.t.kind == .Word { let a = r.name()?; r.adopt(n, a, .Name) }
+    r.signature(n)?
+    r.body(n)?
+    r.close(n)
+}
+
+fn Reader.decorator(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Decorator, r.t.start)
+    r.need("@")?
+    let e = r.postfix()?
+    r.adopt(n, e, .Value)
+    r.close(n)
+}
+
+fn Reader.class(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Class, r.t.start)
+    r.need("class")?
+    if r.t.kind == .Word && !r.is("extends") && !r.is("implements") { let a = r.name()?; r.adopt(n, a, .Name) }
+    r.type_parameters(n)?
+    if r.eat("extends")? {
+        let e = r.postfix()?
+        r.adopt(n, e, .Super)
+        if r.is("<") { let g = r.type_args()?; r.adopt(n, g, .TypeArgs) }
+    }
+    if r.eat("implements")? { loop { let t = r.read_type()?; r.adopt(n, t, .Implements); if !r.eat(",")? { break } } }
+    let b = r.open(.ClassBody, r.t.start)
+    r.need("{")?
+    while !r.is("}") { if !r.eat(";")? { let m = r.member()?; r.adopt(b, m, .Item) } }
+    r.step()?
+    let _ = r.close(b)
+    r.adopt(n, b, .Body)
+    r.close(n)
+}
+
+/// Whether the word here qualifies the member after it, and is not the member's own name.
+fn Reader.qualifies(mut r: Reader) -> bool fails { Syntax, source.TooMuch } {
+    let next = r.peek()?
+    next.kind != .End && !(r.token_is(next, "(") || r.token_is(next, "=") || r.token_is(next, ":") || r.token_is(next, ";") || r.token_is(next, "?") || r.token_is(next, "!") || r.token_is(next, "<") || r.token_is(next, ",") || r.token_is(next, "}"))
+}
+
+priv fn Reader.member(mut r: Reader) -> Id fails { Syntax, source.TooMuch } {
+    let n = r.open(.Field, r.t.start)
+    while r.is("@") { let d = r.decorator()?; r.adopt(n, d, .Decorator) }
+    while r.is("static") || r.is("public") || r.is("private") || r.is("protected") || r.is("readonly") || r.is("abstract") || r.is("override") || r.is("declare") || r.is("accessor") || r.is("async") || r.is("get") || r.is("set") {
+        if !r.qualifies()? { break }
+        let fixed = r.is("static")
+        r.step()?
+        if fixed {
+            r.nodes[n.at.to_u64()].flags.fixed = true
+            if r.is("{") { let b = r.block()?; r.adopt(n, b, .Body); r.nodes[n.at.to_u64()].kind = .StaticBlock; return r.close(n) }
+        }
+    }
+    if r.eat("*")? { r.nodes[n.at.to_u64()].flags.generator = true }
+    if r.is("[") && r.index_signature()? is .Some(i) { let _ = r.eat(";")?; return i }
+    r.key(n)?
+    if r.eat("?")? { r.nodes[n.at.to_u64()].flags.optional = true } else { let _ = r.eat("!")? }
+    if r.is("(") || r.is("<") {
+        r.nodes[n.at.to_u64()].kind = .Method
+        r.signature(n)?
+        r.body(n)?
+        return r.close(n)
+    }
+    if r.eat(":")? { let t = r.read_type()?; r.adopt(n, t, .Type) }
+    if r.eat("=")? { let e = r.assignment()?; r.adopt(n, e, .Value) }
+    r.semi()?
+    r.close(n)
+}
+
+/// `[key: string]: T`, or `.None` when this is a computed name.
+fn Reader.index_signature(mut r: Reader) -> Option<Id> fails { Syntax, source.TooMuch } {
+    let next = r.peek()?
+    let colon = r.after(next)?
+    if next.kind != .Word || !r.token_is(colon, ":") { return .None }
+    let n = r.open(.IndexSignature, r.t.start)
+    r.step()?
+    let p = r.slot()?
+    r.adopt(n, p, .Param)
+    r.need("]")?
+    if r.eat(":")? { let t = r.read_type()?; r.adopt(n, t, .Type) }
+    .Some(r.close(n))
+}
+
+/// The name of a property or member, as a child of `n`.
+fn Reader.key(mut r: Reader, n: Id) fails { Syntax, source.TooMuch } {
+    if r.eat("[")? {
+        r.nodes[n.at.to_u64()].flags.computed = true
+        let e = r.assignment()?
+        r.adopt(n, e, .Key)
+        r.need("]")?
+        return
+    }
+    let k = match r.t.kind { .Text => r.leaf(.Text)?, .Number => r.leaf(.Number)?, _ => r.name()? }
+    r.adopt(n, k, .Key)
+}

@@ -26,17 +26,17 @@ inputs:
     required: false
     default: ''
   small-max-files:
-    description: 'A change of at most this many non-doc files (and small-max-lines) runs the core tier.'
+    description: 'A change of at most this many non-doc files (and small-max-lines) runs the core tier. Empty means 3.'
     required: false
-    default: '3'
+    default: ''
   small-max-lines:
-    description: 'A change of at most this many changed non-doc lines (and small-max-files) runs the core tier.'
+    description: 'A change of at most this many changed non-doc lines (and small-max-files) runs the core tier. Empty means 50.'
     required: false
-    default: '50'
+    default: ''
   core-max-tests:
-    description: 'A small change whose code is named by more than this many test files runs the full suite instead of the quick job.'
+    description: 'A small change whose code is named by more than this many test files runs the full suite instead of the quick job. Empty means 30.'
     required: false
-    default: '30'
+    default: ''
   test-globs:
     description: 'Optional. Globs that identify test files, replacing the default (*.test.*, *.spec.*, *_test.*, test_*.py, __tests__/). Braces expand: tests/**/*.test.{ts,tsx} matches both suffixes.'
     required: false
@@ -59,7 +59,7 @@ outputs:
     value: ${{ steps.scan.outputs.tier || steps.plan.outputs.tier || 'standard' }}
   reason:
     description: 'Why that tier was chosen'
-    value: ${{ steps.scan.outputs.reason || steps.plan.outputs.reason }}
+    value: ${{ steps.scan.outputs.reason || steps.plan.outputs.reason || 'could not classify, running the full suite' }}
   changed-files:
     description: 'JSON array of changed paths that still exist, for linting or testing them (empty when the tier needs no file list, e.g. an already-tested push). Path-filter steps on touched-files instead.'
     value: ${{ steps.scan.outputs.changed-files || steps.plan.outputs.changed-files || '[]' }}
@@ -77,7 +77,6 @@ runs:
       id: plan
       shell: bash
       env:
-        INPUT_PHASE: plan
         INPUT_DOCS_PATHS: ${{ inputs.docs-paths }}
         INPUT_DOCS_EXCLUDE: ${{ inputs.docs-exclude }}
         INPUT_DOCS_INCLUDE: ${{ inputs.docs-include }}
@@ -86,24 +85,22 @@ runs:
         INPUT_SMALL_MAX_LINES: ${{ inputs.small-max-lines }}
         INPUT_CORE_MAX_TESTS: ${{ inputs.core-max-tests }}
         INPUT_TEST_GLOBS: ${{ inputs.test-globs }}
-        INPUT_JOB_NAME: ${{ inputs.job-name }}
         INPUT_CI_FULL: ${{ inputs.ci-full }}
         INPUT_TOKEN: ${{ inputs.token }}
-      run: python3 -I "$GITHUB_ACTION_PATH/classify.py"
+      run: '"$GITHUB_ACTION_PATH/../run.sh" tier-plan warn ci-tier'
 
     # A caller that needs git history checks out with fetch-depth: 0, and the scan
     # only reads the working tree, so when their checkout already holds the commit
     # with full history, keep it: re-checking out at the default depth makes their
-    # clone shallow and cuts later history steps short (al-ui PR #245, t23420).
+    # clone shallow and cuts later history steps short.
     - name: Reuse the caller's checkout when it already holds the commit
       id: have-commit
       if: steps.plan.outputs.needs-scan == 'true'
       shell: bash
       run: |
-        . "$GITHUB_ACTION_PATH/../scripts/git-env.sh"
-        if [ "$(git_safe rev-parse --is-shallow-repository 2>/dev/null || echo true)" = false ] \
-           && git_safe cat-file -e "${GITHUB_SHA}^{commit}" 2>/dev/null \
-           && [ "$(git_safe rev-parse HEAD)" = "$GITHUB_SHA" ]; then
+        # These two questions start no program that the checkout's settings name, and fetch nothing.
+        if [ "$(git rev-parse --is-shallow-repository 2>/dev/null || echo true)" = false ] \
+           && [ "$(git rev-parse HEAD 2>/dev/null)" = "$GITHUB_SHA" ]; then
           echo "reuse=true" >> "$GITHUB_OUTPUT"
           echo "The caller's checkout already holds $GITHUB_SHA with full history; keeping it."
         fi
@@ -113,7 +110,7 @@ runs:
     - name: Check out the code to finish classifying
       if: steps.plan.outputs.needs-scan == 'true' && steps.have-commit.outputs.reuse != 'true'
       continue-on-error: true
-      # Consumers pin this action by commit in secret-holding jobs, so its own steps do too (t26558).
+      # Consumers pin this action by commit in secret-holding jobs, so its own steps do too.
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         persist-credentials: false
@@ -125,7 +122,7 @@ runs:
       if: steps.plan.outputs.needs-scan == 'true'
       shell: bash
       env:
-        INPUT_PHASE: scan
+        PENDING: ${{ steps.plan.outputs.pending }}
         INPUT_DOCS_PATHS: ${{ inputs.docs-paths }}
         INPUT_DOCS_EXCLUDE: ${{ inputs.docs-exclude }}
         INPUT_DOCS_INCLUDE: ${{ inputs.docs-include }}
@@ -134,4 +131,4 @@ runs:
         INPUT_SMALL_MAX_LINES: ${{ inputs.small-max-lines }}
         INPUT_CORE_MAX_TESTS: ${{ inputs.core-max-tests }}
         INPUT_TEST_GLOBS: ${{ inputs.test-globs }}
-      run: python3 -I "$GITHUB_ACTION_PATH/classify.py"
+      run: '"$GITHUB_ACTION_PATH/../run.sh" tier-scan warn ci-tier'

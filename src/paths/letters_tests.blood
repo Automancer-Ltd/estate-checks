@@ -1,0 +1,20 @@
+// Patterns and paths in any alphabet. A name in one is as good as a name in English, and no pattern may stop the program.
+namespace paths
+
+test "a pattern may hold any letter, and `?` is one letter however many bytes it takes" {
+    for (pattern, path, fits_) in [
+        ("tests/é*.ts", "tests/été.ts", true), ("tests/é*.ts", "tests/ete.ts", false), ("tests/?t?.ts", "tests/été.ts", true), ("?", "é", true), ("?", "漢", true), ("??", "é", false), ("**/ü/*.md", "a/ü/b.md", true), ("{é,ü}/**", "ü/a/b", true), ("é**/x", "é/a/x", true), ("*é", "aé", true), ("é", "è", false),
+    ] { assert "$pattern $path ${Glob.of(pattern)?.matches(path)}" == "$pattern $path $fits_" }
+}
+
+test "no pattern and no path stops the program, in any of the three dialects" {
+    let bits: [str; 16] = ["*", "**", "/", "**/", "?", "[", "]", "{", "}", ",", "!", "\\", "é", "漢", "a", "-"]
+    verify.property(seed: 7, trials: 20_000) { mut t =>
+        let pattern = std.text.join([bits[t.pick(bits.len())].clone() for _ in 0..t.pick(9)], "")
+        let path = std.text.join([bits[t.pick(bits.len())].clone() for _ in 0..t.pick(9)], "")
+        let _ = (wild(pattern, path), ignored(path, [pattern.clone()]), patterns(pattern).len(), listed(pattern).len())
+        let same = if (try Glob.of(path)) is .Ok(g) && !path.contains("*") && !path.contains("?") && !path.contains("{") { g.matches(path) } else { true }
+        if (try Glob.of(pattern)) is .Ok(g) { let _ = g.matches(path) }
+        same
+    }
+}

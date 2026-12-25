@@ -1,0 +1,70 @@
+// Whole decisions of the version before this one, on its own test repositories and answers from GitHub.
+namespace tier
+
+@derive(std.Json)
+struct Route { path: str, body: Option<str> = .None }
+@derive(std.Json)
+struct Kept { path: str, text: Option<str> = .None }
+@derive(std.Json)
+struct Asked { test_globs: str = "", docs_include: str = "", core_max_tests: str = "", ci_full: str = "" }
+@derive(std.Json)
+struct Case { name: str, event_name: str, event: str, routes: Vec<Route>, files: Option<Vec<Kept>> = .None, inputs: Asked = Asked {}, tier: str, reason: str, changed: Vec<str>, touched: Vec<str>, tests: Vec<str>, ours: Option<Ours> = .None }
+/// Where this version answers otherwise on purpose, and why.
+@derive(std.Json)
+struct Ours { tier: str, reason: str, why: str }
+
+/// GitHub with an answer for each path that starts so.
+layer Answers(move routes: Vec<Route>): GitHub {
+    fn get(path: str) -> Page fails { NoAnswer } {
+        for r in routes { if path.starts_with(r.path) { let .Some(body) = r.body else { fail NoAnswer { why: "down" } }; return Page { body: body.clone() } } }
+        fail NoAnswer { why: "nothing at $path" }
+    }
+}
+/// A checkout that is only its files, or none at all.
+layer Holds(move files: Option<Vec<Kept>>): Checkout {
+    fn links() -> Vec<(str, str)> fails { Lost } { [] }
+    fn tracked() -> Vec<str> fails { Lost } { let .Some(all) = files else { fail Lost { why: "no checkout" } }; [f.path.clone() for f in all] }
+    fn read(path: str) -> Result<Vec<u8>, Unread> fails { Lost } { if files is .Some(all) { for f in all { if f.path == path { let .Some(text) = f.text else { return .Err(.Missing) }; return .Ok(std.bytes.of_str(text)) } } }; .Err(.Missing) }
+}
+
+/// Both looks, as the action runs them.
+fn decide(r: Rules, o: Occasion, routes: Vec<Route>, files: Option<Vec<Kept>>) -> Decision {
+    try {
+        match provide { Answers(routes.clone()) } { plan(r, o)? } {
+            .Decided { d } => d,
+            .Search { p } => provide { Holds(files.clone()) } { finish(r, std.json.decode<Pending>(std.json.encode(p))?)? },
+        }
+    } catch { NoAnswer { .. } => standard("unsure"), Lost { .. } => standard("unsure"), std.json.Bad { .. } => standard("unsure") }
+}
+
+@derive(std.Json)
+struct Reading { document: str, path: str, text: str, reads: bool, ours: Option<str> = .None }
+
+test "a file reads a document exactly when the version before said so, but where ours says why not" {
+    let all = provide { std.sys.Host } { std.json.decode<Vec<Reading>>(std.sys.Fs.read_text("contract/readers.json")?)? }
+    assert all.len() > 80
+    let wrong: Vec<str> = []
+    for c in all {
+        let found = provide { Holds(.Some([Kept { path: c.path.clone(), text: .Some(c.text.clone()) }])) } { document_readers([c.document.clone()], [c.path.clone()], Set.new())? }.found
+        let want = if c.ours is .Some(why) { assert why.len() > 0; !c.reads } else { c.reads }
+        if (found.len() == 1) != want { wrong.push("${c.path}: ${c.text}: ${found.len() == 1}") }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}
+
+test "decisions are those of the version before" {
+    let all = provide { std.sys.Host } { std.json.decode<Vec<Case>>(std.sys.Fs.read_text("contract/tier.json")?)? }
+    assert all.len() > 60
+    let wrong: Vec<str> = []
+    for c in all {
+        let r = Rules.of(Inputs { tests: c.inputs.test_globs.clone(), docs_include: c.inputs.docs_include.clone(), core_tests: c.inputs.core_max_tests.clone() })?
+        let d = decide(r, Occasion { event_name: c.event_name.clone(), event: c.event.clone(), repository: "o/r", sha: "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm", ci_full: c.inputs.ci_full.clone(), workflow: OURS }, c.routes, c.files)
+        // Where the old one could not decide, its reason was the text of a Python error.
+        let reason = if c.reason.starts_with("could not classify") { "unsure" } else { c.reason.clone() }
+        let (tier, reason) = if c.ours is .Some(o) { assert !o.why.is_empty() && o.tier != c.tier; (o.tier.clone(), o.reason.clone()) } else { (c.tier.clone(), reason) }
+        if "${d.tier.name()}, ${plain(d.reason)}" != "$tier, $reason" { wrong.push("${c.name}\t${d.tier.name()}\t${plain(d.reason)}\t${c.reason}"); continue }
+        if reason == "unsure" || c.ours.is_some() { continue }
+        assert "${c.name}: ${std.json.encode(d.changed())} ${std.json.encode(d.touched())} ${std.json.encode(d.tests())}" == "${c.name}: ${std.json.encode(c.changed)} ${std.json.encode(c.touched)} ${std.json.encode(c.tests)}"
+    }
+    assert std.text.join(wrong, "\n") == ""
+}

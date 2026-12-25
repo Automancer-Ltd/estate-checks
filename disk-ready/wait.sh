@@ -1,35 +1,41 @@
 #!/usr/bin/env bash
-# Wait until a boat ci-base VM's workspace disk is the real one (t23520).
-# Same test as boat-job's (t10986): /var/lib/ascii-lazy absent, or hydration-done present
-# and no "active" marker, and the workspace filesystem is not fuse.
-# A no-op where /var/lib/ascii-lazy does not exist (GitHub-hosted, Blacksmith).
-# Env: ASCII_LAZY_DIR (default /var/lib/ascii-lazy), DISK_READY_PATH (default $GITHUB_WORKSPACE or $HOME),
-#      DISK_READY_TIMEOUT seconds (default 180), DISK_READY_INTERVAL seconds (default 0.5).
-set -euo pipefail
+# Waits until a virtual machine's real disk has arrived. Anywhere else there is nothing to wait for, and no program is needed to say so.
+#
+# The program that looks at the disk lies on that disk, so for a while it may be missing, half there or gone again. Only its own
+# "ready" (exit 0) ends the wait early, and only the time limit ends it in failure. Everything else means: look again.
+#
+# Settings: DISK_READY_TIMEOUT seconds (180), DISK_READY_PATH (the workspace), DISK_READY_INTERVAL seconds (0.5), DISK_READY_HANG seconds (30),
+# ASCII_LAZY_DIR.
+set -uo pipefail
 dir="${ASCII_LAZY_DIR:-/var/lib/ascii-lazy}"
 path="${DISK_READY_PATH:-${GITHUB_WORKSPACE:-$HOME}}"
-timeout="${DISK_READY_TIMEOUT:-180}"
-interval="${DISK_READY_INTERVAL:-0.5}"
+limit="${DISK_READY_TIMEOUT:-180}"
+program="${DISK_READY_PROGRAM:-$(dirname "${BASH_SOURCE[0]}")/../bin/${RUNNER_OS:-Linux}-${RUNNER_ARCH:-X64}}"
 
 if [ ! -d "$dir" ]; then
   echo "disk-ready: no $dir, nothing to wait for"
   exit 0
 fi
 
-ready() {
-  [ -e "$dir/hydration-done" ] || return 1
-  [ ! -e "$dir/active" ] || return 1
-  local fstype
-  fstype="$(findmnt -n -o FSTYPE -T "$path" 2>/dev/null || true)"
-  [[ "$fstype" != fuse* ]]
-}
+# A number the shell can count with, up to eleven days. Anything else would end the wait at once, or never.
+if [[ "$limit" =~ ^0*([0-9]{1,6})$ ]]; then
+  limit="${BASH_REMATCH[1]}"
+else
+  echo "::warning::disk-ready: the timeout is not a whole number of seconds up to 999999, so 180 is used"
+  limit=180
+fi
 
-start=$SECONDS
-while ! ready; do
-  if [ $((SECONDS - start)) -ge "$timeout" ]; then
-    echo "::error::disk-ready: workspace disk not hydrated after ${timeout}s" >&2
+SECONDS=0
+# A look that hangs is stopped 30 seconds after the limit, as the whole step always was.
+until timeout "$((limit - SECONDS + ${DISK_READY_HANG:-30}))" "$program" disk "$dir" "$path" "$SECONDS" 2>/dev/null; do
+  code=$?
+  # SECONDS can be up to a second ahead, so equal is not yet over.
+  if [ "$SECONDS" -gt "$limit" ]; then
+    why="workspace disk not hydrated after ${limit}s"
+    # 3 is the program's own "not yet".
+    [ "$code" -eq 3 ] || why="$why, and the program that looks at it did not run (exit $code)"
+    echo "::error::disk-ready: $why" >&2
     exit 1
   fi
-  sleep "$interval"
+  sleep "${DISK_READY_INTERVAL:-0.5}"
 done
-echo "disk-ready: real disk after $((SECONDS - start))s (fs $(findmnt -n -o FSTYPE -T "$path" 2>/dev/null || echo unknown), inode of $path $(stat -c %i "$path"))"

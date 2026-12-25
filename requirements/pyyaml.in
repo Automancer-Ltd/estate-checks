@@ -1,2 +1,0 @@
-# PyYAML for the workflow checks, installed only when the runner's Python lacks it.
-PyYAML==6.0.5

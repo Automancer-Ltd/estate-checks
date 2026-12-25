@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# tools/release: makes the commit that callers will download, on top of the commit you are on, and points the local branch "release" at it.
+# It pushes nothing and tags nothing. The commit holds the files of tools/build and no others.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[ -z "$(git status --porcelain)" ] || { echo "tools/release: commit or remove your changes first" >&2; exit 1; }
+source="$(git rev-parse HEAD)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+tools/build "$work/release"
+export GIT_INDEX_FILE="$work/index"
+git --work-tree="$work/release" add --all --force .
+commit="$(git commit-tree "$(git write-tree)" -p "$source" -m "Release of $source")"
+git update-ref refs/heads/release "$commit"
+echo "$commit is the release of $source. Next: README.md, Releases."

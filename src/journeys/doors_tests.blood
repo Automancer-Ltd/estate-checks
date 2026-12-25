@@ -1,0 +1,191 @@
+// Is every check joined to the action? For each rule there is one repository that breaks that rule and no other. It goes in as any repository
+// does, through the action's own steps and the built program, and must come out with the rule's name. The same repository mended must pass.
+namespace journeys
+
+/// One rule, and the one file that breaks it or does not.
+struct Door {
+    rule: str
+    path: str
+    wrong: str
+    right: str
+    /// How the report names it, when that is not by the rule's own name.
+    says: str = ""
+    beside: Vec<(str, str)> = []
+    /// It fails the job. The others warn.
+    fails: bool = false
+    inputs: Vec<(str, str)> = []
+}
+
+/// What a run says about a rule: whether the job failed, where the rule is named, and how many findings there are in all.
+fn verdict(o: Outcome, says: str) -> str {
+    let found: u64 = 0
+    for (name, value) in o.outputs { if name.ends_with("-count") { found += std.num.parse_u64(value) ?? 1_000 } }
+    let noted = o.log.lines().any({ l => l.starts_with("::") && l.contains(says) })
+    "${if o.failed { "fails" } else { "goes on" }}, $found found, ${if noted { "noted" } else { "no note" }}, ${if o.summary.contains(says) { "in the summary" } else { "not in the summary" }}"
+}
+
+/// Whether each door of one share opens. The shares of a long list are tests of their own, so that they run side by side.
+fn opens(doors: Vec<Door>, share: u64, shares: u64) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { NotKnown, flow.Broken, std.sys.IoError, std.json.Bad, std.Malformed } {
+    let shut = false
+    for i in 0..doors.len() { if i % shares == share && !is_open(i, doors[i])? { shut = true } }
+    !shut
+}
+/// A pull request that brings the fault must be told of it, and one that mends it must not.
+fn is_open(number: u64, d: Door) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { NotKnown, flow.Broken, std.sys.IoError, std.json.Bad, std.Malformed } {
+    let shut = false
+    let says = if d.says.is_empty() { d.rule.clone() } else { d.says.clone() }
+    for (text, before, want) in [
+        (d.wrong.clone(), d.right.clone(), "${if d.fails { "fails" } else { "goes on" }}, 1 found, noted, in the summary"),
+        (d.right.clone(), d.wrong.clone(), "goes on, 0 found, no note, not in the summary"),
+    ] {
+        let files = [f.clone() for f in spotless() if f.0 != d.path]
+        for f in d.beside { files.push(f.clone()) }
+        files.push((d.path.clone(), before.clone()))
+        let w = World.new("door-${d.rule.replace("/", "-")}-$number", files, [(d.path.clone(), text.clone())], "")?
+        let o = w.run(Caller { event: w.pull(), inputs: d.inputs.clone() })?
+        let got = verdict(o, says)
+        if got != want { shut = true; let _ = try std.sys.Stdio.write_err_bytes(std.bytes.of_str("${d.rule}\n  wanted: $want\n  got:    $got\n${o.log}\n")) }
+    }
+    !shut
+}
+
+fn call_doors() -> Vec<Door> {
+    let doors: Vec<Door> = [
+        Door { rule: "fetch-no-signal", path: "src/b.ts", wrong: "fetch(\"https://example.invalid\")\n", right: "fetch(\"https://example.invalid\", { signal: AbortSignal.timeout(5000) })\n" },
+        Door { rule: "axios-no-timeout", path: "src/b.ts", wrong: "import axios from \"axios\"\naxios.get(\"https://example.invalid\")\n", right: "import axios from \"axios\"\naxios.get(\"https://example.invalid\", { timeout: 5000 })\n" },
+        Door { rule: "got-no-timeout", path: "src/b.ts", wrong: "import got from \"got\"\ngot(\"https://example.invalid\")\n", right: "import got from \"got\"\ngot(\"https://example.invalid\", { timeout: 5000 })\n" },
+        Door { rule: "child-process-no-timeout", path: "src/b.ts", wrong: "import { spawnSync } from \"node:child_process\"\nspawnSync(\"ls\")\n", right: "import { spawnSync } from \"node:child_process\"\nspawnSync(\"ls\", { timeout: 5000 })\n" },
+        Door { rule: "child-process-no-timeout", path: "src/b.ts", wrong: "import { execFile as raw } from \"node:child_process\"\nimport { promisify } from \"node:util\"\nconst execFile = promisify(raw)\nawait execFile(\"git\", [\"x\"], { env: {} })\n", right: "import { execFile as raw } from \"node:child_process\"\nimport { promisify } from \"node:util\"\nconst execFile = promisify(raw)\nawait execFile(\"git\", [\"x\"], { env: {}, timeout: 5000 })\n" },
+        Door { rule: "node-http-no-timeout", path: "src/b.ts", wrong: "import http from \"node:http\"\nhttp.get(\"http://example.invalid\")\n", right: "import http from \"node:http\"\nhttp.get(\"http://example.invalid\", { timeout: 5000 })\n" },
+        Door { rule: "python-requests-no-timeout", path: "b.py", wrong: "import requests\nrequests.get(\"https://example.invalid\")\n", right: "import requests\nrequests.get(\"https://example.invalid\", timeout=5)\n" },
+        Door { rule: "python-httpx-no-timeout", path: "b.py", wrong: "import httpx\nhttpx.get(\"https://example.invalid\", timeout=None)\n", right: "import httpx\nhttpx.get(\"https://example.invalid\", timeout=5)\n" },
+        Door { rule: "python-urllib-no-timeout", path: "b.py", wrong: "import urllib.request\nurllib.request.urlopen(\"https://example.invalid\")\n", right: "import urllib.request\nurllib.request.urlopen(\"https://example.invalid\", timeout=5)\n" },
+        Door { rule: "python-subprocess-no-timeout", path: "b.py", wrong: "import subprocess\nsubprocess.run([\"ls\"])\n", right: "import subprocess\nsubprocess.run([\"ls\"], timeout=5)\n" },
+        Door { rule: "shell-curl-no-timeout", path: "b.sh", wrong: "curl https://example.invalid\n", right: "curl --max-time 5 https://example.invalid\n" },
+        Door { rule: "shell-wget-no-timeout", path: "b.sh", wrong: "wget https://example.invalid\n", right: "wget --timeout=5 https://example.invalid\n" },
+        Door { rule: "workflow-curl-no-timeout", path: CI, wrong: CLEAN_WORKFLOW.replace("echo ok", "curl https://example.invalid"), right: CLEAN_WORKFLOW.clone() },
+        Door { rule: "workflow-wget-no-timeout", path: CI, wrong: CLEAN_WORKFLOW.replace("echo ok", "wget https://example.invalid"), right: CLEAN_WORKFLOW.clone() },
+    ]
+    doors
+}
+test "each call with no time limit is found through the action, and none in the same repository mended: share 1 of 2" { provide { std.sys.Host } { assert opens(call_doors(), 0, 2)? } }
+test "each call with no time limit is found through the action, and none in the same repository mended: share 2 of 2" { provide { std.sys.Host } { assert opens(call_doors(), 1, 2)? } }
+
+const CI: str = ".github/workflows/ci.yml"
+/// All that the workflow rules ask for.
+const GOOD_WORKFLOW: str = "on:\n  push:\n    branches: [main]\n  pull_request:\nconcurrency:\n  group: ci-$${{ github.ref }}\njobs:\n  check:\n    runs-on: $${{ fromJSON(vars.CI_RUNNER || '\"ubuntu-latest\"') }}\n    timeout-minutes: 20\n    steps:\n      - uses: Automancer-Ltd/estate-checks/disk-ready@v1\n      - run: echo ok\n"
+
+fn workflow_doors() -> Vec<Door> {
+    let more_jobs = std.text.join(["  more$i:\n    runs-on: $${{ fromJSON(vars.CI_RUNNER || '\"ubuntu-latest\"') }}\n    timeout-minutes: 20\n    steps:\n      - uses: Automancer-Ltd/estate-checks/disk-ready@v1\n      - run: echo ok\n" for i in 1..4u64], "")
+    let of_target = "on:\n  pull_request_target:\nconcurrency:\n  group: ci-$${{ github.ref }}\njobs:\n  check:\n    runs-on: $${{ fromJSON(vars.CI_RUNNER || '\"ubuntu-latest\"') }}\n    timeout-minutes: 20\n    steps:\n      - uses: Automancer-Ltd/estate-checks/disk-ready@v1\n      - uses: actions/checkout@v7\n        with:\n          persist-credentials: false\n          ref: main\n      - run: npm test\n"
+    // Each changes one thing in the workflow that is right.
+    let doors: Vec<Door> = []
+    for (rule, says, from, to) in [
+        ("job-missing-timeout", "Job declares no timeout-minutes", "    timeout-minutes: 20\n", ""),
+        ("job-timeout-below-floor", "Timeout below the 20-minute floor", "minutes: 20", "minutes: 5"),
+        ("workflow-missing-concurrency", "Workflow declares no concurrency group", "concurrency:\n  group: ci-$${{ github.ref }}\n", ""),
+        ("workflow-concurrency-no-group", "Concurrency group is empty", "  group: ci-$${{ github.ref }}\n", "  cancel-in-progress: false\n"),
+        ("push-unfiltered", "push is not filtered to a branch", "\n    branches: [main]", ""),
+        ("push-wrong-branch", "push excludes the default branch", "[main]", "[develop]"),
+        ("runner-label-literal", "runs-on names a hosted runner label", "$${{ fromJSON(vars.CI_RUNNER || '\"ubuntu-latest\"') }}", "ubuntu-latest"),
+        ("workflow-schedule-trigger", "Workflow declares a schedule trigger", "  pull_request:\n", "  pull_request:\n  schedule:\n    - cron: '0 1 * * *'\n"),
+        ("workflow-unparsable", "Workflow could not be checked", "on:\n", "on: [\n"),
+        ("checkout-persists-credentials", "Checkout leaves the job's token for later steps", "      - run:", "      - uses: actions/checkout@v7\n      - run:"),
+        ("untrusted-input-in-script", "Attacker-controlled text is pasted into a script", "echo ok", "echo \"$${{ github.head_ref }}\""),
+        ("tag-pinned-action-in-secret-job", "Credential-holding job runs an action by a movable tag", "      - run: echo ok\n", "      - uses: someone/something@v1\n        with:\n          key: $${{ secrets.KEY }}\n"),
+        ("unguarded-deploy-job", "Deploy/release/publish job in a PR workflow without a job-level if", "  check:\n", "  deploy:\n"),
+        ("pr-ready-for-review-trigger", "pull_request types include ready_for_review", "  pull_request:\n", "  pull_request:\n    types: [opened, ready_for_review]\n"),
+        ("boat-missing-disk-ready", "vars.CI_RUNNER job lacks a disk-ready step", "      - uses: Automancer-Ltd/estate-checks/disk-ready@v1\n      - run: echo ok\n", "      - run: npm test\n"),
+        ("oversized-paid-runner", "Oversized paid runner on a PR-triggered workflow", "$${{ fromJSON(vars.CI_RUNNER || '\"ubuntu-latest\"') }}", "$${{ vars.BIG && 'blacksmith-8vcpu-ubuntu-2404' || 'blacksmith-2vcpu-ubuntu-2404' }}"),
+        ("pr-job-fanout", "More than 3 PR-eligible jobs in one workflow", "      - run: echo ok\n", "      - run: echo ok\n$more_jobs"),
+    ] {
+        assert GOOD_WORKFLOW.contains(from)
+        // The gate fails for a file it cannot read, so it is off for that one.
+        doors.push(Door { rule: rule.clone(), says: says.clone(), path: CI, wrong: GOOD_WORKFLOW.replace(from, to), right: GOOD_WORKFLOW.clone(), inputs: if rule == "workflow-unparsable" { [("check-installs", "false")] } else { [] } })
+    }
+    doors.push(Door { rule: "pr-target-checks-out-head", says: "Privileged pull_request_target job checks out the PR's code", path: CI, wrong: of_target.replace("ref: main", "ref: $${{ github.head_ref }}"), right: of_target })
+    // A job that keeps itself off pull requests is not one of them, also when it does so with the words `pull_request`.
+    let many_jobs = GOOD_WORKFLOW.replace("      - run: echo ok\n", "      - run: echo ok\n$more_jobs")
+    for condition in ["github.event_name != 'pull_request'", "github.event_name == 'push'"] {
+        let kept_off = many_jobs.replace("  more1:\n", "  more1:\n    if: $condition\n")
+        assert kept_off != many_jobs
+        doors.push(Door { rule: "pr-job-fanout", says: "More than 3 PR-eligible jobs in one workflow", path: CI, wrong: many_jobs.clone(), right: kept_off })
+    }
+    // The gate. A job with no limit is also a warning of its own, which is off here.
+    doors.push(Door { rule: "install-unbounded", says: "Step installs packages with no timeout", path: CI, wrong: GOOD_WORKFLOW.replace("    timeout-minutes: 20\n", "").replace("echo ok", "npm ci"), right: GOOD_WORKFLOW.replace("echo ok", "npm ci"), fails: true, inputs: [("check-workflows", "false")] })
+    doors
+}
+test "each workflow rule is found through the action, and none in the same repository mended: share 1 of 3" { provide { std.sys.Host } { assert opens(workflow_doors(), 0, 3)? } }
+test "each workflow rule is found through the action, and none in the same repository mended: share 2 of 3" { provide { std.sys.Host } { assert opens(workflow_doors(), 1, 3)? } }
+test "each workflow rule is found through the action, and none in the same repository mended: share 3 of 3" { provide { std.sys.Host } { assert opens(workflow_doors(), 2, 3)? } }
+
+test "each group of lint rules, oxlint and fallow are found through the action, and nothing in the same repository mended" {
+    let doors: Vec<Door> = [
+        Door { rule: "anti-slop/no-reflect-get", path: "src/b.ts", wrong: "export const b = (x: { a: number }) => Reflect.get(x, \"a\")\n", right: "export const b = (x: { a: number }) => x.a\n" },
+        Door { rule: "anti-slop-effect/no-manual-tag-comparison", path: "src/b.ts", wrong: "import type { A } from \"./a\"\nexport const b = (x: A) => x._tag === \"Gone\"\n", right: "import type { A } from \"./a\"\nexport const b = (x: A) => x.tag === \"Gone\"\n" },
+        Door { rule: "effect-tests/no-manual-effect-runtime-in-tests", path: "src/b.test.ts", wrong: "import { Effect } from \"effect\"\nEffect.runSync(Effect.void)\n", right: "import { Effect } from \"effect\"\nexport const b = Effect.void\n" },
+        Door { rule: "landmines/no-sleep", says: "landmines/no-fixed-sleep", path: "src/b.test.ts", wrong: "import { it } from \"vitest\"\nit(\"sleeps\", async () => {\n  await new Promise((r) => { setTimeout(r, 100) })\n})\n", right: "import { it } from \"vitest\"\nit(\"does not\", async () => {\n  await Promise.resolve()\n})\n" },
+        Door { rule: "no-comments/directive-reason", path: "src/b.ts", wrong: "// @effect-diagnostics-next-line floatingEffect:off\nexport const b = 1\n", right: "// @effect-diagnostics-next-line floatingEffect:off -- it is awaited below\nexport const b = 1\n" },
+        Door { rule: "rat-stack-patterns/no-module-level-mutable-state", path: "src/b.ts", wrong: "let state = 0\nexport const b = () => ++state\n", right: "export const b = (state: number) => state + 1\n" },
+        Door { rule: "eslint/no-debugger", path: "src/b.ts", wrong: "debugger\nexport const b = 1\n", right: "export const b = 1\n" },
+        Door { rule: "unused-export", says: "unused_exports", path: "src/b.ts", wrong: "export const b = 1\nexport const c = 2\n", right: "export const b = 1\n", beside: [("package.json", "{\"name\":\"t\",\"version\":\"1.0.0\",\"main\":\"src/index.ts\"}\n"), (".fallowrc.json", "{}\n"), ("src/index.ts", "import { a } from \"./a\"\nimport { b } from \"./b\"\nconsole.log(a(b))\n")] },
+    ]
+    provide { std.sys.Host } { assert opens(doors, 0, 1)? }
+}
+
+test "every lint rule of ours gives through the action what its contract says" {
+    provide { std.sys.Host } {
+        let files: Vec<(str, str)> = []
+        for e in std.sys.Fs.list("contract/lint/src")? { files.push(("src/${e.name}", std.sys.Fs.read_text("contract/lint/src/${e.name}")?)) }
+        let want: Map<str, u64> = Map.new()
+        for row in std.sys.Fs.read_text("contract/lint/expected.tsv")?.lines() { let f = row.split("\t"); if f.len() == 4 { want.insert(f[1].clone(), (want.get_cloned(f[1]) ?? 0) + (std.num.parse_u64(f[3])?)) } }
+        assert want.len() == 44
+        let o = World.new("door-lint-contract", files, [], "")?.run(Caller { event_name: "push", event: PUSH })?
+        want.for_each({ rule, n => assert o.summary.contains("| `$rule` | $n |") })
+    }
+}
+
+test "each fault in Blood code is found through the action, and none in the same repository mended" {
+    let shop = blood_project([])
+    let doors: Vec<Door> = [
+        Door { rule: "blood-tests-never-run", path: "workspace.blood", wrong: "Workspace { members: [\"shop\", \"pkg/*\"], toolchain: \"0.0.20\" }\n", right: "Workspace { members: [\"shop\", \"pkg/*\", \"trials/one\"], toolchain: \"0.0.20\" }\n", beside: blood_project([LONE_TEST]), fails: true },
+        Door { rule: "blood-package-unlisted", path: "shop/more.blood", wrong: "namespace shop\nfn left() -> u64 { fakes.sum() }\n", right: "namespace shop\nfn left() -> u64 { till.sum() }\n", beside: shop.clone(), fails: true },
+        Door { rule: "blood-closure-keeps-its-layer", path: "shop/more.blood", wrong: "namespace shop\nfn held(work: () -> ()) { provide { std.tasks.PoolTasks } { work() } }\n", right: "namespace shop\nfn held(work: () -> ()) { work() }\n", beside: shop.clone() },
+        Door { rule: "blood-toolchain-unpinned", path: "workspace.blood", wrong: "Workspace { members: [\"shop\", \"pkg/*\"] }\n", right: "Workspace { members: [\"shop\", \"pkg/*\"], toolchain: \"0.0.20\" }\n", beside: shop.clone() },
+        Door { rule: "blood-process-no-timeout", path: "shop/more.blood", wrong: "namespace shop\nfn f() needs { std.sys.Process } { let r = std.sys.Process.run(std.sys.command(\"make\")) }\n", right: "namespace shop\nfn f() needs { std.sys.Process } { let c = std.sys.command(\"make\"); std.sys.timeout(mut c, 5_000_000_000); let r = std.sys.Process.run(c) }\n", beside: shop.clone() },
+        Door { rule: "blood-connect-no-timeout", path: "shop/more.blood", wrong: "namespace shop\nfn f() needs { std.sys.Net } { let c = std.sys.Net.connect(addr, .None) }\n", right: "namespace shop\nfn f() needs { std.sys.Net } { let c = std.sys.Net.connect(addr, .Some(std.os.Timespec { sec: 10, nsec: 0 })) }\n", beside: shop.clone() },
+        Door { rule: "blood-http-no-timeout", path: "shop/more.blood", wrong: "namespace shop\nfn f() -> http.ClientTimeout { http.ClientTimeout { total_ms: 0, idle_ms: 0 } }\n", right: "namespace shop\nfn f() -> http.ClientTimeout { http.ClientTimeout { total_ms: 0, idle_ms: 9 } }\n", beside: shop.clone() },
+        Door {
+            rule: "blood-process-late-timeout", path: "shop/more.blood", beside: shop.clone(),
+            wrong: "namespace shop\nfn f(b: [u8]) { let child = std.sys.spawn_io(std.sys.command(\"make\"), o()); child.write_all(b); child.wait_within(5) }\n",
+            right: "namespace shop\nfn f(b: [u8]) { let c = std.sys.command(\"make\"); std.sys.timeout(mut c, 5); let child = std.sys.spawn_io(c, o()); child.write_all(b); child.wait_within(5) }\n",
+        },
+        Door {
+            rule: "blood-unreadable-taken-as-empty", path: "shop/more.blood", beside: shop,
+            wrong: "namespace shop\nfn f() -> str { std.sys.Fs.read_text(\"prices\") ?? \"\" }\n",
+            right: "namespace shop\nfn f() -> str { std.sys.Fs.read_text(\"prices\") catch { std.sys.IoError { kind: .NotFound, .. } => \"\", _ => ? } }\n",
+        },
+    ]
+    provide { std.sys.Host } { assert opens(doors, 0, 1)? }
+}
+
+test "each line about today's version names a run that shows it, and none is missing or poorer" {
+    provide { std.sys.Host } {
+        let lines: u64 = 0
+        for l in std.sys.Fs.read_text("docs/blood/BESIDE-TODAY.md")?.lines() {
+            let cells = l.split(" | ")
+            // The rows of the tables with five columns, without their heads.
+            if !l.starts_with("| ") || cells.len() != 5 || cells[2] == "Missing or poorer" { continue }
+            lines += 1
+            assert "$l: ${cells[2]}" == "$l: no"
+            let names = cells[4].split("`")
+            assert names.len() > 2
+            for i in 0..names.len() {
+                if i % 2 == 0 { continue }
+                let at_: Vec<str> = if names[i].contains("/") { [names[i].clone()].to_vec() } else if names[i].ends_with(".blood") { ["src/journeys/${names[i]}", "src/checks/${names[i]}"].to_vec() } else { ["contract/journeys/${names[i]}.txt"].to_vec() }
+                assert "${names[i]} ${at_.any({ f => std.sys.Fs.exists(f) ?? false })}" == "${names[i]} true"
+            }
+        }
+        assert lines > 80
+    }
+}

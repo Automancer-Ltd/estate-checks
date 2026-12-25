@@ -1,0 +1,383 @@
+// Rules about Effect: tagged values, handlers that lose their cause, operations nobody can trace.
+namespace lint
+
+/// The parts of Effect these rules know, and what this file calls them.
+@derive(Copy, Eq)
+enum Module { Context, Effect, Layer, ManagedRuntime }
+struct EffectName { module: Module, local: Vec<u8> }
+
+fn module_named(name: str) -> Option<Module> {
+    match name { "Context" => .Some(.Context), "Effect" => .Some(.Effect), "Layer" => .Some(.Layer), "ManagedRuntime" => .Some(.ManagedRuntime), _ => .None }
+}
+
+/// The local names of an import, with the module's own name for each; `*` for the whole module and `default` for its default.
+fn imports_of(t: script.Tree, id: script.Id) -> Vec<(str, script.Id)> {
+    let out: Vec<(str, script.Id)> = []
+    for i in t.children(id, .Item) {
+        match t.kind(i) {
+            .ImportName => {
+                let k = t.child(i, .Key)
+                let local = t.child(i, .Name)
+                out.push((if t.quoted(k) is .Some(q) { std.text.from_utf8_lossy(q) } else { t.text(k) }, if local.is_some() { local } else { k }))
+            },
+            .ImportStar => out.push(("*", t.child(i, .Name))),
+            .ImportDefault => out.push(("default", t.child(i, .Name))),
+            _ => {},
+        }
+    }
+    out
+}
+/// What an import statement imports from.
+fn source_of(t: script.Tree, id: script.Id) -> str { if t.quoted(t.child(id, .Source)) is .Some(q) { std.text.from_utf8_lossy(q) } else { "" } }
+
+fn Linter.effect_names(l: Linter) -> Vec<EffectName> {
+    let out: Vec<EffectName> = []
+    for id in l.imports {
+        let from = source_of(l.t, id)
+        for (name, local) in imports_of(l.t, id) {
+            let whole = name == "*" || name == "default"
+            let m = if from == "effect" && !whole {
+                module_named(name)
+            } else if from.starts_with("effect/") && whole {
+                module_named(from[7..from.len()].clone())
+            } else {
+                Option<Module>.None
+            }
+            if m is .Some(module) { out.push(EffectName { module, local: l.t.bytes(local).to_vec() }) }
+        }
+    }
+    out
+}
+
+/// The name of a module's member: `succeed` for `Effect.succeed`.
+fn Linter.member_of(l: Linter, id: script.Id, module: Module) -> Option<str> {
+    let n = if l.t.kind(id) == .Instantiate { l.t.child(id, .Value) } else { id }
+    let o = l.t.child(n, .Value)
+    if l.t.kind(n) != .Dot || l.t.kind(o) != .Name || is_optional(l.t, n) || !l.effects.any({ e => e.module == module && e.local.view_of().eq(l.t.bytes(o)) }) {
+        return .None
+    }
+    member(l.t, n)
+}
+/// The same, for what a call calls.
+fn Linter.calls_of(l: Linter, id: script.Id, module: Module) -> Option<str> {
+    if l.t.kind(id) != .Call || is_optional(l.t, id) { return .None }
+    l.member_of(barer(l.t, l.t.child(id, .Callee)), module)
+}
+fn Linter.is_effect(l: Linter, id: script.Id, name: str) -> bool { l.calls_of(id, .Effect) is .Some(n) && n == name }
+
+// `_tag` by hand
+
+fn is_tag(t: script.Tree, id: script.Id) -> bool { !is_optional(t, id) && (member(t, id) ?? "") == "_tag" }
+
+/// Whether a node is inside a function given to `Effect.catch`, `catchAll` or `catchIf`.
+fn in_broad_handler(t: script.Tree, id: script.Id) -> bool {
+    let f = function_around(t, id)
+    while f.is_some() && !is_function_value(t, f) { f = function_around(t, f) }
+    let call = t.parent(f)
+    if !f.is_some() || !is_argument(t, call, f) { return false }
+    let c = t.child(call, .Callee)
+    let name = member(t, c) ?? ""
+    t.kind(c) == .Dot && t.is(t.child(c, .Value), "Effect") && !is_optional(t, c) && (name == "catch" || name == "catchAll" || name == "catchIf")
+}
+
+fn Linter.report_tag(mut l: Linter, id: script.Id, tag: script.Id, switches: bool) {
+    let owner = l.t.child(tag, .Value)
+    let reason = !is_optional(l.t, owner) && (member(l.t, owner) ?? "") == "reason"
+    if !in_broad_handler(l.t, id) {
+        l.report("anti-slop-effect/no-manual-tag-comparison", id, if switches { "This switches on `_tag`. A switch skips the exhaustiveness check Match provides. Fix: use `Match.value(value).pipe(Match.tagsExhaustive({ ... }))` or the tagged enum's `$$match` helper." } else { "This compares `_tag` by hand. A manual comparison skips the narrowing and exhaustiveness Match provides. Fix: use `Match.tag` or `Match.tags` for tagged-value branching, or `Predicate.isTagged` for a simple reusable predicate." })
+    } else {
+        l.report("anti-slop-effect/no-manual-effect-error-tag", id, if reason { "This broad Effect catch handler discriminates a tagged `reason` by hand. A manual check leaves the handled reason in the error channel type. Fix: use `Effect.catchReason` or `Effect.catchReasons`." } else { "This broad Effect catch handler discriminates a tagged error by hand. A manual `_tag` check leaves the handled error in the error channel type. Fix: use `Effect.catchTag` or `Effect.catchTags`." })
+    }
+}
+fn Linter.compared_tag(mut l: Linter, id: script.Id) {
+    if !is_equality(l.t, id) { return }
+    let (a, b) = (l.t.child(id, .Left), l.t.child(id, .Right))
+    if is_tag(l.t, a) && l.t.kind(b) == .Text {
+        l.report_tag(id, a, false)
+    } else if is_tag(l.t, b) && l.t.kind(a) == .Text {
+        l.report_tag(id, b, false)
+    }
+}
+fn Linter.switched_tag(mut l: Linter, id: script.Id) {
+    let on = l.t.child(id, .Test)
+    if is_tag(l.t, on) { l.report_tag(id, on, true) }
+}
+fn Linter.written_tag(mut l: Linter, id: script.Id) {
+    let call = l.t.parent(id)
+    if is_argument(l.t, call, id) {
+        let c = l.t.child(call, .Callee)
+        let name = member(l.t, c) ?? ""
+        if l.t.kind(c) == .Dot && l.t.is(l.t.child(c, .Value), "Match") && (name == "when" || name == "not") { return }
+    }
+    for p in l.t.children(id, .Item) {
+        if l.t.kind(p) == .Property && (key_name(l.t, p) ?? "") == "_tag" && l.t.kind(l.t.child(p, .Value)) == .Text {
+            l.report("anti-slop-effect/no-manual-tagged-construction", p, "This object literal writes `_tag` by hand. A literal skips the constructor's schema and can drift from the type. Fix: use the existing Schema tagged `.make`, the tagged class or error constructor, or the `Data.taggedEnum` variant constructor.")
+            return
+        }
+    }
+}
+fn Linter.declared_tag(mut l: Linter, id: script.Id) {
+    let k = l.t.child(id, .Key)
+    if l.t.is(k, "_tag") || l.t.says(k, "_tag") {
+        l.report("anti-slop-effect/no-manual-tagged-type", id, "This type declares `_tag` by hand. A separate tag declaration can drift from its constructor. Fix: define a tagged Schema or Data constructor and derive the type with `typeof X.Type`.")
+    }
+}
+
+fn Linter.tagged_predicate(mut l: Linter, id: script.Id) {
+    let given = l.t.children(id, .Param)
+    let c = l.t.child(id, .Callee)
+    let direct = is_member(l.t, c, "Predicate", "isTagged") && l.t.kind(c) == .Dot && given.len() == 2
+    let curried = l.t.kind(c) == .Call && is_member(l.t, l.t.child(c, .Callee), "Predicate", "isTagged") && l.t.count(c, .Param) == 1 && given.len() == 1
+    if !(direct || curried) || !in_broad_handler(l.t, id) { return }
+    let reason = l.t.kind(given[0]) == .Dot && (member(l.t, given[0]) ?? "") == "reason"
+    l.report("anti-slop-effect/prefer-tagged-error-handling", id, if reason { "A broad Effect catch checks a reason tag manually. Broad recovery obscures the handled reason variants. Fix: use `Effect.catchReason` or `Effect.catchReasons` for those variants." } else { "A broad Effect catch checks an error tag manually. Broad recovery obscures the handled error variants. Fix: use `Effect.catchTag` or `Effect.catchTags` for those variants." })
+}
+
+fn Linter.constructor_import(mut l: Linter, id: script.Id) {
+    let from = source_of(l.t, id)
+    if is_test_path(l.path) || !(from.starts_with("./") || from.starts_with("../")) { return }
+    for i in l.t.children(id, .Item) {
+        if l.t.kind(i) != .ImportName { continue }
+        let k = l.t.child(i, .Key)
+        let name = if l.t.quoted(k) is .Some(q) { std.text.from_utf8_lossy(q) } else { l.t.text(k) }
+        let fifth = source.at(name, 4)
+        if name.starts_with("make") && fifth >= 'A' && fifth <= 'Z' {
+            l.report("anti-slop-effect/no-service-constructor-imports", i, "Runtime code imports Effect service constructor \"$name\". Calling the constructor directly hides its requirements from the composition root. Fix: import the owning `Layer`, `yield*` the service from context, and let its requirements propagate to the composition root.")
+        }
+    }
+}
+
+// What functions give back
+
+/// The values a function returns: its body, or what each of its own `return`s holds.
+fn returned(t: script.Tree, f: script.Id) -> Vec<script.Id> {
+    let body = t.child(f, .Body)
+    if !body.is_some() { return [] }
+    if t.kind(body) != .Block { return [body] }
+    let out: Vec<script.Id> = []
+    let n = t.following(body, body)
+    while n.is_some() {
+        if t.kind(n) == .Return && t.child(n, .Value).is_some() { out.push(t.child(n, .Value)) }
+        n = if t.is_function(n) { t.passing(n, body) } else { t.following(n, body) }
+    }
+    out
+}
+
+/// What `.pipe(...)` is called on, or `NONE`.
+fn piped(t: script.Tree, id: script.Id) -> script.Id {
+    if t.kind(id) != .Call { return script.NONE }
+    let c = barer(t, t.child(id, .Callee))
+    if t.kind(c) == .Dot && (member(t, c) ?? "") == "pipe" { barer(t, t.child(c, .Value)) } else { script.NONE }
+}
+
+// A new error that forgets the old one
+
+/// Whether a handler takes no notice of the error it is given.
+fn Linter.ignores_error(l: Linter, f: script.Id) -> bool {
+    let p = l.t.child(f, .Param)
+    if !p.is_some() { return true }
+    let name = l.t.child(p, .Name)
+    if l.t.kind(name) != .Name || l.t.node(p).flags.rest || l.t.child(p, .Value).is_some() { return false }
+    if l.n.declared(name) is .Some(v) { l.n.variables[v].uses.is_empty() } else { false }
+}
+
+/// Whether a value is a newly made error: `new Failed(..)` or `Failed.make(..)`.
+fn Linter.makes_error(l: Linter, id: script.Id) -> bool {
+    let c = barer(l.t, l.t.child(id, .Callee))
+    if l.t.kind(id) == .New { return l.t.kind(c) == .Name || l.t.kind(c) == .Dot || l.t.kind(c) == .Index }
+    if l.t.kind(id) != .Call || l.t.kind(c) != .Dot || (member(l.t, c) ?? "") != "make" || is_optional(l.t, id) { return false }
+    let o = barer(l.t, l.t.child(c, .Value))
+    let owner = if l.t.kind(o) == .Name { l.t.text(o) } else if l.t.kind(o) == .Dot { member(l.t, o) ?? "" } else { "" }
+    let first = source.at(owner, 0)
+    if first < 'A' || first > 'Z' { return false }
+    ![Module.Context, Module.Effect, Module.Layer, Module.ManagedRuntime].any({ m => l.member_of(c, m).is_some() })
+}
+fn passes_cause(t: script.Tree, call: script.Id) -> bool {
+    for a in t.children(call, .Param) {
+        let o = barer(t, a)
+        if t.kind(o) == .Object && t.children(o, .Item).any({ p => t.kind(p) == .Spread || (!t.node(p).flags.computed && (key_name(t, p) ?? "") == "cause") }) {
+            return true
+        }
+    }
+    false
+}
+
+/// The errors a handler makes, in the order the rule meets them: what it returns first, then what it fails with inside.
+fn Linter.errors_made(l: Linter, f: script.Id) -> Vec<script.Id> {
+    let out: Vec<script.Id> = []
+    for r in returned(l.t, f) { l.consider_error(r, mut out) }
+    let body = l.t.child(f, .Body)
+    if !body.is_some() { return out }
+    let n = body
+    while n.is_some() {
+        if n != f && l.t.is_function(n) && !(l.t.kind(n) == .Function && l.is_generator_body(n)) { n = l.t.passing(n, body); continue }
+        if l.is_effect(n, "fail") { let a = l.t.child(n, .Param); if a.is_some() { l.consider_error(a, mut out) } }
+        if l.t.kind(n) == .Yield && l.t.node(n).flags.generator { l.consider_error(l.t.child(n, .Value), mut out) }
+        n = l.t.following(n, body)
+    }
+    out
+}
+fn Linter.consider_error(l: Linter, id: script.Id, mut out: Vec<script.Id>) {
+    let n = barer(l.t, id)
+    while l.t.kind(n) == .Yield && l.t.child(n, .Value).is_some() { n = barer(l.t, l.t.child(n, .Value)) }
+    if l.makes_error(n) && !out.contains(n) { out.push(n) }
+}
+/// Whether a function is the generator of an `Effect.gen` call.
+fn Linter.is_generator_body(l: Linter, f: script.Id) -> bool {
+    let call = l.t.parent(f)
+    is_function_value(l.t, f) && l.is_effect(call, "gen") && l.t.node(call).last == f
+}
+
+/// Whether a step before a handler already looks at the error, as `Effect.tapError(log)` does.
+fn Linter.looks_at_error(l: Linter, id: script.Id) -> bool {
+    let n = barer(l.t, id)
+    let name = l.calls_of(n, .Effect) ?? ""
+    if !one_of(name, ["tapError", "tapErrorCause", "tapCause", "tapErrorTag"]) { return false }
+    let given = l.t.children(n, .Param)
+    if given.is_empty() { return false }
+    let h = given[given.len() - 1]
+    if l.t.is_function(h) { return !l.ignores_error(h) }
+    (l.member_of(barer(l.t, h), .Effect) ?? "") == "logError"
+}
+
+fn Linter.lost_cause(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    let operator = l.calls_of(id, .Effect) ?? ""
+    if !one_of(operator, ["mapError", "catch", "catchAll", "catchCause", "orElse"]) { return }
+    let given = l.t.children(id, .Param)
+    if given.is_empty() { return }
+    let handler = given[given.len() - 1]
+    if !l.t.is_function(handler) || !l.ignores_error(handler) { return }
+    let made = [e for e in l.errors_made(handler) if !passes_cause(l.t, e)]
+    if made.is_empty() { return }
+    if given.len() > 1 { if l.looks_at_error(given[0]) { return } } else {
+        // The steps before this one in `x.pipe(a, b, here)`.
+        let pipe = l.t.parent(id)
+        if is_argument(l.t, pipe, id) {
+            for a in l.t.children(pipe, .Param) {
+                if a == id { break }
+                if l.looks_at_error(a) && piped(l.t, pipe).is_some() { return }
+                if l.looks_at_error(a) { return }
+            }
+            let r = piped(l.t, pipe)
+            while r.is_some() {
+                l.step()?
+                if l.looks_at_error(r) || l.t.children(r, .Param).any({ a => l.t.kind(r) == .Call && l.looks_at_error(a) }) { return }
+                r = piped(l.t, r)
+            }
+        }
+    }
+    let c = barer(l.t, l.t.child(made[0], .Callee))
+    let name = if l.t.kind(c) == .Dot || l.t.kind(c) == .Index { l.t.text(l.t.child(c, .Value)) } else { l.t.text(c) }
+    l.report("anti-slop-effect/require-cause-when-narrowing", made[0], "This Effect.$operator handler constructs $name without the original error. Dropping source context hides the failure. Fix: pass the handler parameter as `cause` or log it first with `Effect.tapError(Effect.logError)`.")
+}
+
+// Operations a trace cannot name
+
+/// What a name was given where it was declared: a function, or its first value.
+fn Linter.initial(l: Linter, id: script.Id) -> script.Id {
+    let .Some(d) = l.n.only(id) else { return script.NONE }
+    if d.means == .Function { d.node } else if d.means == .Variable { l.t.child(d.node, .Value) } else { script.NONE }
+}
+fn Linter.is_span(l: Linter, id: script.Id) -> bool {
+    let name = l.calls_of(id, .Effect) ?? ""
+    if name == "withSpan" { return true }
+    let k = l.t.kind(l.t.child(id, .Param))
+    name == "fn" && (k == .Text || k == .Template)
+}
+fn Linter.holds_span(mut l: Linter, id: script.Id, follow: bool) -> bool fails { source.TooMuch } {
+    let n = id
+    while n.is_some() {
+        l.step()?
+        if l.is_span(n) { return true }
+        if follow && l.t.kind(n) == .Call {
+            let c = barer(l.t, l.t.child(n, .Callee))
+            if l.t.kind(c) == .Name { let i = l.initial(c); if i.is_some() && l.holds_span(i, false)? { return true } }
+        }
+        n = l.t.following(n, id)
+    }
+    false
+}
+
+fn Linter.is_effect_value(mut l: Linter, id: script.Id) -> bool fails { source.TooMuch } {
+    let n = barer(l.t, id)
+    let r = piped(l.t, n)
+    while r.is_some() {
+        l.step()?
+        for a in l.t.children(n, .Param) {
+            let s = barer(l.t, a)
+            if l.calls_of(s, .Effect).is_some() || l.member_of(s, .Effect).is_some() { return true }
+        }
+        n = r
+        r = piped(l.t, n)
+    }
+    if l.calls_of(n, .Effect).is_some() { return true }
+    l.t.kind(n) == .Call && l.calls_of(barer(l.t, l.t.child(n, .Callee)), .Effect).is_some()
+}
+fn Linter.is_operation(mut l: Linter, id: script.Id) -> bool fails { source.TooMuch } {
+    if !l.t.is_function(id) { return l.is_effect_value(id)? }
+    for r in returned(l.t, id) { if l.is_effect_value(r)? { return true } }
+    false
+}
+
+/// The generator that builds a service: `Effect.gen(function* () { .. })`, perhaps returned by a function, perhaps piped on.
+fn Linter.builder(l: Linter, make: script.Id) -> script.Id {
+    let e = barer(l.t, make)
+    if is_function_value(l.t, e) { let r = returned(l.t, e); if r.is_empty() { return script.NONE }; e = barer(l.t, r[0]) }
+    while piped(l.t, e).is_some() { e = piped(l.t, e) }
+    if !l.is_effect(e, "gen") { return script.NONE }
+    let g = l.t.node(e).last
+    if l.t.kind(g) == .Function { g } else { script.NONE }
+}
+
+fn Linter.unnamed_operations(mut l: Linter, id: script.Id) fails { source.TooMuch } {
+    if is_test_path(l.path) || l.effects.is_empty() || !l.t.child(id, .Super).is_some() { return }
+    // `class Files extends Context.Service<..>()("Files", { make })`
+    let made = barer(l.t, l.t.child(id, .Super))
+    if l.t.kind(made) != .Call { return }
+    let factory = barer(l.t, l.t.child(made, .Callee))
+    if l.t.kind(factory) != .Call || (l.member_of(barer(l.t, l.t.child(factory, .Callee)), .Context) ?? "") != "Service" { return }
+    let makes: Vec<script.Id> = []
+    let given = l.t.children(made, .Param)
+    if given.len() > 1 {
+        let o = barer(l.t, given[1])
+        if l.t.kind(o) == .Object { let p = property(l.t, o, "make"); if p.is_some() { makes.push(property_value(l.t, p)) } }
+    }
+    for m in l.t.children(l.t.child(id, .Body), .Item) {
+        let x = l.t.node(m)
+        if (x.kind == .Field || x.kind == .Method) && x.flags.fixed && (key_name(l.t, m) ?? "") == "make" {
+            let v = if x.kind == .Method { m } else { l.t.child(m, .Value) }
+            if v.is_some() { makes.push(v) }
+        }
+    }
+    let service = if l.t.child(id, .Name).is_some() { l.t.text(l.t.child(id, .Name)) } else { "Service" }
+    for m in makes {
+        let g = l.builder(m)
+        if !g.is_some() { continue }
+        for r in returned(l.t, g) {
+            let o = barer(l.t, r)
+            if l.t.kind(o) == .Call {
+                let c = barer(l.t, l.t.child(o, .Callee))
+                let a = l.t.child(o, .Param)
+                if l.t.kind(c) == .Dot && (member(l.t, c) ?? "") == "of" && a.is_some() && l.t.kind(a) != .Spread { o = barer(l.t, a) }
+            }
+            if l.t.kind(o) == .Name { let i = l.initial(o); if i.is_some() && l.t.kind(i) != .Function { o = barer(l.t, i) } }
+            if l.t.kind(o) == .Object { l.unnamed_in(o, service)? }
+        }
+    }
+}
+fn Linter.unnamed_in(mut l: Linter, object: script.Id, service: str) fails { source.TooMuch } {
+    for p in l.t.children(object, .Item) {
+        if l.t.kind(p) != .Property || l.t.node(p).flags.computed { continue }
+        let v = barer(l.t, property_value(l.t, p))
+        if !l.is_operation(v)? {
+            if l.t.kind(v) != .Name { continue }
+            let i = l.initial(v)
+            if !i.is_some() { continue }
+            v = barer(l.t, i)
+            if !l.is_operation(v)? { continue }
+        }
+        if l.holds_span(v, true)? { continue }
+        let operation = l.t.text(l.t.child(p, .Key))
+        l.report("anti-slop-effect/require-operation-span", p, "Operation \"$operation\" of service \"$service\" has no span. Traces cannot identify this service operation. Fix: define it with `Effect.fn(\"$service.$operation\")` or add `Effect.withSpan(\"$service.$operation\")`.")
+    }
+}

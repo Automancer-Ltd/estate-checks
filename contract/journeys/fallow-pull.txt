@@ -1,0 +1,30 @@
+The job goes on.
+
+--- steps
+Check out the repository: actions/checkout, fetch-depth=0, persist-credentials=false
+Prepare pull request baseline
+Run Fallow
+
+--- outputs
+findings-count: 1
+report-dir: 
+
+--- log
+## Check out the repository
+## Prepare pull request baseline
+## Run Fallow
+::warning file=src/more.ts,line=1,title=Fallow (warning only)%3A unused_files::unused files: src/more.ts
+Fallow: 1 finding(s) introduced by this pull request.
+fallow-count=1
+
+--- summary
+## Estate Checks: Fallow
+
+Dead code, duplication and complexity from [fallow](https://github.com/fallow-rs/fallow). **Warning only; this never blocks.**
+
+:warning: **Warning only:** 1 finding(s) that this pull request introduces. This does not fail the job.
+
+| Category | Findings |
+|---|---|
+| `unused_files` | 1 |
+

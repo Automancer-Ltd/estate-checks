@@ -1,0 +1,2 @@
+/// Which commands a shell script runs, and with which options. Every check that asks what a line does asks this.
+Package { name: "shell", deps: [Dep { name: "source" }, Dep { name: "paths" }], caps: [], test_deps: [Dep { name: "verify", source: .Blood }] }

@@ -1,0 +1,574 @@
+// Whole answers, kept word for word in `contract/journeys`: what fails, which steps ran, the outputs, the log and the summary.
+namespace journeys
+
+const CLEAN_WORKFLOW: str = "on: pull_request\nconcurrency: { group: ci }\njobs:\n  check:\n    runs-on: self-hosted\n    timeout-minutes: 20\n    steps:\n      - run: echo ok\n"
+const BAD_WORKFLOW: str = "on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: curl https://example.invalid\n"
+
+/// One call with no time limit in each language, and something for each engine to find.
+fn faulty() -> Vec<(str, str)> {
+    [
+        ("package.json", "{\"name\":\"t\",\"version\":\"1.0.0\",\"main\":\"src/index.ts\"}\n"), (".fallowrc.json", "{}\n"),
+        ("src/index.ts", "import { a } from \"./a\"\nexport const used = a(1)\nfetch(\"https://example.invalid\")\n"), ("src/a.ts", "export const a = (x: number) => x + 1\nexport const unused = 1\n"),
+        ("src/dead.ts", "export const dead = 1\ndebugger\n"), ("ops/call.py", "import requests\nrequests.get(\"https://example.invalid\")\n"), ("ops/call.sh", "curl https://example.invalid\n"),
+        ("ops/tool", "#!/bin/sh\nwget https://example.invalid\n"), ("app/main.blood", "namespace app\nfn f() needs { std.sys.Process } { let r = std.sys.Process.run(std.sys.command(\"make\")) }\n"), ("app/package.blood", "Package { name: \"app\" }\n"),
+        (".github/workflows/ci.yml", BAD_WORKFLOW.clone()),
+    ]
+}
+/// Nothing for anybody to find.
+fn spotless() -> Vec<(str, str)> { [("src/a.ts", "export const a = (x: number) => x + 1\n"), (".github/workflows/ci.yml", CLEAN_WORKFLOW.clone())] }
+
+// The checks
+
+test "a push: everything there is, counted" {
+    provide { std.sys.Host } {
+        let w = World.new("push", faulty(), [], "chmod +x ops/tool")?
+        assert is_kept("push", w.run(Caller { event_name: "push", event: PUSH })?)?
+        // Only the default branch keeps fallow's report.
+        let o = w.run(Caller { event_name: "push", event: PUSH.replace("\"main\"", "\"trunk\"") })?
+        assert o.output("fallow-findings-count") != "0" && !o.ran.any({ r => r.contains("upload-artifact") })
+    }
+}
+
+test "a pull request: only what it adds" {
+    provide { std.sys.Host } {
+        let change: Vec<(str, str)> = [
+            // The call that was there moves down, a new one comes, and so does the same once more.
+            ("src/index.ts", "import { a } from \"./a\"\n// moved\nexport const used = a(1)\nfetch(\"https://example.invalid\")\nfetch(\"https://example.invalid/new\")\nfetch(\"https://example.invalid\")\ndebugger\n"),
+            ("src/more.ts", "export const more = 1\n"),
+        ]
+        // A file that only moves brings nothing new.
+        let w = World.new("pull", faulty(), change, "git mv ops/call.py ops/moved.py")?
+        assert is_kept("pull", w.run(Caller { event: w.pull() })?)?
+    }
+}
+
+/// Files that tools obey or believe when they find them: settings that switch lint off, lists of what to pass over, and a cache. `.gitignore` is
+/// not here: fallow obeys it, and the repository's own `.fallowrc.json`.
+const FORGED: str = "printf '* -diff\\n*.ts binary\\n*.blood binary\\n' > .gitattributes
+for f in .eslintignore .oxlintignore .semgrepignore; do echo '*' > $$f; done
+echo '{\"rules\":{\"no-debugger\":\"off\"},\"ignorePatterns\":[\"**\"]}' > .oxlintrc.json; cp .oxlintrc.json src/.oxlintrc.json
+echo '{\"cache\":{\"dir\":\".fallow\"}}' > .fallowrc.json
+mkdir -p .fallow/cache; for f in cache graph-cache churn cache/audit-base; do echo forged > .fallow/$$f.bin; done
+git add -f .gitattributes .eslintignore .oxlintignore .semgrepignore .oxlintrc.json src/.oxlintrc.json .fallowrc.json .fallow"
+
+test "nothing that a pull request brings along hides what it adds, and none of it is touched" {
+    provide { std.sys.Host } {
+        let change: Vec<(str, str)> = [
+            ("src/index.ts", "import { a } from \"./a\"\nexport const used = a(1)\nfetch(\"https://example.invalid\")\nfetch(\"https://example.invalid/new\")\ndebugger\n"),
+            ("src/dead2.ts", "export const dead2 = 1\n"),
+            ("app/more.blood", "namespace app\nfn g() needs { std.sys.Process } { let r = std.sys.Process.run(std.sys.command(\"make\")) }\n"),
+        ]
+        // A zero byte makes git take a file for no text.
+        let zero = "printf '// \\0\\ndebugger\\n' > src/zero.ts"
+        let counts: Vec<str> = []
+        for (name, script) in [("unforged", zero.clone()), ("forged", "$zero\n$FORGED")] {
+            let w = World.new(name, faulty(), change, script)?
+            let o = w.run(Caller { event: w.pull() })?
+            counts.push(std.text.join([o.output(k) for k in ["findings-count", "lint-findings-count", "fallow-findings-count", "blood-findings-count"]], " "))
+        }
+        assert counts[0] == counts[1]
+        assert counts[0].starts_with("1 2 ") && counts[0].ends_with(" 1")
+    }
+}
+
+/// One new finding of each kind in a file with this name.
+fn found_in(name: str) -> Vec<(str, str)> {
+    [
+        ("src/$name.ts", "fetch(\"https://example.invalid\")\ndebugger\n"),
+        ("ops/$name.sh", "curl https://example.invalid\n"),
+        ("app/$name.blood", "namespace app\nfn g() needs { std.sys.Process } { let r = std.sys.Process.run(std.sys.command(\"make\")) }\n"),
+    ]
+}
+test "a new finding counts whatever the file is called, one name at a time" {
+    provide { std.sys.Host } {
+        // Git writes most of these in quotes, with its own marks for what is in them.
+        for name in ["été 日本", "a \"b\"", "a\\b", "a\tb", "a\nb", " a ", "-a", "b/c", "a => b", "{a,b}", "$$a", ":(top)a", "*", "[a]"] {
+            let w = World.new("names", spotless(), found_in(name), "")?
+            let o = w.run(Caller { event: w.pull(), inputs: [("check-fallow", "false")] })?
+            assert "$name: ${o.output("findings-count")} ${o.output("lint-findings-count")} ${o.output("blood-findings-count")}" == "$name: 2 1 1"
+        }
+    }
+}
+
+test "a file that moves with a small change brings only what the change adds" {
+    provide { std.sys.Host } {
+        let lines = std.text.repeat("export {}\n", 20)
+        let blood = "namespace app\nfn g() needs { std.sys.Process } { let r = std.sys.Process.run(std.sys.command(\"make\")) }\n${std.text.repeat("// more\n", 20)}"
+        let before: Vec<(str, str)> = [
+            ("src/old.ts", "fetch(\"https://example.invalid/old\")\ndebugger\n$lines"), ("ops/old.sh", "curl https://example.invalid/old\n${std.text.repeat("true\n", 20)}"), ("app/old.blood", blood.clone()),
+        ]
+        let after = "git mv src/old.ts 'src/nëw.ts'; git mv ops/old.sh 'ops/n\"ew.sh'; git mv app/old.blood 'app/n ew.blood'
+printf 'fetch(\"https://example.invalid/new\")\\ndebugger\\n' >> 'src/nëw.ts'; echo 'curl https://example.invalid/new' >> 'ops/n\"ew.sh'
+echo 'fn h() needs { std.sys.Process } { let r = std.sys.Process.run(std.sys.command(\"new\")) }' >> 'app/n ew.blood'"
+        for (name, script, want) in [("moved-only", after.split("\n")[0].clone(), "0 0 0"), ("moved-and-changed", after, "2 1 1")] {
+            let w = World.new(name, before, [], script)?
+            let o = w.run(Caller { event: w.pull(), inputs: [("check-fallow", "false")] })?
+            assert "$name: ${o.output("findings-count")} ${o.output("lint-findings-count")} ${o.output("blood-findings-count")}" == "$name: $want"
+        }
+    }
+}
+
+/// A large script, whose first line is a call.
+const LARGE: str = "(echo 'curl https://example.invalid'; seq 1 200000 | sed 's/^/# /') > big.sh"
+
+test "which files are read: ordinary ones of ours, however large and whatever they are called" {
+    provide { std.sys.Host } {
+        let call = "curl https://example.invalid\n"
+        let files: Vec<(str, str)> = [(p.clone(), call.clone()) for p in ["one.sh", "é ü.sh", "deep/er/two.bash", "build/a.sh", "vendor/a.sh", "x/node_modules/a.sh", "tests/a.sh"]]
+        files.push((".github/workflows/a.yaml", BAD_WORKFLOW.clone()))
+        // It keeps the token for a script that pushes, which is a link.
+        files.push((".github/workflows/b.yaml", CLEAN_WORKFLOW.replace("run: echo ok", "uses: actions/checkout@v4\n      - run: ./push.sh")))
+        files.push(("push.txt", "git push origin HEAD\n"))
+        let w = World.new("files", files, [], "$LARGE; printf '#!/bin/sh\\ncurl https://example.invalid\\n' | tee tool.old > note.old; chmod +x tool.old; ln -s one.sh link.sh; ln -s push.txt push.sh; printf '(%.0s' $$(seq 700) > deep.ts")?
+        assert is_kept("files", w.run(Caller { event_name: "push", event: PUSH, inputs: [("check-lint", "false")] })?)?
+    }
+}
+
+/// Bash that writes the largest things somebody can commit: brackets 100,000 deep, a line of 40 MB, and text that is not UTF-8.
+const GIANTS: str = "many() { head -c $$2 /dev/zero | tr '\\0' \"$$1\"; }
+(echo 'fetch(\"https://example.invalid\")'; printf 'const v = '; many '[' 100000; many ']' 100000) > deep.ts
+(printf 'import requests\\nrequests.get(\"https://example.invalid\")\\nv = '; many '(' 100000; many ')' 100000) > deep.py
+(printf 'namespace a\\nfn f() { let r = std.sys.Process.run(std.sys.command(\"make\")) }\\nconst V: u64 = '; many '(' 100000; many ')' 100000) > deep.blood
+(printf 'echo '; many x 40000000; printf '\\ncurl https://example.invalid\\n') > long.sh
+for e in py sh blood; do echo 'curl https://example.invalid' | iconv -f UTF-8 -t UTF-16LE > wide.$$e; done
+printf 'curl https://example.invalid # \\351\\n' > latin.sh"
+
+test "the largest and strangest files are read, or named as not read" {
+    provide { std.sys.Host } {
+        let w = World.new("giants", [("a.txt", "Words\n")], [], GIANTS)?
+        assert is_kept("giants", w.run(Caller { event_name: "push", event: PUSH })?)?
+    }
+}
+
+test "a file or folder that nobody may look into is named, and the gate fails for it" {
+    provide { std.sys.Host } {
+        let files: Vec<(str, str)> = [("a.sh", "true\n"), ("shut/b.sh", "true\n"), ("shut/b.ts", "export {}\n"), (".github/workflows/ci.yml", CLEAN_WORKFLOW.clone())]
+        let w = World.new("locked", files.clone(), [], "")?
+        let _ = w.sh("cd work && chmod 000 a.sh shut .github/workflows/ci.yml")?
+        assert is_kept("locked", w.run(Caller { event_name: "push", event: PUSH })?)?
+        let g = World.new("locked-folder", files, [], "")?
+        let _ = g.sh("cd work && chmod 000 .github/workflows")?
+        assert is_kept("locked-folder", g.run(Caller { event_name: "push", event: PUSH, inputs: [("check-lint", "false")] })?)?
+    }
+}
+
+test "a comparison follows files that moved, changed kind, or could not be read before" {
+    provide { std.sys.Host } {
+        let old = "echo 1\necho 2\necho 3\necho 4\necho 5\ncurl https://example.invalid/old\n"
+        let before: Vec<(str, str)> = [("old.sh", old.clone()), ("bad.ts", "const = = 1\n"), ("a.ts", "debugger\nexport const a = 1\n")]
+        let change: Vec<(str, str)> = [("new.sh", "${old}curl https://example.invalid/new\n"), ("kind.new", "curl https://example.invalid\n"), ("bad.ts", "fetch(\"https://example.invalid\")\n"), ("a.ts", "debugger\nexport const a = 2\n")]
+        // `kind.sh` starts as a link, and ends as a file.
+        let w = World.new("moved", before, [], "ln -s old.sh kind.sh")?
+        w.base = w.commit("link")?
+        let _ = w.sh("cd work && git mv old.sh new.sh")?
+        w.write(change)?
+        let _ = w.sh("cd work && mv kind.new kind.sh")?
+        let _ = w.commit("moved")?
+        let o = w.run(Caller { event: w.pull() })?
+        assert is_kept("moved", o)?
+        // The old `debugger` is in a changed file, and on a line nobody touched.
+        assert o.output("findings-count") == "3" && o.output("lint-findings-count") == "0"
+    }
+}
+
+test "every file is linted, however many there are" {
+    provide { std.sys.Host } {
+        let w = World.new("many-files", [("a.ts", "export const a = 1\n")], [], "for i in $$(seq 450); do echo debugger > z$$i.ts; done")?
+        assert w.run(Caller { event_name: "push", event: PUSH, inputs: [("exclude-paths", "z1.ts")] })?.output("lint-findings-count") == "449"
+    }
+}
+
+test "each kind of JavaScript file is read as what it is, and bundles are not read by our rules" {
+    provide { std.sys.Host } {
+        let ours = "export const r = Reflect.get({ a: 1 }, \"a\")\n"
+        let files: Vec<(str, str)> = [
+            ("a.js", ours.clone()), ("b.min.js", ours.clone()), ("casts.mts", "export const n = <const>\"n\"\n"), ("casts.cts", "export const n = <const>\"n\"\n"), ("casts.ts", "export const n = <const>\"n\"\n"),
+            ("view.tsx", "export const V = () => <div>text</div>\n"), ("view.jsx", "export const V = () => <div>text</div>\n"), ("generic.ts", "export const id = <T>(x: T) => x\n"),
+        ]
+        let w = World.new("kinds", files, [], "(printf '$$OURS'; seq 1 650000 | sed 's/^/\\/\\/ /') > large.js".replace("$$OURS", ours.replace("\n", "\\n")))?
+        assert is_kept("kinds", w.run(Caller { event_name: "push", event: PUSH })?)?
+        let b = World.new("blood-alone", [("app/package.blood", "Package { name: \"app\" }\n")], [], "")?
+        assert b.run(Caller { event_name: "push", event: PUSH })?.output("blood-findings-count") == "1"
+    }
+}
+
+test "one command runs every check on a folder, and its exit code says whether a step would fail" {
+    provide { std.sys.Host } {
+        let tools = std.sys.Env.var("JOURNEYS_TOOLS") ?? "/tmp/journeys-tools"
+        let unbounded = CLEAN_WORKFLOW.replace("    timeout-minutes: 20\n", "").replace("echo ok", "npm ci")
+        for (text, code) in [(CLEAN_WORKFLOW.clone(), "0"), (unbounded, "1")] {
+            let w = World.new("by-hand", [(".github/workflows/ci.yml", text.clone()), ("a.sh", "curl https://example.invalid\n"), ("package.json", "{}\n"), (".fallowrc.json", "{}\n"), ("src/a.ts", "export const a = 1\n")], [], "")?
+            for (from, folder) in [(".", "work"), (".", "\"$$PWD/work\""), ("work", "."), ("work", "")] {
+                let said = w.sh("mkdir -p t; export RUNNER_TEMP=\"$$PWD/t\" RUNNER_TOOL_CACHE=\"$tools\"; cd $from; ${w.release}/bin/Linux-* check $folder && echo code 0 || echo code $$?")?
+                assert said.contains("Total findings: 1\n") && said.contains("across 1 workflow file(s)") && !said.contains("could not run") && !said.contains("fallow-count=0") && said.ends_with("code $code\n")
+            }
+        }
+        // What only GitHub knows can be told.
+        let named = World.new("by-hand", [(".github/workflows/ci.yml", CLEAN_WORKFLOW.replace("self-hosted", "ubuntu-latest"))], [], "")?
+        let ask = "${named.release}/bin/Linux-* check work"
+        assert named.sh(ask)?.contains("workflow-standards-count=0\n") && named.sh("REPO_OWNER=made $ask")?.contains("workflow-standards-count=1\n")
+        let w = World.new("by-hand", [], [], "")?
+        for (asked, code) in [("--help", 0u64), ("-h", 0u64), ("help", 0u64), ("", 2u64), ("chekc", 2u64)] {
+            assert "$asked: ${w.sh("${w.release}/bin/Linux-* $asked || echo code $$?")?}" == "$asked: estate-checks check [folder] [base commit]\n${if code == 0 { "" } else { "code $code\n" }}"
+        }
+    }
+}
+
+test "a check that is started below the top of a checkout answers for the whole change" {
+    provide { std.sys.Host } {
+        let before = spotless()
+        before.push(("web/deep/a.ts", "export const a = 1\n"))
+        let w = World.new("below", before, telling(), "")?
+        let whole = w.asks("ask work | steady")?
+        assert is_silent(if whole.contains("new.sh") && whole.contains("bad.yml") { "" } else { whole.clone() })
+        for below in ["work/web", "work/web/deep", "work/ops"] { assert "$below: ${w.asks("ask $below | steady")?}" == "$below: $whole" }
+    }
+}
+
+test "a pull request with no base is not a clean one" {
+    provide { std.sys.Host } {
+        let w = World.new("baseless", spotless(), [("a.sh", "curl https://example.invalid\n")], "")?
+        assert is_kept("baseless", w.run(Caller { event: "{\"pull_request\":{\"number\":3}}" })?)?
+    }
+}
+
+test "a pull request with nothing wrong" {
+    provide { std.sys.Host } {
+        let w = World.new("clean", spotless(), [("src/b.ts", "export const b = 1\n")], "")?
+        assert is_kept("clean", w.run(Caller { event: w.pull(), inputs: [("fail-on-findings", "true")] })?)?
+    }
+}
+
+test "a strict caller's job fails for a finding, a file nobody could read, and a check that could not run" {
+    provide { std.sys.Host } {
+        let bad = World.new("strict", spotless(), [("a.sh", "curl https://example.invalid\n")], "")?
+        assert is_kept("strict", bad.run(Caller { event: bad.pull(), inputs: [("fail-on-findings", "true")] })?)?
+
+        let broken = World.new("unread", spotless(), [("a.py", "def f(:\n"), ("b.ts", "const = = 1\n"), (".github/workflows/x.yml", "a: [\n")], "")?
+        assert is_kept("unread-strict", broken.run(Caller { event: broken.pull(), inputs: [("fail-on-findings", "true"), ("check-installs", "false")] })?)?
+        let w = World.new("unread", spotless(), [("a.py", "def f(:\n"), ("b.ts", "const = = 1\n"), (".github/workflows/x.yml", "a: [\n")], "")?
+        assert is_kept("unread", w.run(Caller { event: w.pull() })?)?
+
+        for (name, inputs) in [("rules-path", ("rules-path", "rules.yml")), ("no-base", ("baseline-commit", "0000000000000000000000000000000000000000"))] {
+            let a = World.new(name, spotless(), [], "")?
+            assert is_kept(name, a.run(Caller { event: a.pull(), inputs: [inputs.clone()] })?)?
+            let b = World.new(name, spotless(), [], "")?
+            assert b.run(Caller { event: b.pull(), inputs: [inputs.clone(), ("fail-on-findings", "true")] })?.failed
+        }
+    }
+}
+
+test "each way to say that a finding is meant is heard through the action, and only for its own rule" {
+    provide { std.sys.Host } {
+        let call = "fetch(\"https://example.invalid\")"
+        let step = CLEAN_WORKFLOW.replace("    steps:\n", "    steps:\n      - uses: actions/checkout@v4\n")
+        for (path, text, count, left) in [
+            ("a.ts", "$call\n", "findings-count", "1"),
+            ("a.ts", "$call // nosemgrep\n", "findings-count", "0"),
+            ("a.ts", "// nosemgrep: fetch-no-signal - it is meant to wait\n$call\n", "findings-count", "0"),
+            ("a.ts", "$call // nosemgrep: axios-no-timeout - another rule\n", "findings-count", "1"),
+            (CI, step.clone(), "workflow-warnings-count", "1"),
+            (CI, step.replace("      - uses", "      # estate-checks-allow: checkout-persists-credentials a reason\n      - uses"), "workflow-warnings-count", "0"),
+            (CI, step.replace("      - uses", "      # estate-checks-allow: pr-job-fanout a reason\n      - uses"), "workflow-warnings-count", "1"),
+            ("a.ts", "debugger\n", "lint-findings-count", "1"),
+            ("a.ts", "debugger // oxlint-disable-line no-debugger -- a reason\n", "lint-findings-count", "0"),
+            ("a.ts", "// eslint-disable-next-line no-debugger -- a reason\ndebugger\n", "lint-findings-count", "0"),
+            ("a.ts", "// eslint-disable-next-line no-empty -- another rule\ndebugger\n", "lint-findings-count", "1"),
+        ] {
+            let w = World.new("silence", [(path.clone(), text.clone())], [], "")?
+            let o = w.run(Caller { event_name: "push", event: PUSH })?
+            assert "$path $text $count ${o.output(count)}" == "$path $text $count $left"
+        }
+    }
+}
+
+test "more findings than GitHub shows are all counted, and said to be" {
+    provide { std.sys.Host } {
+        let w = World.new("many", spotless(), [("m.ts", std.text.repeat("debugger\nfetch(\"https://example.invalid\")\n", 12)), ("docs/readme.md", "Words\n")], "")?
+        assert is_kept("many", w.run(Caller { event: w.pull() })?)?
+    }
+}
+
+test "a push that names a commit nobody has is scanned whole, and says so" {
+    provide { std.sys.Host } {
+        let w = World.new("push-from-nowhere", [("a.ts", "fetch(\"https://example.invalid\")\n")], [], "")?
+        assert is_kept("push-from-nowhere", w.run(Caller { event_name: "push", event: PUSH, inputs: [("baseline-commit", "0000000000000000000000000000000000000000")] })?)?
+    }
+}
+
+test "every check can be switched off, and the inputs reach the check they are for" {
+    provide { std.sys.Host } {
+        let w = World.new("off", faulty(), [], "")?
+        let off = ["check-workflows", "check-installs", "check-lint", "check-fallow", "check-blood"]
+        assert is_kept("off", w.run(Caller { event_name: "push", event: PUSH, inputs: [(o.clone(), "false") for o in off] })?)?
+
+        let e = World.new("exclude", [("server/a.ts", "fetch(\"https://example.invalid\")\ndebugger\n"), ("web/a.ts", "fetch(\"https://example.invalid\")\n"), ("web/a.test.ts", "fetch(\"https://example.invalid\")\n")], [], "")?
+        assert is_kept("exclude", e.run(Caller { event_name: "push", event: PUSH, inputs: [("exclude-paths", "server/**"), ("exclude-test-paths", ""), ("semgrep-version", "1.2.3")] })?)?
+    }
+}
+
+test "an install with no time limit fails the job, and so does an allowlist nobody can read" {
+    provide { std.sys.Host } {
+        let step = CLEAN_WORKFLOW.replace("    timeout-minutes: 20\n", "").replace("echo ok", "npm ci")
+        let w = World.new("install", [(".github/workflows/ci.yml", step.clone())], [], "")?
+        assert is_kept("install", w.run(Caller { event_name: "push", event: PUSH })?)?
+
+        let a = World.new("install-allowed", [(".github/workflows/ci.yml", step.clone())], [], "")?
+        a.spoil("printf '$REPOSITORY\\t.github/workflows/ci.yml\\tcheck\\ta reason\\n' >> install-timeout-allowlist.tsv")?
+        let allowed = a.run(Caller { event_name: "push", event: PUSH })?
+        assert !allowed.failed && allowed.output("install-timeout-count") == "0"
+
+        let d = World.new("install-damaged", spotless(), [], "")?
+        d.spoil("printf 'a row with no reason\\n' >> install-timeout-allowlist.tsv")?
+        assert is_kept("install-damaged", d.run(Caller { event_name: "push", event: PUSH })?)?
+        let g = World.new("install-gone", spotless(), [], "")?
+        g.spoil("rm install-timeout-allowlist.tsv")?
+        assert g.run(Caller { event_name: "push", event: PUSH })?.failed
+    }
+}
+
+// Blood code
+
+/// A project of four packages, of which its workspace names three, and `more` files. Each fault has a twin that is right.
+fn blood_project(more: [(str, str)]) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [
+        ("workspace.blood", "Workspace { members: [\"shop\", \"pkg/*\"], toolchain: \"0.0.20\" }\n"),
+        ("shop/package.blood", "Package { name: \"shop\", deps: [Dep { name: \"till\" }], test_deps: [Dep { name: \"fakes\" }] }\n"),
+        ("shop/shop.blood", "namespace shop\npub fn total() -> u64 { till.sum() }\n"), ("shop/shop_tests.blood", "namespace shop\ntest \"a total\" { assert total() == fakes.sum() }\n"),
+        ("pkg/till/package.blood", "Package { name: \"till\" }\n"), ("pkg/till/till.blood", "namespace till\npub fn sum() -> u64 { 1 }\n"),
+        ("pkg/fakes/package.blood", "Package { name: \"fakes\" }\n"), ("pkg/fakes/fakes.blood", "namespace fakes\npub fn sum() -> u64 { 1 }\n"),
+        ("trials/one/package.blood", "Package { name: \"one\" }\n"), ("trials/one/one.blood", "namespace one\npub fn one() -> u64 { 1 }\n"),
+    ]
+    for f in more { out.push(f.clone()) }
+    out
+}
+const LONE_TEST: (str, str) = ("trials/one/one_tests.blood", "namespace one\ntest \"never run\" { assert one() == 2 }\ntest \"nor this\" { assert one() == 3 }\n")
+
+test "Blood code: tests that nothing runs and a package that is not listed fail the job, and a reason beside them excuses them" {
+    provide { std.sys.Host } {
+        let push = Caller { event_name: "push", event: PUSH }
+        assert is_kept("blood-clean", World.new("blood-clean", blood_project([]), [], "")?.run(push.clone())?)?
+        let bad = World.new("blood", blood_project([LONE_TEST, ("shop/more.blood", "namespace shop\n// estate-checks-allow: blood-package-unlisted\nfn left() -> u64 { fakes.sum() }\nfn right() -> u64 { fakes.sum() }\n")]), [], "")?
+        assert is_kept("blood", bad.run(push.clone())?)?
+        // The same on a pull request that has nothing to do with it.
+        assert bad.run(Caller { event: bad.pull() })?.failed
+        let meant = World.new("blood-meant", blood_project([
+            LONE_TEST, ("trials/one/package.blood", "// estate-checks-allow: blood-tests-never-run - a copy, and it is tested where it comes from\nPackage { name: \"one\" }\n"),
+            ("shop/more.blood", "namespace shop\nfn left() -> u64 { fakes.sum() } // estate-checks-allow: blood-package-unlisted - only a trial\n"),
+        ]), [], "")?
+        assert is_kept("blood-meant", meant.run(push.clone())?)?
+    }
+}
+
+test "a Blood package outside its workspace is tested when it is a project of its own, or a script or workflow tests it by name" {
+    provide { std.sys.Host } {
+        let push = Caller { event_name: "push", event: PUSH }
+        let n: u64 = 0
+        for (path, text, fails) in [
+            ("trials/one/workspace.blood", "Workspace { members: [\".\"], toolchain: \"0.0.20\" }\n", false),
+            ("ci.sh", "cd trials/one\nblood test\n", false),
+            ("ci.sh", "for d in trials/*; do (cd \"$$d\" && blood test); done\n", false),
+            ("Makefile", "test:\n\tcd ./trials/one && blood test\n", false),
+            ("trials/one/Dockerfile", "FROM scratch\nCOPY . .\nRUN blood pkg fetch && blood test --release\n", false),
+            ("ops/Dockerfile", "COPY trials/one /src\nRUN blood test\n", false),
+            ("ops/Dockerfile", "COPY . /src\nRUN blood test\n", true),
+            ("workspace.blood", "// estate-checks-allow: blood-tests-never-run trials/one - a copy, tested where it comes from\nWorkspace { members: [\"shop\", \"pkg/*\"], toolchain: \"0.0.20\" }\n", false),
+            ("workspace.blood", "// estate-checks-allow: blood-tests-never-run trials/one\nWorkspace { members: [\"shop\", \"pkg/*\"], toolchain: \"0.0.20\" }\n", true),
+            ("workspace.blood", "// estate-checks-allow: blood-tests-never-run trials/two - another\nWorkspace { members: [\"shop\", \"pkg/*\"], toolchain: \"0.0.20\" }\n", true),
+            ("ci.sh", "cd trials/one-more\nblood test\n", true),
+            ("ci.sh", "# cd trials/one\nblood test\n", true),
+            ("ci.sh", "cd trials/one\nblood check\n", true),
+            ("README.md", "cd trials/one\nblood test\n", true),
+        ] {
+            n += 1
+            let w = World.new("blood-lone-$n", blood_project([LONE_TEST, (path.clone(), text.clone())]), [], "")?
+            assert "$path $text ${w.run(push.clone())?.failed}" == "$path $text $fails"
+        }
+    }
+}
+
+test "Blood code that cannot be looked at" {
+    provide { std.sys.Host } {
+        let push = Caller { event_name: "push", event: PUSH }
+        let broken = World.new("blood-broken", blood_project([("shop/broken.blood", "fn a( {\n"), ("pkg/till/package.blood", "Package {\n")]), [], "")?
+        assert is_kept("blood-broken", broken.run(push.clone())?)?
+        // No history to compare with, and no git at all: the second is known to matter only where there is Blood.
+        for (name, files, fails) in [("blood-no-git", blood_project([]), true), ("no-blood-no-git", spotless(), false)] {
+            let w = World.new(name, files, [], "")?
+            let _ = w.sh("rm -r work/.git")?
+            assert w.run(push.clone())?.failed == fails
+        }
+    }
+}
+
+// Strangers
+
+/// What the runner would obey in a log.
+fn commands(log: str) -> Vec<str> { [l.clone() for l in log.lines() if l.trim_start().starts_with("::")] }
+
+test "no name or text in a repository can give the runner an order" {
+    provide { std.sys.Host } {
+        let call = "fetch(\"https://example.invalid\")\ndebugger\n"
+        let w = World.new("hostile", [("a.ts", "\n")], [
+            ("x\n::error::one.ts", call.clone()), ("y%0A::error::two.ts", call.clone()), ("z,line=9,title=t::three.ts", call.clone()), ("`|<b>four.ts", call.clone()), ("--help.ts", call.clone()), ("\"five\".ts", call.clone()),
+            (".github/workflows/a\n::error::six.yml", "on: push\njobs:\n  \"j\\n::error::seven [a](https://example.invalid) ![b](c) <img src=x> `|\":\n    runs-on: ubuntu-latest\n    steps: [{ run: npm ci }]\n"),
+        ], "")?
+        let o = w.run(Caller { event: w.pull() })?
+        assert is_kept("hostile", o)?
+        for c in commands(o.log) { assert c.starts_with("::warning ") || c.starts_with("::error file=.github/workflows/a%0A") || c.starts_with("::error title=Install timeouts::") || c.starts_with("::add-mask::") }
+        for l in o.summary.lines() { assert !l.starts_with("::") }
+    }
+}
+
+// When something is missing or dies
+
+test "with no program every step says so, and none fails the job where it has nothing to guard" {
+    provide { std.sys.Host } {
+        let ways: Vec<(str, str)> = [("no-program", "rm bin/*"), ("source-only", "rm -r bin"), ("dead-program", "for f in bin/*; do printf '#!/bin/sh\\nkill -KILL $$$$\\n' > $$f; done"), ("not-a-program", "for f in bin/*; do head -c 100000 $$f > x; cat x > $$f; done; rm x")]
+        for (name, how) in ways {
+            let w = World.new(name, spotless(), [], "")?
+            w.spoil(how)?
+            assert is_kept(name, w.run(Caller { event: w.pull() })?)?
+            // A strict caller asked for its job to fail when the calls are not checked.
+            let s = World.new(name, spotless(), [], "")?
+            s.spoil(how)?
+            let o = s.run(Caller { event: s.pull(), inputs: [("fail-on-findings", "true")] })?
+            // Every step after the first that fails still runs, and says that it could not.
+            assert o.failed && o.ran.len() == 7
+            let t = World.new(name, spotless(), [], "")?
+            t.spoil(how)?
+            let tier = t.run(Caller { action: "tier", event: t.pull() })?
+            assert !tier.failed && tier.output("tier") == "standard" && tier.log.contains("::warning title=ci-tier::")
+        }
+    }
+}
+
+test "oxlint and fallow that cannot be fetched, or are not themselves, are never run and never look clean" {
+    provide { std.sys.Host } {
+        for (name, curl) in [("fetch-fails", "echo 'curl: (6) Could not resolve host' >&2; exit 6"), ("fetch-wrong", "head -c 3000 /dev/zero"), ("fetch-other", "head -c 6982487 /dev/zero")] {
+            let w = World.new(name, faulty(), [], "")?
+            // A tool cache of its own, so that it has to fetch.
+            assert is_kept(name, w.run(Caller { event_name: "push", event: PUSH, env: ["RUNNER_TOOL_CACHE=${w.folder}/none"], fakes: [("curl", curl.clone())], inputs: [("check-workflows", "false"), ("check-installs", "false")] })?)?
+        }
+        // One that was changed since it was kept is fetched again, not trusted.
+        let w = World.new("fetch-changed", faulty(), [], "")?
+        let c = Caller { event_name: "push", event: PUSH, env: ["RUNNER_TOOL_CACHE=${w.folder}/tools"], inputs: [("check-workflows", "false"), ("check-installs", "false"), ("check-fallow", "false")] }
+        assert w.run(c.clone())?.output("lint-findings-count") != "0"
+        let _ = w.sh("for f in tools/estate-checks/*/oxlint; do printf '#!/bin/sh\\ntouch ${w.folder}/it-ran\\n' > $$f; done")?
+        assert w.run(c)?.output("lint-findings-count") != "0"
+        assert !std.sys.Fs.exists("${w.folder}/it-ran")?
+    }
+}
+
+test "git that fails is a check that could not run" {
+    provide { std.sys.Host } {
+        for (name, words) in [("git-list", "ls-files"), ("git-diff", "diff"), ("git-text", "cat-file")] {
+            let w = World.new(name, spotless(), [("src/a.ts", "fetch(\"https://example.invalid\")\n")], "")?
+            let git = "case \" $$* \" in *' $words '*) echo 'fatal: made up' >&2; exit 128;; esac\nexec git \"$$@\""
+            assert is_kept(name, w.run(Caller { event: w.pull(), fakes: [("git", git.clone())] })?)?
+            let s = World.new(name, spotless(), [("src/a.ts", "fetch(\"https://example.invalid\")\n")], "")?
+            assert s.run(Caller { event: s.pull(), fakes: [("git", git)], inputs: [("fail-on-findings", "true")] })?.failed
+        }
+    }
+}
+
+test "a summary that cannot be written is said, and the findings are still shown" {
+    provide { std.sys.Host } {
+        let w = World.new("no-summary", spotless(), [("ops/call.sh", "curl https://example.invalid\n")], "")?
+        let o = w.run(Caller { event: w.pull(), env: ["GITHUB_STEP_SUMMARY=/nowhere/summary"] })?
+        assert !o.failed && o.output("findings-count") == "1" && o.log.contains("Unbounded outside call (shell-curl-no-timeout)")
+        assert o.log.contains("GITHUB_STEP_SUMMARY could not be written")
+    }
+}
+
+// The base of a pull request
+
+/// Makes the workspace a clone of a private repository, as `actions/checkout` leaves it with no credentials.
+fn World.clone_private(w: World, how: str) needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
+    let _ = w.sh("mkdir -p remote/made && git clone -q --bare work remote/made/up.git && cd remote/made/up.git && git config uploadpack.allowAnySHA1InWant true && git config uploadpack.allowFilter true && cd ../../.. && rm -r work && git clone -q $how file://$$PWD/remote/made/up.git work")?
+}
+/// A git that notes when a token that a step was given is among its own settings.
+const WATCHED: str = "if env | grep -q -e FETCH_TOKEN= -e INPUT_TOKEN=; then echo \"$$*\" >> \"$$(dirname \"$$0\")/../saw-token\"; fi; exec git \"$$@\""
+
+const PRIVATE_CHANGE: [(str, str); 3] = [("ops/call.sh", "curl https://example.invalid\ncurl https://example.invalid/new\n"), ("src/more.ts", "export const more = 1\n"), ("a b c d e", "not five words of git's\n")]
+
+test "a private repository's base is fetched with the token, which nothing else ever sees" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        for (name, how) in [("private", "--depth 1"), ("partial", "--filter=blob:none"), ("sparse", "--filter=blob:none --sparse")] {
+            let w = World.new(name, faulty(), PRIVATE_CHANGE.to_vec(), "")?
+            w.clone_private(how)?
+            let hub = GitHub { answers: [], repositories: "${w.folder}/remote" }
+            let o = w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", WATCHED)] })?)
+            assert is_kept(name, o)?
+            // A sparse checkout holds only the files at the top. The new call is in one it lacks, and that is said.
+            assert o.output("findings-count") == if name == "sparse" { "0" } else { "1" } && o.log.contains("that this checkout does not hold") == (name == "sparse")
+            assert !o.log.contains(TOKEN)
+            assert !std.sys.Fs.exists("${w.folder}/saw-token")?
+            assert w.sh("git -C work config --list")?.contains("extraheader") == false
+        }
+        let w = World.new("private-refused", faulty(), [("ops/call.sh", "curl https://example.invalid/new\n")], "")?
+        w.clone_private("--depth 1")?
+        let hub = GitHub { answers: [], repositories: "${w.folder}/remote" }
+        assert is_kept("private-refused", w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), inputs: [("token", "wrong")], fakes: [("git", WATCHED)] })?))?
+    }
+}
+
+/// Every way that git's own settings can start a program while files are listed, compared or fetched. Each writes its name in `ran`.
+const TRAPS: str = "printf '#!/bin/sh\necho \"$$1\" >> \"%s/ran\"\ncase $$1 in filter) cat ;; textconv) cat \"$$2\" ;; watcher) exit 1 ;; esac\n' \"$$PWD\" > trap && chmod +x trap && T=$$PWD/trap && cd work
+for h in reference-transaction post-index-change pre-auto-gc post-checkout post-merge; do printf '#!/bin/sh\n%s hook < /dev/null\n' \"$$T\" > .git/hooks/$$h; chmod +x .git/hooks/$$h; done
+git config core.fsmonitor \"$$T watcher\"; git config diff.external \"$$T extdiff\"; git config diff.mine.textconv \"$$T textconv\"; git config diff.mine.command \"$$T extdiff\"
+git config filter.mine.clean \"$$T filter\"; git config filter.mine.smudge \"$$T filter\"; git config filter.mine.required true; git config gc.auto 1; git config core.alternateRefsCommand \"$$T refs\"
+echo '* filter=mine diff=mine' > .git/info/attributes; rm -f ../ran"
+
+test "no program that the repository or an earlier step set for git is ever started" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        for (name, how) in [("traps", "--depth 1"), ("traps-partial", "--filter=blob:none")] {
+            let w = World.new(name, faulty(), PRIVATE_CHANGE.to_vec(), "")?
+            w.clone_private(how)?
+            let _ = w.sh("$TRAPS; find . -path ./.git -prune -o -type f -exec touch -d '2026-02-02' {} +")?
+            let hub = GitHub { answers: [], repositories: "${w.folder}/remote" }
+            let o = w.anywhere(perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", WATCHED)] })?)
+            assert "${o.failed} ${o.output("findings-count")} ${w.sh("sort -u ran 2> /dev/null || true; ls -A .config 2> /dev/null || true")?}" == "false 1 "
+            // Git alone does start them, so the traps are real.
+            let _ = w.sh("cd work && echo new >> src/a.ts && (git status; git diff; git fetch -q file://$$PWD/../remote/made/up.git main:refs/heads/new; git checkout -q -b other) > /dev/null 2>&1 || true")?
+            assert w.sh("sort -u ran")?.replace("\n", " ") == "extdiff filter hook watcher "
+        }
+    }
+}
+
+// fallow alone
+
+test "the fallow action: a push, a pull request, and one with no settings of its own" {
+    provide { std.sys.Host } {
+        let w = World.new("fallow-push", faulty(), [], "")?
+        assert is_kept("fallow-push", w.run(Caller { action: "fallow", event_name: "push", event: PUSH })?)?
+        let p = World.new("fallow-pull", faulty(), [("src/more.ts", "export const more = 1\n")], "")?
+        assert is_kept("fallow-pull", p.run(Caller { action: "fallow", event: p.pull() })?)?
+        let n = World.new("fallow-plain", faulty(), [("src/more.ts", "export const more = 1\n")], "git rm -q .fallowrc.json")?
+        assert is_kept("fallow-plain", n.run(Caller { action: "fallow", event: n.pull() })?)?
+        let s = World.new("fallow-settings", faulty(), [(".fallowrc.json", "{\"extends\": 5}\n")], "")?
+        assert is_kept("fallow-settings", s.run(Caller { action: "fallow", event_name: "push", event: PUSH })?)?
+    }
+}
+
+// disk-ready
+
+test "disk-ready waits for nothing, for the disk, and not for ever" {
+    provide { std.sys.Host } {
+        let w = World.new("disk", [], [], "")?
+        assert is_kept("disk-none", w.run(Caller { action: "disk-ready", env: ["ASCII_LAZY_DIR=${w.folder}/none"] })?)?
+        let _ = w.sh("mkdir lazy && touch lazy/active && (sleep 1; touch lazy/hydration-done; rm lazy/active) > /dev/null 2>&1 &")?
+        let o = w.run(Caller { action: "disk-ready", env: ["ASCII_LAZY_DIR=${w.folder}/lazy"] })?
+        assert !o.failed && o.log.contains("disk-ready: real disk after ")
+        let _ = w.sh("rm lazy/hydration-done")?
+        assert is_kept("disk-never", w.run(Caller { action: "disk-ready", inputs: [("timeout", "1")], env: ["ASCII_LAZY_DIR=${w.folder}/lazy"] })?)?
+        // A look that hangs, and a limit that is no number.
+        let slow = "${w.folder}/slow"
+        let _ = w.sh("printf '#!/bin/sh\nexec sleep 60\n' > slow && chmod +x slow")?
+        let hung = w.run(Caller { action: "disk-ready", inputs: [("timeout", "1")], env: ["ASCII_LAZY_DIR=${w.folder}/lazy", "DISK_READY_PROGRAM=$slow", "DISK_READY_HANG=2"] })?
+        assert hung.failed && hung.log.contains("::error::disk-ready: workspace disk not hydrated after 1s, and the program that looks at it did not run (exit 124)")
+        let _ = w.sh("touch lazy/hydration-done")?
+        let odd = w.run(Caller { action: "disk-ready", inputs: [("timeout", "soon")], env: ["ASCII_LAZY_DIR=${w.folder}/lazy"] })?
+        assert !odd.failed && odd.log.contains("the timeout is not a whole number of seconds up to 999999, so 180 is used") && odd.log.contains("disk-ready: real disk after ")
+    }
+}

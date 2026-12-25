@@ -1,0 +1,136 @@
+// `estate-checks check` for a program that calls it: "I looked and found nothing" and "I could not look" have to end differently.
+namespace journeys
+
+/// Something taken away from a repository that is otherwise clean.
+struct Away {
+    what: str
+    /// Bash in the runner's folder that takes it away. `bin` is at the front of the path, `tools` holds oxlint and fallow, and `gone` is for what is moved.
+    by: str
+    /// The checks that cannot look then.
+    names: str
+    /// What `check` is given after the folder. BASE is the first commit.
+    base: str
+    /// Whether one of them fails the job in the action too, so that it fails here with either setting.
+    fails: bool
+}
+fn away(what: str, by: str, names: str, base: str, fails: bool) -> Away { Away { what: what.clone(), by: by.clone(), names: names.clone(), base: base.clone(), fails } }
+/// A program in front of the real one.
+fn instead(program: str, script: str) -> str { "printf '%s\\n' '#!/bin/bash' '$script' > bin/$program && chmod +x bin/$program" }
+
+fn looked_at(name: str, by: str) -> World needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
+    let before: Vec<(str, str)> = [
+        (".github/workflows/ci.yml", CLEAN_WORKFLOW.clone()), ("package.json", "{\"main\":\"src/a.ts\"}\n"), (".fallowrc.json", "{}\n"), ("src/a.ts", "export const a = 1\n"),
+        ("app/package.blood", "Package { name: \"app\", deps: [], caps: [] }\n"), ("app/app.blood", "namespace app\n\npub fn one() -> u64 { 1 }\n"),
+    ]
+    let w = World.new(name, before, [("src/a.ts", "export const a = 2\n")], "")?
+    w.spoil("true")?
+    // The two engines, as an earlier run left them. Only they are copied: another test may be fetching into the same folder at this moment.
+    let kept = std.sys.Env.var("JOURNEYS_TOOLS") ?? "/tmp/journeys-tools"
+    let _ = w.sh("mkdir -p t bin tools gone; RUNNER_TEMP=\"$$PWD/t\" RUNNER_TOOL_CACHE='$kept' release/bin/Linux-* check work > /dev/null || true; for f in '$kept'/estate-checks/*/oxlint '$kept'/estate-checks/*/fallow; do d=\"tools/estate-checks/$$(basename \"$$(dirname \"$$f\")\")\"; mkdir -p \"$$d\"; cp \"$$f\" \"$$d/\"; done")?
+    let _ = w.sh(by)?
+    w
+}
+/// What the command says, with its exit code as the last line.
+fn World.looks(w: World, setting: str, base: str) -> str needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
+    w.sh("export RUNNER_TEMP=\"$$PWD/t\" RUNNER_TOOL_CACHE=\"$$PWD/tools\" PATH=\"$$PWD/bin:$$PATH\" $setting; release/bin/Linux-* check work $base 2>&1 && echo code 0 || echo code $$?")?
+}
+/// What is wrong with the answers when something is away, or "".
+fn unsaid(name: str, all: Vec<Away>) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
+    let wrong: Vec<str> = []
+    for i in 0..all.len() {
+        let a = all[i]
+        let w = looked_at("$name-$i", a.by)?
+        let base = if a.base == "BASE" { w.base.clone() } else { a.base.clone() }
+        // It refuses unless it is told to warn, and then it is as loud, and ends as the action does.
+        for (setting, code, level) in [("", "11", "error"), ("COULD_NOT_RUN=fail", "11", "error"), ("COULD_NOT_RUN=warn", if a.fails { "1" } else { "0" }, "warning")] {
+            let said = w.looks(setting, base)?
+            let names = said.contains("::$level title=Not everything was checked::${a.names} could not look at everything")
+            if !names || !said.ends_with("\ncode $code\n") || said.contains("Every check looked") { wrong.push("${a.what}, `$setting`: $said") }
+        }
+    }
+    std.text.join(wrong, "\n\n")
+}
+
+test "a clean folder ends with 0, a finding that fails with 1, and a misspelt setting with 2 and no check" {
+    provide { std.sys.Host } {
+        let w = looked_at("looked", "true")?
+        for setting in ["", "COULD_NOT_RUN=", "COULD_NOT_RUN=fail", "COULD_NOT_RUN=warn"] {
+            for base in ["", w.base.clone()] {
+                let said = w.looks(setting, base)?
+                assert said.ends_with("\nEvery check looked at everything it is for.\ncode 0\n") && !said.contains("could not")
+            }
+        }
+        for setting in ["Fail", "WARN", "warn\\ ", "warning", "0", "false"] {
+            let said = w.looks("COULD_NOT_RUN=$setting", "")?
+            assert said.ends_with(", so nothing was checked.\ncode 2\n") && !said.contains("Total findings")
+        }
+        let _ = w.sh("sed -i -e '/timeout-minutes/d' -e 's/echo ok/npm ci/' work/.github/workflows/ci.yml")?
+        for setting in ["", "COULD_NOT_RUN=warn"] { assert w.looks(setting, "")?.ends_with("\nThese fail the job: installs.\nEvery check looked at everything it is for.\ncode 1\n") }
+    }
+}
+
+test "without the base commit, or a git that answers, nothing looks clean" {
+    provide { std.sys.Host } {
+        let no_git = instead("git", "exit 127")
+        assert unsaid("no-base", [
+            away("a base that is not there", "true", "lint, fallow, calls", "0123456789012345678901234567890123456789", false),
+            away("no git", no_git, "workflows, lint, fallow, blood, installs, calls", "", false),
+            away("no git, and Blood code at the top", "$no_git; touch work/package.blood", "workflows, lint, fallow, blood, installs, calls", "BASE", true),
+        ])? == ""
+        // What a script hands over when its own git found no origin/main.
+        let w = looked_at("no-main", "true")?
+        for setting in ["", "COULD_NOT_RUN=warn"] {
+            let said = w.looks(setting, "\"$$(git -C work merge-base HEAD origin/main 2> /dev/null)\"")?
+            assert said.contains("the base commit is empty") && said.ends_with("\ncode 11\n") && !said.contains("Total findings")
+        }
+    }
+}
+
+test "without oxlint, fallow or a download, nothing looks clean" {
+    provide { std.sys.Host } {
+        let offline = instead("curl", "echo made up >&2; exit 6")
+        assert unsaid("no-engine", [
+            away("no oxlint", "$offline; mv tools/estate-checks/*/oxlint gone/", "lint", "BASE", false),
+            away("no fallow", "$offline; mv tools/estate-checks/*/fallow gone/", "fallow", "", false),
+            away("no download", "$offline; mv tools/estate-checks gone/", "lint, fallow", "BASE", false),
+            away("no curl", "${instead("curl", "exit 127")}; mv tools/estate-checks gone/", "lint, fallow", "", false),
+            away("a download of something else", "${instead("curl", "head -c 3000 /dev/zero")}; mv tools/estate-checks gone/", "lint, fallow", "BASE", false),
+        ])? == ""
+    }
+}
+
+test "without its own settings, or a file it can read, nothing looks clean" {
+    provide { std.sys.Host } {
+        assert unsaid("no-file", [
+            away("no lint settings", "mv release/lint/oxlint.json gone/", "lint", "", false),
+            away("no fallow settings", "mv release/fallow/base.json gone/", "fallow", "BASE", false),
+            away("no allowlist", "mv release/install-timeout-allowlist.tsv gone/", "installs", "", true),
+            away("a workflow nobody can read", "printf 'a: [\\n' > work/.github/workflows/ci.yml", "workflows, installs, calls", "", true),
+            away("a script that is not here", "mv work/src/a.ts gone/", "lint, fallow, calls", "", false),
+            away("Blood nobody can read", "printf 'namespace app\\n\"' > work/app/app.blood", "blood", "", false),
+        ])? == ""
+    }
+}
+
+test "a file that is broken on purpose can be left out by its name, and every run says so" {
+    provide { std.sys.Host } {
+        let w = looked_at("meant", "mkdir work/samples; printf 'a: [\\n' > work/samples/a.yml; printf 'namespace s\\n\"' > work/samples/b.blood; printf 'let a = \"\\377\"\\n' > work/samples/c.js; git -C work add .")?
+        let said = w.looks("", "")?
+        assert said.ends_with("\ncode 11\n") && said.contains("These 3 files cannot be read: ") && said.contains(". If that is meant, name them in INPUT_EXCLUDE_PATHS, with commas between")
+        // One that is still not named is still refused, by its name.
+        let two = w.looks("INPUT_EXCLUDE_PATHS=samples/a.yml,samples/c.js", "")?
+        assert two.ends_with("\ncode 11\n") && two.contains("::blood could not look at everything") && two.contains("This file cannot be read: samples/b.blood. If that is meant, name it in INPUT_EXCLUDE_PATHS")
+        for all in ["samples/a.yml,samples/b.blood,samples/c.js", "samples/**"] {
+            let out = w.looks("INPUT_EXCLUDE_PATHS='$all'", "")?
+            assert out.ends_with("\nEvery check looked at everything it is for, less what INPUT_EXCLUDE_PATHS leaves out.\ncode 0\n")
+            assert out.contains("The exclusions leave out 2 file(s), and nobody read those.") && out.contains("1 file(s) could not be read, so nothing is known about them: samples/b.blood")
+        }
+        // GitHub reads a workflow whatever anybody leaves out.
+        let _ = w.sh("printf 'a: [\\n' > work/.github/workflows/ci.yml")?
+        // So it is not named as something to leave out, though another check could not read it either.
+        let named = w.looks("INPUT_EXCLUDE_PATHS='samples/**'", "")?
+        assert named.ends_with("\ncode 11\n") && named.contains("calls could not look at everything") && !named.contains("If that is meant")
+        let gate = w.looks("INPUT_EXCLUDE_PATHS='**'", "")?
+        assert gate.ends_with("\ncode 11\n") && gate.contains("::workflows, installs could not look at everything") && !gate.contains("If that is meant")
+    }
+}

@@ -1,0 +1,148 @@
+namespace script
+
+/// What a node is.
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    // Statements
+    Program, Block, Empty, Expression, Return, Throw, If, For, ForEach, While, Try, Catch, Switch, Case, Label, Jump
+    Import, ImportDefault, ImportStar, ImportName, Export, ExportName, Var, Declarator
+    Function, Class, ClassBody, Field, Method, StaticBlock, Interface, Alias, Enum, Namespace, Decorator
+    // Expressions
+    Arrow, Name, Private, This, Super, Number, Text, Constant, Template, Regex, Array, Object, Property, Spread
+    Call, Tagged, New, Dot, Index, Sequence, Assign, Cond, Binary, Unary, Await, Yield, Update
+    NonNull, As, Satisfies, Assertion, Instantiate, ImportCall, Meta
+    // What a declaration binds: `name?: Type = value`
+    Slot, ObjectPattern, ArrayPattern
+    // Types
+    TypeArgs, TypeParams, TypeParam, TypeRef, TypeObject, Mapped, Union, Intersection, ArrayType, Tuple, Indexed
+    Conditional, FunctionType, NewType, TypeQuery, TypeOperator, Infer, Predicate, ImportType
+    PropertySignature, MethodSignature, CallSignature, NewSignature, IndexSignature
+    // JSX
+    Element, JsxName, Attribute, JsxHole
+}
+
+/// What a node is to its parent.
+@derive(Copy, Eq, Show)
+pub enum Role { Item, Name, Key, Type, Value, Body, Param, Returns, TypeParams, TypeArgs, Callee, Test, Yes, No, Left, Right, Super, Implements, Decorator, Source, Constraint }
+
+/// Facts about a node that are not worth a child.
+@derive(Copy)
+pub struct Flags {
+    pub optional: bool = false
+    pub computed: bool = false
+    pub fixed: bool = false        // `static`
+    pub rest: bool = false
+    pub generator: bool = false
+    pub shorthand: bool = false
+    pub types_only: bool = false   // `import type`
+    pub wrapped: bool = false      // written in parentheses, which are not nodes
+}
+
+/// A node's place in its tree. 0 is the program, so as a link it means "none".
+@derive(Copy, Eq, Show, Hash)
+pub struct Id { pub at: u32 }
+
+pub const NONE: Id = Id { at: 0 }
+
+pub fn Id.is_some(id: Id) -> bool { id.at != 0 }
+
+@derive(Copy)
+pub struct Node {
+    pub kind: Kind
+    pub role: Role = .Item
+    pub start: u64
+    pub end: u64
+    /// Where the operator of a binary, assignment or unary expression is.
+    pub mark: u64 = 0
+    pub flags: Flags = Flags {}
+    pub parent: Id = NONE
+    pub first: Id = NONE
+    pub last: Id = NONE
+    pub next: Id = NONE
+}
+
+pub struct Tree {
+    pub source: Vec<u8>
+    pub nodes: Vec<Node>
+    pub comments: Vec<Span>
+}
+
+@inline
+pub fn Tree.node(t: Tree, id: Id) -> Node { t.nodes[id.at.to_u64()] }
+@inline
+pub fn Tree.kind(t: Tree, id: Id) -> Kind { t.nodes[id.at.to_u64()].kind }
+@inline
+pub fn Tree.parent(t: Tree, id: Id) -> Id { t.nodes[id.at.to_u64()].parent }
+@inline
+pub fn Tree.start(t: Tree, id: Id) -> u64 { t.nodes[id.at.to_u64()].start }
+
+/// Whether a node holds only items, and perhaps very many: looking through them for anything else would be done again for each.
+fn is_list(k: Kind) -> bool { k == .Program || k == .Block || k == .Array || k == .Object }
+
+/// The child with this role, or `NONE`.
+pub fn Tree.child(t: Tree, id: Id, role: Role) -> Id {
+    let parent = t.node(id)
+    if role != .Item && is_list(parent.kind) { return NONE }
+    let c = parent.first
+    while c.is_some() { let n = t.node(c); if n.role == role { return c }; c = n.next }
+    NONE
+}
+
+/// Every child with this role, in order.
+pub fn Tree.children(t: Tree, id: Id, role: Role) -> Vec<Id> {
+    let out: Vec<Id> = []
+    let parent = t.node(id)
+    if role != .Item && is_list(parent.kind) { return out }
+    let c = parent.first
+    while c.is_some() { let n = t.node(c); if n.role == role { out.push(c) }; c = n.next }
+    out
+}
+
+/// How many children have this role.
+pub fn Tree.count(t: Tree, id: Id, role: Role) -> u64 {
+    let found: u64 = 0
+    let c = t.node(id).first
+    while c.is_some() { let n = t.node(c); if n.role == role { found += 1 }; c = n.next }
+    found
+}
+
+pub fn Tree.bytes(t: Tree, id: Id) -> [u8] from { t } { let n = t.node(id); t.source[n.start..n.end] }
+pub fn Tree.text(t: Tree, id: Id) -> str { std.text.from_utf8_lossy(t.bytes(id)) }
+/// Whether a node's source is exactly `want`.
+@inline
+pub fn Tree.is(t: Tree, id: Id, want: str) -> bool { let n = t.node(id); source.same(t.source, n.start, n.end, want) }
+/// Whether the operator of a node is exactly `want`.
+pub fn Tree.op(t: Tree, id: Id, want: str) -> bool {
+    let from = t.node(id).mark
+    let to = from + want.len()
+    if to > t.source.len() || !source.same(t.source, from, to, want) { return false }
+    // `=` is not `==`, and `in` is not `instanceof`.
+    let next = source.at(t.source, to)
+    if is_word(want.byte(0)) {
+        !is_word(next)
+    } else {
+        next != '=' && (want.byte(want.len() - 1) != next || next == '!' || next == '-' || next == '+')
+    }
+}
+
+/// What a quoted text says, when it has no escapes; `.None` for any other node.
+pub fn Tree.quoted(t: Tree, id: Id) -> Option<[u8]> from { t } {
+    let n = t.node(id)
+    if n.kind != .Text { return .None }
+    .Some(t.source[n.start + 1..n.end - 1])
+}
+/// Whether a node is the quoted text `want`.
+pub fn Tree.says(t: Tree, id: Id, want: str) -> bool {
+    let n = t.node(id)
+    n.kind == .Text && source.same(t.source, n.start + 1, n.end - 1, want)
+}
+
+/// Whether `inner` is `outer` or lies under it.
+pub fn Tree.within(t: Tree, inner: Id, outer: Id) -> bool {
+    let n = inner
+    loop {
+        if n == outer { return true }
+        if !n.is_some() { return false }
+        n = t.parent(n)
+    }
+}

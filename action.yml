@@ -2,13 +2,13 @@ name: 'Estate Checks'
 description: 'Mechanical CI checks for the Automancer estate: unbounded outside calls, and the workflow rules of ci-standards (timeouts, concurrency, push filter, runner variable, no schedule trigger) and token safety'
 inputs:
   rules-path:
-    description: 'Custom path to Semgrep rules file (defaults to bundled rules/unbounded-calls.yml)'
+    description: 'No longer used: the hanging-call rules are part of the program. Setting it makes that check say that it could not run.'
     required: false
     default: ''
   semgrep-version:
-    description: 'Pinned Semgrep version'
+    description: 'No longer used, and ignored: nothing here runs Semgrep.'
     required: false
-    default: '1.179.0'
+    default: ''
   baseline-commit:
     description: 'Baseline git commit SHA to diff against on pull requests (defaults to PR base SHA)'
     required: false
@@ -34,7 +34,11 @@ inputs:
     required: false
     default: 'true'
   check-lint:
-    description: 'Run Automancer''s shared Oxlint rules (lint/oxlint.json, taken from the Rat Stack) on JavaScript and TypeScript. On a pull request it annotates only the lines the pull request adds; elsewhere it records counts per rule in the job summary. Needs Node 20.19+ on the runner. Warning only, never failing. Set to "false" to skip.'
+    description: 'Run Automancer''s shared Oxlint rules (lint/oxlint.json, taken from the Rat Stack) on JavaScript and TypeScript. On a pull request it annotates only the lines the pull request adds; elsewhere it records counts per rule in the job summary. Warning only, never failing. Set to "false" to skip.'
+    required: false
+    default: 'true'
+  check-blood:
+    description: 'Look for what Blood''s own check, lint and test accept and should not. Tests that nothing runs, and a package used without being listed, fail the job; the rest warn, on a pull request only on the lines it adds. A repository without Blood code pays nothing. Set to "false" to skip.'
     required: false
     default: 'true'
   token:
@@ -42,7 +46,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   check-fallow:
-    description: 'Run fallow (dead code, duplication, complexity) with the estate defaults in fallow/base.json. A repository''s own .fallowrc.json is layered over them. On a pull request it annotates what the pull request introduces, only when the repository has a .fallowrc.json; elsewhere it records counts per category in the job summary and keeps the JSON as the fallow-report artifact on the default branch. Needs Node 22+ and a package.json at the root. Warning only, never failing, whatever fail-on-findings says. Set to "false" to skip.'
+    description: 'Run fallow (dead code, duplication, complexity) with the estate defaults in fallow/base.json. A repository''s own .fallowrc.json is layered over them. On a pull request it annotates what the pull request introduces, only when the repository has a .fallowrc.json; elsewhere it records counts per category in the job summary and keeps the JSON as the fallow-report artifact on the default branch. Needs a package.json at the root. Warning only, never failing, whatever fail-on-findings says. Set to "false" to skip.'
     required: false
     default: 'true'
 outputs:
@@ -58,6 +62,9 @@ outputs:
   fallow-findings-count:
     description: 'Fallow findings: on a pull request, those it introduces (only in a repository with a .fallowrc.json); otherwise across the repository (0 when the fallow check is skipped)'
     value: ${{ steps.fallow.outputs.findings_count }}
+  blood-findings-count:
+    description: 'Findings in Blood code, without those that a comment says are meant (0 when the check is skipped)'
+    value: ${{ steps.blood.outputs.findings_count }}
   install-timeout-count:
     description: 'Number of workflow steps that install packages with no timeout-minutes on the step or its job (0 when the install check is skipped)'
     value: ${{ steps.install-timeouts.outputs.count }}
@@ -65,339 +72,79 @@ outputs:
 runs:
   using: 'composite'
   steps:
-    - name: Set up Semgrep
-      id: setup-semgrep
-      shell: bash
-      env:
-        SEMGREP_VERSION: ${{ inputs.semgrep-version }}
-        ACTION_PATH: ${{ github.action_path }}
-        # `semgrep --version` asks semgrep.dev for a newer release unless told not to.
-        SEMGREP_ENABLE_VERSION_CHECK: '0'
-      run: |
-        set -euo pipefail
-        if command -v semgrep >/dev/null 2>&1 && [ "$(semgrep --version 2>/dev/null)" = "$SEMGREP_VERSION" ]; then
-          echo "Semgrep $SEMGREP_VERSION is already installed."
-          exit 0
-        fi
-
-        echo "Installing Semgrep $SEMGREP_VERSION..."
-        # Bounded and retried: an unbounded install hung 9m23s on 19 Oct 2026.
-        bash "$ACTION_PATH/scripts/install-semgrep.sh" "$SEMGREP_VERSION"
-
-        if [ -d "$HOME/.local/bin" ]; then
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$PATH"
-        fi
-
-        semgrep --version
-
-    # Only this step receives the fetch credential. Read the event through the
-    # runner so no Python process imports modules from the PR with a token.
+    # Every check runs, also after one that failed the job: one that did not run must not be taken for one that passed.
+    # Only this step receives the fetch credential, and the program hands it to git alone.
     - name: Prepare pull request baseline
       if: github.event_name == 'pull_request'
       shell: bash
       env:
-        BASE: ${{ inputs.baseline-commit || github.event.pull_request.base.sha }}
+        EVENT_NAME: ${{ github.event_name }}
+        INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
         FETCH_TOKEN: ${{ inputs.token }}
-        ACTION_PATH: ${{ github.action_path }}
         INPUT_CHECK_FALLOW: ${{ inputs.check-fallow }}
-      run: |
-        set -euo pipefail
-        . "$ACTION_PATH/scripts/git-env.sh"
-        [ -n "$BASE" ] || exit 0
-        # The checkout's own config must not run its hooks or programs here
-        # either: git_safe and fetch-base.sh carry the same protection.
-        if ! git_safe rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
-          echo "Fetching baseline commit $BASE..."
-          bash "$ACTION_PATH/scripts/fetch-base.sh" "$BASE" --unshallow || true
-        fi
-        # Batch missing blobs for fallow in a sparse checkout (t41677).
-        if [ "$INPUT_CHECK_FALLOW" = "true" ] && [ -f .fallowrc.json ]; then
-          bash "$ACTION_PATH/scripts/fetch-base-blobs.sh" "$BASE" || true
-        fi
+      run: '"$GITHUB_ACTION_PATH/run.sh" base warn "Estate check could not run"'
 
     - name: Run Unbounded Calls Check
       id: scan
+      if: ${{ !cancelled() }}
       shell: bash
       env:
-        INPUT_RULES_PATH: ${{ inputs.rules-path }}
+        EVENT_NAME: ${{ github.event_name }}
         INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        INPUT_RULES_PATH: ${{ inputs.rules-path }}
+        INPUT_SEMGREP_VERSION: ${{ inputs.semgrep-version }}
         INPUT_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
         INPUT_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
         INPUT_EXCLUDE_TEST_PATHS: ${{ inputs.exclude-test-paths }}
-        ACTION_PATH: ${{ github.action_path }}
-        EVENT_NAME: ${{ github.event_name }}
-        PR_BASE: ${{ github.event.pull_request.base.sha }}
-      run: |
-        set -euo pipefail
-        . "$GITHUB_ACTION_PATH/scripts/git-env.sh"
-
-        # Waseem, 2026-09-27: this check warns, it does not block. A finding or a
-        # check that could not run is a loud warning (annotation + job summary),
-        # never a silent pass and never a failed PR, unless a repo opts in with
-        # fail-on-findings: 'true'.
-        STRICT="false"
-        [ "${INPUT_FAIL_ON_FINDINGS:-false}" = "true" ] && STRICT="true"
-        could_not_run() {
-          echo "::warning title=Estate check could not run::$1"
-          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-            printf '## Estate Checks: Unbounded Outside Calls\n\n:warning: **The check could not run:** %s\n' "$1" >> "$GITHUB_STEP_SUMMARY"
-          fi
-          rm -f "${RESULTS_FILE:-}"
-          [ "$STRICT" = "true" ] && exit 1
-          exit 0
-        }
-
-        # Resolve rules path
-        RULES_PATH="${INPUT_RULES_PATH:-$ACTION_PATH/rules/unbounded-calls.yml}"
-        if [ ! -f "$RULES_PATH" ]; then
-          could_not_run "Rules file not found at $RULES_PATH"
-        fi
-
-        # Determine pull request status and baseline commit
-        IS_PR="false"
-        BASE_COMMIT="${INPUT_BASELINE_COMMIT:-}"
-
-        if [ "$EVENT_NAME" = "pull_request" ]; then
-          IS_PR="true"
-          BASE_COMMIT="${BASE_COMMIT:-${PR_BASE:-}}"
-        fi
-
-        # Build scan arguments. The scan reads a local rules file and sends nothing out:
-        # no metrics even when the runner sets SEMGREP_SEND_METRICS or holds a Semgrep
-        # login, and no version check to semgrep.dev from a consumer's CI.
-        SEMGREP_ARGS=(scan --config "$RULES_PATH" --metrics off --disable-version-check)
-
-        if [ "$IS_PR" = "true" ]; then
-          if [ -z "$BASE_COMMIT" ]; then
-            could_not_run "Pull request scanning requires a baseline commit SHA. To enable differential scanning, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0') and pass baseline-commit: \${{ github.event.pull_request.base.sha }}."
-          fi
-
-          if ! git_safe rev-parse --verify "$BASE_COMMIT^{commit}" >/dev/null 2>&1; then
-            could_not_run "Baseline commit $BASE_COMMIT could not be resolved in git history. To enable differential scanning on pull requests, checkout needs fetch-depth: 0 (configure 'actions/checkout' with 'fetch-depth: 0')."
-          fi
-
-          echo "Running differential scan against baseline commit: $BASE_COMMIT"
-          SEMGREP_ARGS+=(--baseline-commit "$BASE_COMMIT")
-        else
-          if [ -n "$BASE_COMMIT" ]; then
-            if git_safe rev-parse --verify "$BASE_COMMIT^{commit}" >/dev/null 2>&1; then
-              echo "Running differential scan against baseline commit: $BASE_COMMIT"
-              SEMGREP_ARGS+=(--baseline-commit "$BASE_COMMIT")
-            else
-              echo "::warning::Baseline commit $BASE_COMMIT could not be resolved in git history; scanning whole working tree."
-              BASE_COMMIT=""
-            fi
-          else
-            echo "Running full repository scan (no baseline commit specified)."
-          fi
-        fi
-
-        # Parse and append test exclusions
-        if [ -n "${INPUT_EXCLUDE_TEST_PATHS:-}" ]; then
-          while IFS= read -r pattern; do
-            pattern="$(echo "$pattern" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-            if [ -n "$pattern" ]; then
-              SEMGREP_ARGS+=(--exclude "$pattern")
-            fi
-          done < <(printf '%s\n' "$INPUT_EXCLUDE_TEST_PATHS" | tr ',' '\n')
-        fi
-
-        # Parse and append custom path exclusions
-        if [ -n "${INPUT_EXCLUDE_PATHS:-}" ]; then
-          while IFS= read -r pattern; do
-            pattern="$(echo "$pattern" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-            if [ -n "$pattern" ]; then
-              SEMGREP_ARGS+=(--exclude "$pattern")
-            fi
-          done < <(printf '%s\n' "$INPUT_EXCLUDE_PATHS" | tr ',' '\n')
-        fi
-
-        RESULTS_FILE="${RUNNER_TEMP:-/tmp}/estate-checks-results-$$.json"
-        SEMGREP_ARGS+=(--json-output="$RESULTS_FILE" .)
-
-        # Run semgrep. It diffs against the baseline with git internally, so it
-        # gets the same checkout protection (t44702, t44824); the token is not in
-        # this step's environment, but a hook must not run here either.
-        # GIT_CONFIG_PARAMETERS outranks GIT_CONFIG_COUNT, so it is dropped rather
-        # than overridden: an earlier step can name core.alternateRefsCommand there.
-        SCAN_EXIT=0
-        GIT_CONFIG_PARAMETERS= \
-        GIT_CONFIG_COUNT=6 \
-        GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null \
-        GIT_CONFIG_KEY_1=core.fsmonitor GIT_CONFIG_VALUE_1=false \
-        GIT_CONFIG_KEY_2=credential.helper GIT_CONFIG_VALUE_2= \
-        GIT_CONFIG_KEY_3=core.gitProxy GIT_CONFIG_VALUE_3=false \
-        GIT_CONFIG_KEY_4=core.askPass GIT_CONFIG_VALUE_4= \
-        GIT_CONFIG_KEY_5=core.alternateRefsCommand GIT_CONFIG_VALUE_5=false \
-        GIT_ATTR_SOURCE=4b825dc642cb6eb9a060e54bf8d69288fbee4904 \
-          semgrep "${SEMGREP_ARGS[@]}" || SCAN_EXIT=$?
-
-        if [ "$SCAN_EXIT" -ne 0 ]; then
-          could_not_run "Semgrep failed with exit code $SCAN_EXIT"
-        fi
-
-        if [ ! -f "$RESULTS_FILE" ]; then
-          could_not_run "Semgrep results file was not created: $RESULTS_FILE"
-        fi
-
-        # Validate scan, deduplicate findings by call site, and generate summary
-        ESTATE_CHECKS_EXCLUDE_PATHS="${INPUT_EXCLUDE_PATHS:-}" \
-        ESTATE_CHECKS_EXCLUDES="${INPUT_EXCLUDE_TEST_PATHS:-},${INPUT_EXCLUDE_PATHS:-}" \
-        ESTATE_CHECKS_FAIL_ON_FINDINGS="$STRICT" \
-          python3 "$ACTION_PATH/scripts/generate-summary.py" "$RESULTS_FILE" "$IS_PR" "$BASE_COMMIT" "$PWD" \
-          || could_not_run "the scan result failed validation (see the warning above)"
-
-        FINDINGS_COUNT="$(python3 -I -c 'import json, sys; print(len(json.load(open(sys.argv[1])).get("results", [])))' "$RESULTS_FILE" 2>/dev/null || echo "0")"
-
-        echo "Total findings: $FINDINGS_COUNT"
-        rm -f "$RESULTS_FILE"
-
-        if [ "$FINDINGS_COUNT" -gt 0 ]; then
-          if [ "$STRICT" = "true" ]; then
-            echo "::error::Estate check failed: $FINDINGS_COUNT unbounded outside call(s) detected."
-            exit 1
-          fi
-          echo "::warning title=Unbounded outside calls::$FINDINGS_COUNT call(s) without a time limit — see the annotations and job summary. Warning only; this does not block the PR."
-        fi
-
-        echo "Estate check completed successfully."
-        exit 0
+        ON_DEATH: ${{ inputs.fail-on-findings == 'true' && 'fail' || 'warn' }}
+      run: '"$GITHUB_ACTION_PATH/run.sh" calls "$ON_DEATH" "Estate check could not run"'
 
     - name: Run Workflow Standards Check
       id: workflow-standards
+      if: ${{ !cancelled() }}
       shell: bash
       env:
-        INPUT_CHECK_WORKFLOWS: ${{ inputs.check-workflows }}
+        EVENT_NAME: ${{ github.event_name }}
+        INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
         PR_BASE: ${{ github.event.pull_request.base.sha }}
-        ACTION_PATH: ${{ github.action_path }}
+        INPUT_CHECK_WORKFLOWS: ${{ inputs.check-workflows }}
         REPO_OWNER: ${{ github.repository_owner }}
+        OWNER_TYPE: ${{ github.event.repository.owner.type }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-      run: |
-        set -euo pipefail
-        . "$GITHUB_ACTION_PATH/scripts/git-env.sh"
-
-        echo "warnings_count=0" >> "$GITHUB_OUTPUT"
-
-        if [ "${INPUT_CHECK_WORKFLOWS:-true}" != "true" ]; then
-          echo "Workflow standards check skipped (check-workflows: false)."
-          exit 0
-        fi
-
-        # Only skip on a known-empty PR diff. Missing history still gets checked.
-        if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE" ] &&
-           git_safe diff --quiet "$PR_BASE...HEAD" -- .github/workflows/; then
-          exit 0
-        fi
-        # PyYAML ships with the hosted runner images, but a missing copy must not
-        # turn into a silent pass: install it once, and if that fails the check
-        # itself reports that it could not run.
-        # Keep user-site packages available without importing from the checkout.
-        if ! (cd "$ACTION_PATH" && python3 -c 'import yaml') >/dev/null 2>&1; then
-          # Hash-locked, wheels only: an unpinned install would run whatever PyPI serves.
-          (cd "$ACTION_PATH" && python3 -m pip install --quiet --break-system-packages --require-hashes --only-binary ':all:' \
-            -r "$ACTION_PATH/requirements/pyyaml.txt") >/dev/null 2>&1 || true
-        fi
-
-        # A pull request reports the warnings in the workflows it changes. Other runs,
-        # and a pull request whose base cannot be read, report every warning.
-        if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE" ]; then
-          OUTPUT="$(python3 "$ACTION_PATH/scripts/workflow-standards.py" \
-            --root "$GITHUB_WORKSPACE" --owner "$REPO_OWNER" \
-            --default-branch "$DEFAULT_BRANCH" --base "$PR_BASE")"
-        else
-          OUTPUT="$(python3 "$ACTION_PATH/scripts/workflow-standards.py" \
-            --root "$GITHUB_WORKSPACE" --owner "$REPO_OWNER" \
-            --default-branch "$DEFAULT_BRANCH")"
-        fi
-        printf '%s\n' "$OUTPUT"
-
-        WARNINGS="$(printf '%s\n' "$OUTPUT" | sed -n 's/^workflow-standards-count=//p' | tail -1)"
-        echo "warnings_count=${WARNINGS:-0}" >> "$GITHUB_OUTPUT"
-
-        # Warn-only (Waseem, 2026-09-27): a mechanical rule breach in a workflow
-        # annotates and summarises; it never fails the job, whatever
-        # fail-on-findings says for the unbounded-call scan.
-        if [ "${WARNINGS:-0}" -gt 0 ]; then
-          echo "::warning title=Workflow standards::${WARNINGS} ci-standards rule warning(s) in this repository's workflows — see the annotations and job summary. Warning only; this does not block the PR."
-        fi
-
-        echo "Workflow standards check completed successfully."
-        exit 0
+        ON_DEATH: ${{ inputs.check-workflows != '' && inputs.check-workflows != 'true' && 'off' || 'warn' }}
+      run: '"$GITHUB_ACTION_PATH/run.sh" workflows "$ON_DEATH" "Workflow could not be checked"'
 
     - name: Run Shared Lint
       id: shared-lint
+      if: ${{ !cancelled() }}
       shell: bash
       env:
-        INPUT_CHECK_LINT: ${{ inputs.check-lint }}
-        BASE: ${{ inputs.baseline-commit || github.event.pull_request.base.sha }}
-        INPUT_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
-        ACTION_PATH: ${{ github.action_path }}
         EVENT_NAME: ${{ github.event_name }}
-      run: |
-        set -euo pipefail
-
-        echo "findings_count=0" >> "$GITHUB_OUTPUT"
-        if [ "${INPUT_CHECK_LINT:-true}" != "true" ]; then
-          echo "Shared lint skipped (check-lint: false)."
-          exit 0
-        fi
-
-        # Warn-only (Waseem, 2026-12-17): findings and a check that could not run are
-        # warnings; the script always exits 0, and this step never fails the job.
-        if [ "$EVENT_NAME" != "pull_request" ]; then
-          BASE=""
-        fi
-
-        timeout 600 python3 "$ACTION_PATH/scripts/shared-lint.py" \
-          --root "$GITHUB_WORKSPACE" \
-          --lint-dir "$ACTION_PATH/lint" \
-          --work "${RUNNER_TEMP:-/tmp}/estate-checks-lint" \
-          --base "$BASE" \
-          --exclude "${INPUT_EXCLUDE_PATHS:-}" \
-          || echo "::warning title=Shared lint could not run::the lint step stopped early (exit $?). Warning only."
-        exit 0
+        INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        INPUT_CHECK_LINT: ${{ inputs.check-lint }}
+        INPUT_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
+        ON_DEATH: ${{ inputs.check-lint != '' && inputs.check-lint != 'true' && 'off' || 'warn' }}
+      run: '"$GITHUB_ACTION_PATH/run.sh" lint "$ON_DEATH" "Shared lint could not run"'
 
     - name: Run Fallow
       id: fallow
+      if: ${{ !cancelled() }}
       shell: bash
       env:
-        INPUT_CHECK_FALLOW: ${{ inputs.check-fallow }}
-        BASE: ${{ inputs.baseline-commit || github.event.pull_request.base.sha }}
-        ACTION_PATH: ${{ github.action_path }}
         EVENT_NAME: ${{ github.event_name }}
+        INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        INPUT_CHECK_FALLOW: ${{ inputs.check-fallow }}
         REF_NAME: ${{ github.ref_name }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-      run: |
-        set -euo pipefail
-
-        echo "findings_count=0" >> "$GITHUB_OUTPUT"
-        if [ "${INPUT_CHECK_FALLOW:-true}" != "true" ]; then
-          echo "Fallow skipped (check-fallow: false)."
-          exit 0
-        fi
-
-        # Warn-only (Waseem, 2026-12-19, as the shared lint): the script always exits 0
-        # and this step never fails the job, whatever fail-on-findings says.
-        SAVE=()
-        if [ "$EVENT_NAME" != "pull_request" ]; then
-          BASE=""
-          if [ -n "${DEFAULT_BRANCH:-}" ] && [ "$REF_NAME" = "$DEFAULT_BRANCH" ]; then
-            SAVE=(--save "${RUNNER_TEMP:-/tmp}/estate-checks-fallow-report")
-          fi
-        fi
-
-        timeout 300 python3 "$ACTION_PATH/scripts/shared-fallow.py" \
-          --root "$GITHUB_WORKSPACE" \
-          --fallow-dir "$ACTION_PATH/fallow" \
-          --work "${RUNNER_TEMP:-/tmp}/estate-checks-fallow" \
-          --base "$BASE" \
-          "${SAVE[@]}" \
-          || echo "::warning title=Fallow could not run::the fallow step stopped early (exit $?). Warning only."
-        exit 0
+        ON_DEATH: ${{ inputs.check-fallow != '' && inputs.check-fallow != 'true' && 'off' || 'warn' }}
+      run: '"$GITHUB_ACTION_PATH/run.sh" fallow "$ON_DEATH" "Fallow could not run"'
 
     - name: Keep Fallow Report
-      if: steps.fallow.outputs.report_dir != ''
+      if: ${{ !cancelled() && steps.fallow.outputs.report_dir != '' }}
       continue-on-error: true
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
@@ -406,47 +153,24 @@ runs:
         retention-days: 30
         overwrite: true
 
+    - name: Run Blood Checks
+      id: blood
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        INPUT_BASELINE_COMMIT: ${{ inputs.baseline-commit }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        INPUT_CHECK_BLOOD: ${{ inputs.check-blood }}
+        ON_DEATH: ${{ inputs.check-blood != '' && inputs.check-blood != 'true' && 'off' || 'fail' }}
+      run: '"$GITHUB_ACTION_PATH/run.sh" blood "$ON_DEATH" "Blood code could not be checked"'
+
+    # An install with no time limit fails the job, and so does not being able to look. A check that is off can do neither: ON_DEATH says so.
     - name: Run Install Timeout Check
       id: install-timeouts
+      if: ${{ !cancelled() }}
       shell: bash
       env:
         INPUT_CHECK_INSTALLS: ${{ inputs.check-installs }}
-        ACTION_PATH: ${{ github.action_path }}
-        REPOSITORY: ${{ github.repository }}
-      run: |
-        set -euo pipefail
-
-        echo "count=0" >> "$GITHUB_OUTPUT"
-
-        if [ "${INPUT_CHECK_INSTALLS:-true}" != "true" ]; then
-          echo "Install timeout check skipped (check-installs: false)."
-          exit 0
-        fi
-
-        # PyYAML ships with the hosted runner images, but a missing copy must not
-        # turn into a silent pass: install it once, and if that fails the check
-        # itself reports that it could not run and fails (it is a gate).
-        # Keep user-site packages available without importing from the checkout.
-        if ! (cd "$ACTION_PATH" && python3 -c 'import yaml') >/dev/null 2>&1; then
-          # Hash-locked, wheels only: an unpinned install would run whatever PyPI serves.
-          (cd "$ACTION_PATH" && python3 -m pip install --quiet --break-system-packages --require-hashes --only-binary ':all:' \
-            -r "$ACTION_PATH/requirements/pyyaml.txt") >/dev/null 2>&1 || true
-        fi
-
-        # Unlike the two checks above this one fails the run (tracker t4456): an
-        # unbounded install once held the automancer-ops release check until the
-        # job was killed 4m38s in (19 Oct 2026, run 39332563829), so catching it
-        # in the PR that introduces it is the point. Exceptions are allowlist rows.
-        RC=0
-        OUTPUT="$(python3 "$ACTION_PATH/scripts/install-timeouts.py" \
-          --root "$GITHUB_WORKSPACE" \
-          --repository "$REPOSITORY")" || RC=$?
-        printf '%s\n' "$OUTPUT"
-
-        COUNT="$(printf '%s\n' "$OUTPUT" | sed -n 's/^install-timeout-count=//p' | tail -1)"
-        echo "count=${COUNT:-0}" >> "$GITHUB_OUTPUT"
-
-        if [ "$RC" -ne 0 ]; then
-          echo "::error title=Install timeouts::the install-timeout check failed this run — see the annotations and job summary."
-        fi
-        exit "$RC"
+        ON_DEATH: ${{ inputs.check-installs != '' && inputs.check-installs != 'true' && 'off' || 'fail' }}
+      run: '"$GITHUB_ACTION_PATH/run.sh" installs "$ON_DEATH" "Install timeout check could not run"'

@@ -1,0 +1,184 @@
+// The shared lint: oxlint's rules by oxlint, and ours.
+namespace checks
+
+const LINT_TITLE: str = "Shared lint could not run"
+const LINT_HEADING: str = "Estate Checks: Shared lint"
+/// How many of its own rules oxlint has to say it ran. Its single file drops what it does not know without a word.
+const OXLINT_RULES: u64 = 219
+/// Files for one run of oxlint, well within what a command line holds.
+const FILES_AT_ONCE: u64 = 400
+
+@derive(Copy, std.Json)
+struct OxSpan { offset: u64 = 0 }
+@derive(std.Json, Copy)
+struct OxLabel { span: OxSpan = OxSpan {} }
+@derive(std.Json)
+struct OxFinding { code: str = "unknown", message: str = "", help: Option<str> = .None, filename: str = "", labels: Vec<OxLabel> = [] }
+@derive(std.Json)
+struct OxReport { diagnostics: Vec<OxFinding> = [], number_of_files: u64 = 0, number_of_rules: Option<u64> = .None }
+
+const SCRIPTS: [str; 12] = [".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".mjsx", ".cjsx", ".mtsx", ".ctsx"]
+fn is_script(path: str) -> bool {
+    let e = source.lower(paths.ending(path))
+    SCRIPTS.any({ s => s == e })
+}
+/// Whether the lint's exclusions hide a path: shell wildcards over the whole path, or a folder's name.
+fn is_left_out(path: str, patterns: Vec<str>) -> bool {
+    patterns.any({ p => paths.wild(p, path) || path.starts_with("${if p.ends_with("/") { p[0..p.len() - 1].clone() } else { p.clone() }}/") })
+}
+
+/// What oxlint said of some files: its findings, and how many of them it read.
+struct Linted { found: Vec<Found> = [], read: u64 = 0 }
+fn oxlint_findings(r: Run, files: Vec<str>) -> Linted needs { Programs, Desk, std.sys.Env, std.sys.Fs } fails { EngineFailed } {
+    let .Some(e) = oxlint(processor()) else { fail EngineFailed { why: "there is no oxlint for this kind of processor" } }
+    let program = ready(e)?
+    let out = Linted {}
+    let odd = [f.clone() for f in files if f.contains("\\")]
+    let from: u64 = 0
+    while from < files.len() {
+        let to = std.num.min(from + FILES_AT_ONCE, files.len())
+        // Without `--ignore-path`, an `.eslintignore` in the repository would hide files from it.
+        let args: Vec<str> = ["-c", "${r.home}/lint/oxlint.json", "--ignore-path=/dev/null", "-f", "json", "--"]
+        for i in from..to { args.push(files[i].clone()) }
+        let report = oxlint_report(std.text.from_utf8_lossy(ask(e, program, r.root, args)?))?
+        out.read += report.number_of_files
+        // What it says of one file mostly comes together, so the last file's lines are kept.
+        let last = ("", source.Lines.of([]))
+        for d in report.diagnostics {
+            // One it cannot open: it counts as read, and has no name here.
+            if d.filename.is_empty() { out.read = out.read.saturating_sub(1); continue }
+            for path in asked_as(d.filename, files, odd) {
+                // estate-checks-allow: blood-unreadable-taken-as-empty - oxlint has just read it, and without it the finding stands on line 1
+                if last.0 != path { last = (path.clone(), source.Lines.of(std.sys.Fs.read("${r.root}/$path") ?? [])) }
+                out.found.push(Found { rule: rule_name(d.code), path: path.clone(), line: line_of(last.1, d), message: "${d.message}${if d.help is .Some(h) { " $h" } else { "" }}" })
+            }
+        }
+        from = to
+    }
+    out
+}
+/// What oxlint said, when it ran every rule it was given.
+fn oxlint_report(said: str) -> OxReport fails { EngineFailed } {
+    // When it will read none of the files it says so in words first.
+    let report = std.json.decode<OxReport>(if said.starts_with("No files found") { said[said.find("{") ?? 0..said.len()].clone() } else { said.clone() }) catch { std.json.Bad { .. } => fail EngineFailed { why: "oxlint gave an answer nobody can read" } }
+    let ran = report.number_of_rules ?? 0
+    if ran != OXLINT_RULES { fail EngineFailed { why: "oxlint ran $ran rules where $OXLINT_RULES were asked for, so its findings are not shown" } }
+    report
+}
+/// `eslint(no-empty)` is `eslint/no-empty`.
+fn rule_name(code: str) -> str { if code.ends_with(")") { code[0..code.len() - 1].clone().replace("(", "/") } else { code.clone() } }
+/// The files that oxlint may mean. It writes a backslash in a name as `/`, so `a\b.ts` comes back as a file that may not exist, or as another.
+/// `odd` are those with a backslash.
+fn asked_as(shown: str, files: Vec<str>, odd: Vec<str>) -> Vec<str> {
+    let out = [f.clone() for f in odd if f.replace("\\", "/") == shown]
+    if out.is_empty() || files.contains(shown) { out.push(shown.clone()) }
+    out
+}
+/// The line as git counts them. oxlint's own number is another where a line holds a lone carriage return or one of Unicode's line breaks.
+fn line_of(lines: source.Lines, d: OxFinding) -> u64 { if d.labels.is_empty() { 1 } else { lines.number(d.labels[0].span.offset) } }
+fn is_utf8(b: [u8]) -> bool {
+    let i: u64 = 0
+    while i < b.len() { i += std.bytes.utf8_step(b, i) catch { std.Malformed { .. } => { return false } } }
+    true
+}
+
+fn lint_step(r: Run) -> Ended needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
+    if !is_on("INPUT_CHECK_LINT") {
+        output("findings_count", "0")
+        say("Shared lint skipped (check-lint: false).")
+        did_not_look("The shared lint", "the caller set `check-lint` to false")
+        return Ended {}
+    }
+    let excludes = paths.listed(variable("INPUT_EXCLUDE_PATHS"))
+    let pull = r.is_pull()
+    let changed: Vec<Gained> = []
+    let files: Vec<str> = []
+    let from = Parted { at: "", known: true }
+    let listed = try {
+        if pull {
+            from = parted(r)?
+            changed = gained(r.root, from.at, SCRIPTS)?
+            // A link is somebody else's file.
+            let own: Set<str> = Set.new()
+            for t in tracked(r.root)? { let _ = own.insert(t.path.clone()) }
+            for g in changed { if own.contains(g.path) { files.push(g.path.clone()) } }
+        } else {
+            for t in tracked(r.root)? { files.push(t.path.clone()) }
+        }
+    }
+    if listed is .Err(e) { return lint_failed("git could not list the files to check (${e.why}). A pull request needs checkout with fetch-depth: 0.") }
+    let (absent, left_out) = (0u64, 0u64)
+    let scripts: Vec<str> = []
+    let jobs: Vec<Job> = []
+    files.sort()
+    for f in files {
+        if is_left_out(f, excludes) { if is_script(f) { left_out += 1 }; continue }
+        if size_of("${r.root}/$f").is_none() { if is_script(f) { absent += 1 }; continue }
+        if is_script(f) {
+            // Bundles named `.min.` are nobody's source, and oxlint never reads them.
+            if paths.file_name(f).contains(".min.") { continue }
+            scripts.push(f.clone())
+            jobs.push(Job { asks: .Lint, path: f.clone() })
+        }
+    }
+    if scripts.is_empty() && absent == 0 {
+        output("findings_count", "0")
+        let why = if left_out > 0 { "`exclude-paths` leaves out all $left_out JavaScript and TypeScript file(s)." } else { "There is no JavaScript or TypeScript ${if pull { "among the changed files" } else { "here" }}." }
+        nothing_here("Shared lint", why)
+        say("Shared lint: no JavaScript or TypeScript files to check.${if left_out > 0 { " $why" } else { "" }}")
+        say("shared-lint-count=0")
+        return Ended {}
+    }
+    let theirs = if scripts.is_empty() { Linted {} } else { oxlint_findings(r, scripts) catch { EngineFailed { why } => { return lint_failed(why) } } }
+    let ours = read_all(r.place(), jobs, std.tasks.Tasks.width())
+    let cover = Cover { read: theirs.read, left_out, absent, unread: ours.unread.clone(), unknown: not_opened(r, theirs, scripts) }
+    let in_files = theirs.found.len() + ours.found.len()
+    let found: Vec<Found> = []
+    let all = std.mem.take(mut theirs.found)
+    all.append_move(ours.found)
+    for f in move all { if !pull || changed.any({ g => g.path == f.path && g.has(f.line) }) { found.push(move f) } }
+    in_order(mut found)
+    let counts = tally([f.rule.clone() for f in found])
+    let v = verdict(false, found.len(), cover)
+    let where_ = if pull { "on lines this pull request adds, in ${theirs.read} changed file(s) checked" } else { "across ${theirs.read} file(s) checked" }
+    let told = cover.tell(LINT_TITLE, false)
+    let p = Page.titled(LINT_HEADING)
+    p.line("Automancer's shared rules. **Warning only; this never blocks.**")
+    p.line("")
+    p.verdict(v, cover, "0 finding(s) $where_.", "${found.len()} finding(s) $where_.")
+    if pull {
+        annotate_first(found, "Shared lint (warning only)")
+        if found.len() > 0 { p.doubt(from) }
+        p.of_all(found.len(), told)
+        if in_files > 0 && found.is_empty() { p.line("The changed files hold $in_files older finding(s); none is on an added line.") }
+        say("Shared lint: ${found.len()} finding(s) on added lines ($in_files in the changed files).")
+    } else {
+        p.line("Counts only; pull requests annotate the lines they add.")
+        say("Shared lint: ${found.len()} finding(s) across ${theirs.read} file(s) checked.")
+        for (rule, n) in counts { say("  ${padded(n)}  $rule") }
+    }
+    p.line("")
+    p.counts("Rule", counts)
+    p.cover(cover)
+    p.publish()
+    output("findings_count", "${found.len()}")
+    say("shared-lint-count=${found.len()}")
+    let ended = v.ended(cover)
+    if !cover.unknown.is_empty() { ended.unread.append_move(not_utf8(r, scripts)) }
+    ended
+}
+/// The files that oxlint did not read, as sentences. It never names one: it cannot open what is not UTF-8, and passes over names such as `a-min.js`.
+fn not_opened(r: Run, l: Linted, scripts: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+    let left = scripts.len().saturating_sub(l.read)
+    if left == 0 { return [] }
+    let named = not_utf8(r, scripts)
+    let out = ["${named[i]} is not UTF-8, so oxlint did not read it." for i in 0..std.num.min(named.len(), SHOWN)]
+    if left > out.len() { out.push("oxlint did not read ${left - out.len()}${if out.is_empty() { "" } else { " more" }} of the files it was given, and did not say which.") }
+    out
+}
+fn not_utf8(r: Run, scripts: Vec<str>) -> Vec<str> needs { std.sys.Fs } { [f.clone() for f in scripts if (try std.sys.Fs.read("${r.root}/$f")) is .Ok(b) && !is_utf8(b)] }
+fn lint_failed(why: str) -> Ended needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    output("findings_count", "0")
+    say("shared-lint-count=0")
+    could_not_run(LINT_TITLE, LINT_HEADING, why, false)
+}

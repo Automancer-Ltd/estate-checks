@@ -1,0 +1,110 @@
+// Waiting without an end: a program, a connection or a request that may hang, and nothing here that stops it.
+namespace blood_rules
+
+const NO_LIMIT: str = "blood-process-no-timeout"
+const LATE_LIMIT: str = "blood-process-late-timeout"
+const CONNECT: str = "blood-connect-no-timeout"
+const HTTP: str = "blood-http-no-timeout"
+
+/// What a function does with the programs it starts. A command that comes in as an argument is its maker's business, and so is a child that
+/// is handed on: this function does not wait for either.
+struct Waiting {
+    /// It makes a command of its own.
+    made: bool = false
+    /// Something stops it: a limit on the command, `timeout` as the program, or curl's own `--max-time`.
+    limited: bool = false
+    /// Where a program is run to its end.
+    runs: Vec<u64> = []
+    /// Where one is started, to be fed or read.
+    starts: Option<u64> = .None
+    /// The name of the started child.
+    child: str = ""
+    /// The first call after that which waits for the child for as long as it takes, which hands it input, and which waits for so long at most.
+    waits: Option<u64> = .None
+    feeds: Option<u64> = .None
+    within: Option<u64> = .None
+}
+
+fn endless_waits(c: Code) -> Vec<Fault> {
+    let out: Vec<Fault> = []
+    for f in functions(c) {
+        let w = Waiting {}
+        for k in f.body + 1..c.other_end(f.body) {
+            if c.quoted(k) is .Some(t) && t == "--max-time" { w.limited = true }
+            // A name joined by dots is one thing: `std.sys.Process.run`.
+            if c.kind(k) != .Word || c.is(k - 1, ".") { continue }
+            look(c, k, mut w, mut out)
+        }
+        if !w.made || w.limited { continue }
+        for k in w.runs {
+            out.push(c.fault(NO_LIMIT, c.place(k), "This program has no time limit: one that hangs holds this one for ever. Give the command one with `std.sys.timeout(mut cmd, ns)` or `timeout_ns:`."))
+        }
+        let .Some(k) = w.starts else { continue }
+        if w.waits.is_some() && w.within.is_none() {
+            out.push(c.fault(NO_LIMIT, c.place(k), "This program has no time limit, and `${c.text(f.name)}` waits for it: one that hangs holds this one for ever. Give the command one with `std.sys.timeout(mut cmd, ns)` or `timeout_ns:`. A server that is meant to run needs a comment that says so."))
+        }
+        if w.feeds is .Some(fed) && w.within is .Some(first) && fed < first {
+            out.push(c.fault(LATE_LIMIT, c.place(fed), "The time limit starts only after this input is written, and a program that does not read holds the writing for ever. Give the command itself a limit with `std.sys.timeout(mut cmd, ns)`. Input that is always small, under 64 KB, does not wait: a comment can say so."))
+        }
+    }
+    out
+}
+
+/// `: 0`.
+fn is_zero(c: Code, at: u64) -> bool { c.is(at, ":") && c.text(at + 1) == "0" }
+/// Whether `idle_ms: 0` stands beside it, before or after, in the same braces. Left out, it ends a silence after 30 seconds.
+fn lets_silence_last(c: Code, from: u64) -> bool {
+    let a = from
+    while a > 0 && !c.is(a, "{") { a -= 1 }
+    if !c.is(a, "{") { return false }
+    for i in a..c.other_end(a) { if c.text(i) == "idle_ms" && is_zero(c, i + 1) { return true } }
+    false
+}
+/// `SocketAddr.localhost(..)`: this machine answers or refuses at once.
+fn is_this_machine(c: Code, from: u64, to: u64) -> bool {
+    for i in from..to { if c.is(i, "localhost") && c.is(i + 1, "(") { return true } }
+    false
+}
+
+/// Takes in the name at `k`, with what stands behind it.
+fn look(c: Code, k: u64, mut w: Waiting, mut out: Vec<Fault>) {
+    let last = c.chain_end(k)
+    let name = source.text(c.bytes, c.tokens[k].at, c.tokens[last].end)
+    let word = c.text(last)
+    let open = last + 1
+    if word == "timeout_ns" && (c.is(open, ":") || c.is(open, "=")) && c.text(open + 1) != "0" { w.limited = true }
+    if word == "total_ms" && is_zero(c, open) && lets_silence_last(c, open + 2) {
+        out.push(c.fault(HTTP, c.place(last), "With `total_ms: 0` and `idle_ms: 0` this request has no time limit: a server that stalls holds this program for ever. Give one of them a limit, or leave one out to keep its own."))
+    }
+    if name == "std.sys.Command" && c.is(open, "{") { w.made = true }
+    if !c.is(open, "(") { return }
+    let close = c.other_end(open)
+    match name {
+        "std.sys.command" | "std.sys.argv_command" | "std.sys.RawCommand.new" => {
+            w.made = true
+            if (c.quoted(open + if c.is(open + 1, "[") { 2u64 } else { 1 }) ?? "") == "timeout" { w.limited = true }
+        }
+        "std.sys.run_argvs" => { w.made = true; w.runs.push(k) }
+        "std.sys.run_bytes" | "std.sys.run_batch" | "std.sys.run_bytes_batch" | "std.sys.run_raw_inherit" => w.runs.push(k),
+        "std.sys.spawn_io" | "std.sys.spawn_stdin" => { w.starts = .Some(k); w.child = bound_to(c, k) }
+        _ => {}
+    }
+    if name.ends_with("Process.run") || name.ends_with("Process.run_status") { w.runs.push(k) }
+    if name.ends_with(".timeout") || word == "with_timeout" { w.limited = true }
+    if name.ends_with("Net.connect") && c.is(close - 1, "None") && !is_this_machine(c, open, close) {
+        out.push(c.fault(CONNECT, c.place(k), "This connection has no time limit: a host that never answers holds this program for ever. Pass `.Some(std.os.Timespec { sec: 10, nsec: 0 })` in place of `.None`."))
+    }
+    if w.starts.is_none() || !(name == "${w.child}.$word" || name.ends_with("IoChild.$word") || name.ends_with("PipeChild.$word")) { return }
+    match word {
+        "wait" | "close" | "close_exit" | "read_stdout_some" | "read_stderr_some" => { if w.waits.is_none() { w.waits = .Some(k) } }
+        "write_all" => { if w.feeds.is_none() { w.feeds = .Some(k) } }
+        "wait_within" | "read_stdout_within" | "read_stderr_within" => { if w.within.is_none() { w.within = .Some(k) } }
+        _ => {}
+    }
+}
+
+/// The name that the value made at `k` is given: `let child = try { std.sys.spawn_io(..)? }`.
+fn bound_to(c: Code, k: u64) -> str {
+    for back in 1..std.num.min(k, 7) { if c.is(k - back, "let") { return c.text(k - back + 1) } }
+    ""
+}

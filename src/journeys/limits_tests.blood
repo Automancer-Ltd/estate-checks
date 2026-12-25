@@ -1,0 +1,102 @@
+// One below, exactly at and one above what is shown; and two of everything, where the second must never get what is the first's.
+namespace journeys
+
+/// What one step said to the runner, in order.
+fn said_by(o: Outcome, step: str) -> Vec<str> {
+    for part in o.log.split("## Run ") { if part.starts_with(step) { return commands(part) } }
+    []
+}
+
+test "nine, ten and eleven findings: what GitHub leaves out is said, and an unread file is always among what it shows" {
+    provide { std.sys.Host } {
+        // GitHub shows the first ten warnings of a step.
+        for n in [8u64, 9u64, 10u64, 11u64] {
+            for broken in [false, true] {
+                let files: Vec<(str, str)> = [("package.blood", "Package { name: \"shop\", toolchain: \"0.0.20\" }\n")]
+                for i in 0..n {
+                    files.push(("w$i.sh", "curl https://example.invalid\n"))
+                    files.push(("w$i.ts", "debugger\n"))
+                    files.push(("w$i.blood", "namespace shop\nfn f$i() needs { std.sys.Process } { let r = std.sys.Process.run(std.sys.command(\"make\")) }\n"))
+                    files.push((".github/workflows/w$i.yml", CLEAN_WORKFLOW.replace("self-hosted", "ubuntu-latest")))
+                }
+                let bad: Vec<str> = if broken { ["z.sh", "z.ts", "z.blood"] } else { [] }
+                let spoil = std.text.join(["printf 'a\\0b\\0' > $b" for b in bad], "\n")
+                let w = World.new("limits", [("a.txt", "a\n")], files, if broken { "$spoil\nmkdir -p .github/workflows; printf 'on: [\\n' > .github/workflows/z.yml" } else { "" })?
+                let o = w.run(Caller { event: w.pull(), inputs: [("check-fallow", "false"), ("check-installs", "false")] })?
+                for (step, output, title, rows) in [
+                    ("Unbounded Calls Check", "findings-count", "Estate check could not run", "| `shell-curl-no-timeout` | `w"),
+                    ("Workflow Standards Check", "workflow-warnings-count", "Workflow could not be checked", "| `.github/workflows/"),
+                    ("Shared Lint", "lint-findings-count", "Shared lint could not run", ""),
+                    ("Blood Checks", "blood-findings-count", "Blood code could not be checked", "| `w"),
+                ] {
+                    let all = said_by(o, step)
+                    // A workflow that cannot be parsed is itself a finding, and oxlint finds two things in the damaged script.
+                    let n = n + if broken && step == "Workflow Standards Check" { 1 } else if broken && step == "Shared Lint" { 2 } else { 0 }
+                    let shown = [all[i].clone() for i in 0..std.num.min(all.len(), 10)]
+                    assert "$n $broken $step: ${o.output(output)}" == "$n $broken $step: $n"
+                    let part = heading_of(o.summary, step)
+                    // No finding is lost: each has its row, or its place in the count.
+                    if !rows.is_empty() { assert "$step ${[l.clone() for l in part.lines() if l.starts_with(rows)].len()}" == "$step $n" }
+                    assert "$n $broken $step unread shown: ${shown.any({ l => l.contains("title=$title") })}" == "$n $broken $step unread shown: $broken"
+                    // The note stands there exactly when GitHub shows less than there is.
+                    let findings = [l.clone() for l in all if l.contains("file=")].len()
+                    let seen = [l.clone() for l in shown if l.contains("file=")].len()
+                    assert "$n $broken $step ${part.contains("GitHub shows the first 10")}" == "$n $broken $step ${seen < n}"
+                    assert findings <= n && seen <= 10
+                }
+            }
+        }
+    }
+}
+/// The part of the summary that a step wrote.
+fn heading_of(summary: str, step: str) -> str {
+    let heading = match step { "Unbounded Calls Check" => "Estate Checks: Unbounded Outside Calls", "Workflow Standards Check" => "Workflow standards:", "Shared Lint" => "Estate Checks: Shared lint", "Fallow" => "Estate Checks: Fallow", "Install Timeout Check" => "Install timeouts:", _ => "Estate Checks: Blood code" }
+    for part in "\n$summary".split("\n## ") { if part.starts_with(heading) { return part.clone() } }
+    ""
+}
+
+test "oxlint gets its files in groups, and none falls between two of them" {
+    provide { std.sys.Host } {
+        for n in [399u64, 400u64, 401u64, 800u64] {
+            let w = World.new("groups", [("a.txt", "a\n")], [], "for i in $$(seq $n); do echo debugger > z$$i.ts; done")?
+            let o = w.run(Caller { event_name: "push", event: PUSH, inputs: [("check-fallow", "false")] })?
+            assert "$n ${o.output("lint-findings-count")} ${o.summary.contains("across $n file(s)")}" == "$n $n true"
+        }
+    }
+}
+
+test "two findings on one line, and two files with one name, stay apart" {
+    provide { std.sys.Host } {
+        let call = "curl https://example.invalid"
+        let before: Vec<(str, str)> = [("a/x.sh", "$call/a\n"), ("b/x.sh", "true\n"), ("a/x.ts", "debugger\nexport {}\n"), ("b/x.ts", "export {}\n")]
+        // `a` keeps what it had. `b` gets the very same lines, and one line with two calls of one kind and one of another.
+        let change: Vec<(str, str)> = [("a/x.sh", "$call/a\ntrue\n"), ("b/x.sh", "$call/a\n$call/1; $call/2; wget https://example.invalid\n"), ("a/x.ts", "debugger\nexport {}\n// more\n"), ("b/x.ts", "debugger; debugger\nexport {}\n")]
+        let w = World.new("twins", before, change, "")?
+        let o = w.run(Caller { event: w.pull(), inputs: [("check-fallow", "false")] })?
+        let rows = [l.split(" | ")[1].clone() for l in o.summary.lines() if l.starts_with("| `shell-")]
+        assert "${o.output("findings-count")} ${std.text.join(rows, " ")}" == "4 `b/x.sh:1` `b/x.sh:2` `b/x.sh:2` `b/x.sh:2`"
+        assert o.output("lint-findings-count") == "2" && !o.log.contains("file=a/")
+    }
+}
+
+test "a second run in the same folder, on another pull request and another base, answers as if it were alone" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let first: Vec<(str, str)> = [("src/index.ts", "fetch(\"https://example.invalid/new\")\ndebugger\n"), ("src/dead2.ts", "export const dead2 = 1\n"), ("ops/call.sh", "true\n"), ("app/package.blood", "Package { name: \"app\", toolchain: \"0.0.20\" }\n")]
+        let second: Vec<(str, str)> = [("src/a.ts", "export const a = (x: number) => x + 2\nexport const unused = 2\ndebugger\n"), ("ops/more.sh", "curl https://example.invalid/more\ncurl https://example.invalid\n"), ("ops/call.sh", "curl https://example.invalid/kept\ntrue\n")]
+        // The same file has another past there, with a call that this change does not add.
+        let other = [if f.0 == "ops/call.sh" { (f.0.clone(), "curl https://example.invalid/kept\n") } else { f.clone() } for f in faulty()]
+        let shared = World.new("shared", faulty(), first, "")?
+        let one = shared.run(Caller { event: shared.pull() })?
+        // Another repository takes the place of the first. What the first run left beside it stays.
+        for event_name in ["pull_request", "push"] {
+            let alone = World.new("alone", other, second, "")?
+            let _ = shared.sh("rm -rf work summary.md && cp -a ../alone/work work")?
+            shared.base = alone.base.clone()
+            let make = Caller { event_name: event_name.clone(), event: if event_name == "push" { PUSH } else { alone.pull() } }
+            let again = Caller { event_name: event_name.clone(), event: if event_name == "push" { PUSH } else { alone.pull() } }
+            let (by_itself, after) = (alone.run(move make)?, shared.run(move again)?)
+            assert by_itself.show() == after.show() && by_itself.show() != one.show()
+            assert event_name == "push" || !after.log.contains("file=ops/call.sh")
+        }
+    }
+}

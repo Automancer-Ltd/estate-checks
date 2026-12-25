@@ -1,0 +1,174 @@
+// Limits, grouping, triggers, runners and cost.
+namespace workflows
+
+const FLOOR_MINUTES: u64 = 20
+
+/// The minutes a time limit can come to: its number, or those an expression picks with `&&` and `||`.
+fn possible_minutes(text: str) -> Vec<u64> {
+    if whole(text) is .Some(n) { return [n] }
+    let out: Vec<u64> = []
+    if !text.contains("$${{") { return out }
+    for i in 0..text.len() {
+        if !(source.same(text, i, i + 2, "&&") || source.same(text, i, i + 2, "||")) { continue }
+        let a = past_space(text, i + 2)
+        if a < text.len() && text.byte(a) == '(' { a = past_space(text, a + 1) }
+        let b = a
+        while b < text.len() && source.is_digit(text.byte(b)) { b += 1 }
+        if b > a && !(b < text.len() && source.is_word(text.byte(b))) { out.push(std.num.parse_u64(text[a..b]) ?? std.u64.MAX) }
+    }
+    out
+}
+fn is_hosted(label: str) -> bool {
+    let l = label.trim()
+    l.starts_with("ubuntu-") || l.starts_with("macos-") || l.starts_with("windows-") || l.starts_with("blacksmith-")
+}
+
+fn Workflow.jobs_are_bounded(mut w: Workflow, where_: Setting) {
+    for j in w.jobs() {
+        if w.calls_workflow(j) { continue }
+        if w.f.find(j.node, "timeout-minutes") is .Some(limit) {
+            let texts = w.f.texts(limit.value)
+            let low = [m for m in possible_minutes(if texts.is_empty() { "" } else { texts[0].trim().clone() }) if m < FLOOR_MINUTES]
+            let least = std.u64.MAX
+            for m in low { least = std.num.min(least, m) }
+            if low.len() > 0 {
+                w.report("job-timeout-below-floor", limit.line, "job ${quoted(j.key)} can set timeout-minutes to $least, below the $FLOOR_MINUTES-minute floor. A time limit only stops a stuck job and sits well above the slowest honest run, cold cache included: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more. Five minutes is a target for a warm run, measured, never enforced by cancelling.")
+            }
+        } else { w.report("job-missing-timeout", j.line, "job ${quoted(j.key)} declares no timeout-minutes. Add `timeout-minutes:` to stop a stuck job: 20, 30 for an extended or release-proof job, or three times the measured cold run when that is more; with none declared GitHub allows 360 minutes.") }
+        let .Some(on) = w.f.find(j.node, "runs-on") else { continue }
+        // A personal repository runs on GitHub's own runners, so a plain label is right there.
+        if where_.owner.is_empty() { continue }
+        let labels = w.f.texts(on.value)
+        if labels.any({ l => l.contains("vars.CI_RUNNER") }) { continue }
+        for l in labels {
+            if is_hosted(l) {
+                w.report("runner-label-literal", on.line, "job ${quoted(j.key)} runs on the literal label ${quoted(l)}. An organisation job takes `runs-on: $${{ fromJSON(vars.CI_RUNNER || '\"ubuntu-latest\"') }}` so the monthly runner switch reaches it.")
+                break
+            }
+        }
+    }
+}
+
+fn Workflow.is_grouped(mut w: Workflow) {
+    let .Some(c) = w.f.find(w.root, "concurrency") else {
+        w.report("workflow-missing-concurrency", 1, "This workflow declares no concurrency group, so every push runs the whole matrix to completion. Add the standard block (group keyed on workflow, event and pull-request number or ref; cancel-in-progress true only on pull requests). A deploy scheduler or worker keeps its own group with cancel-in-progress: false.")
+        return
+    }
+    if w.f.find(c.value, "group") is .Some(g) {
+        let t = w.f.texts(g.value)
+        if t.is_empty() || t[0].trim().is_empty() {
+            w.report("workflow-concurrency-no-group", g.line, "The concurrency group is empty, so nothing is grouped. Key it on the workflow, the event and the pull-request number or ref.")
+        }
+        return
+    }
+    let short = w.f.texts(c.value)
+    if short.is_empty() || short[0].trim().is_empty() {
+        w.report("workflow-concurrency-no-group", c.line, "This concurrency block declares no `group`, so nothing is grouped. Key it on the workflow, the event and the pull-request number or ref.")
+    }
+}
+
+const UNFILTERED: str = "`push:` carries no branch filter, so every branch push bills the whole matrix a second time alongside the pull request. Filter it to the default branch."
+
+fn Workflow.push_is_filtered(mut w: Workflow, where_: Setting) {
+    if !w.events().contains("push") { return }
+    let line = w.event_line("push")
+    let .Some(push) = w.event("push") else { w.report("push-unfiltered", line, UNFILTERED.clone()); return }
+    if !w.f.is_mapping(push.value) { w.report("push-unfiltered", line, UNFILTERED.clone()); return }
+    if !w.f.has(push.value, "branches") && !w.f.has(push.value, "branches-ignore") {
+        // A push of tags alone never runs beside a pull request.
+        if !w.f.has(push.value, "tags") && !w.f.has(push.value, "tags-ignore") { w.report("push-unfiltered", line, UNFILTERED.clone()) }
+        return
+    }
+    let names = w.f.texts_at(push.value, "branches")
+    let branch = where_.default_branch
+    if branch.is_empty() || names.is_empty() || names.any({ p => paths.wild(p, branch) }) { return }
+    let at_ = if w.f.find(push.value, "branches") is .Some(e) { e.line } else { line }
+    w.report("push-wrong-branch", at_, "`push.branches` is [${std.text.join([quoted(n) for n in names], ", ")}] and does not include the default branch ${quoted(branch)}, so the default branch's own pushes do not run this workflow.")
+}
+
+fn Workflow.has_no_schedule(mut w: Workflow) {
+    if !w.events().contains("schedule") { return }
+    let line = w.event_line("schedule")
+    w.report("workflow-schedule-trigger", line, "`on: schedule` runs this workflow on a timer. Checks run once per change, on the pull request. Move the work to `workflow_dispatch`; operations that must run on a clock, such as uptime and backups, belong on a host timer or an uptime service, not in CI.")
+}
+
+fn Workflow.has_few_jobs(mut w: Workflow) {
+    if !w.events().contains("pull_request") { return }
+    let eligible = [Job { key: j.key.clone(), node: j.node, line: j.line } for j in w.jobs() if !w.calls_workflow(j) && w.runs_on_pr(j)]
+    if eligible.len() <= 3 || eligible.any({ j => w.is_allowed("pr-job-fanout", j.line) }) { return }
+    let names = std.text.join([quoted(j.key) for j in eligible], ", ")
+    w.report("pr-job-fanout", eligible[3].line, "This pull-request workflow defines ${eligible.len()} PR-eligible jobs ($names). Every job is a billed runner start; wide fan-out exhausts the shared daily starts cap and moves everything onto paid runners. Keep PR jobs at 3 or fewer: fold matrix-less jobs into one sequential job, or justify the split inline with `# estate-checks-allow: pr-job-fanout <reason>`.")
+}
+
+fn Workflow.runners_are_small(mut w: Workflow) {
+    if !w.events().contains("pull_request") { return }
+    for j in w.jobs() {
+        if w.calls_workflow(j) || !w.runs_on_pr(j) { continue }
+        let .Some(on) = w.f.find(j.node, "runs-on") else { continue }
+        for label in w.f.texts(on.value) {
+            if !is_large(label) { continue }
+            if !w.is_allowed("oversized-paid-runner", on.line) {
+                w.report("oversized-paid-runner", on.line, "job ${quoted(j.key)} runs pull-request checks on ${quoted(label.trim().clone())}, an 8+ vCPU paid runner: billed minutes multiply 4x-16x against the 2vcpu default, and draft PR runs pay it too. PR checks belong on the smallest runner that fits (vars.CI_RUNNER); justify a big one inline with `# estate-checks-allow: oversized-paid-runner <reason>`.")
+            }
+            break
+        }
+    }
+}
+/// `blacksmith-8vcpu` or larger, named or picked by an expression.
+fn is_large(label: str) -> bool {
+    let l = source.lower(label)
+    let from = l.find("blacksmith") ?? l.len()
+    for size in ["8", "16", "32", "64"] {
+        let at_ = l.find_from("${size}vcpu", from) ?? l.len()
+        // Between the name and the size there may be anything but the end of a quoted text.
+        if at_ < l.len() && !l[from..at_].contains("'") && !l[from..at_].contains("\"") { return true }
+    }
+    false
+}
+
+fn Workflow.waits_for_disk(mut w: Workflow) {
+    for j in w.jobs() {
+        if w.calls_workflow(j) || !w.f.texts_at(j.node, "runs-on").any({ l => l.contains("vars.CI_RUNNER") }) || !w.f.has(j.node, "steps") {
+            continue
+        }
+        let steps = [(w.f.text_at(s, "uses"), w.f.text_at(s, "run")) for s in w.steps(j)]
+        if steps.any({ s => s.0.contains("estate-checks/disk-ready") || s.0.contains("./disk-ready") || s.1.contains("./disk-ready") || s.1.contains("estate-checks/disk-ready") }) {
+            continue
+        }
+        // A small gate that runs none of the repository's commands never touches the disk.
+        if !steps.any({ s => s.0.contains("actions/checkout") || s.0.starts_with("./") || runs_commands(s.1) }) { continue }
+        w.report("boat-missing-disk-ready", j.line, "job ${quoted(j.key)} reads vars.CI_RUNNER, so it can land on a runner whose snapshot disk is still swapping in, but no step uses Automancer-Ltd/estate-checks/disk-ready before the work. The job can then die with uv_cwd / 'Unable to read current working directory'. Put `- uses: Automancer-Ltd/estate-checks/disk-ready@v1` as the first step, before actions/checkout.")
+    }
+}
+/// Whether a script runs a program of the repository or its tools.
+fn runs_commands(script: str) -> bool {
+    for line in script.lines() {
+        let l = line.trim_start()
+        for start in ["./", "scripts/", "bash ", "sh ", "uv ", "npm ", "npx ", "make ", "blood "] { if l.starts_with(start) { return true } }
+        if l.starts_with("python") {
+            let i: u64 = 6
+            while i < l.len() && source.is_digit(l.byte(i)) { i += 1 }
+            if i < l.len() && source.is_space(l.byte(i)) { return true }
+        }
+    }
+    false
+}
+
+fn Workflow.skips_ready_for_review(mut w: Workflow) {
+    let .Some(pr) = w.event("pull_request") else { return }
+    let .Some(types) = w.f.find(pr.value, "types") else { return }
+    if w.f.texts(types.value).contains("ready_for_review") {
+        w.report("pr-ready-for-review-trigger", types.line, "`on.pull_request.types` includes ready_for_review, so marking a draft PR ready pays a second full run even though the draft already ran the required checks (opened/synchronize cover every pushed commit). Drop ready_for_review from the list, or drop types entirely for the default set.")
+    }
+}
+
+fn Workflow.deploys_are_guarded(mut w: Workflow) {
+    if !w.events().contains("pull_request") { return }
+    for j in w.jobs() {
+        if w.calls_workflow(j) || w.f.texts_at(j.node, "if").len() > 0 { continue }
+        let names = source.lower("${j.key} ${std.text.join(w.f.texts_at(j.node, "name"), " ")}")
+        if names.contains("deploy") || names.contains("release") || names.contains("publish") {
+            w.report("unguarded-deploy-job", j.line, "job ${quoted(j.key)} looks like a deploy/release/publish job in a workflow that runs on pull requests, but declares no job-level `if:`. The runner still starts on every PR, paying for a runner that only skips its steps. Guard the job itself, e.g. `if: github.event_name == 'push' && github.ref == 'refs/heads/main'`.")
+        }
+    }
+}

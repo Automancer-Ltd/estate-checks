@@ -1,0 +1,30 @@
+// What oxlint reported for these files when the 44 rules were its plugins.
+namespace lint
+
+const FIXTURES: str = "contract/lint"
+
+test "each rule reports what it did as a plugin, on the same lines" {
+    provide { std.sys.Host } {
+        let key = std.crypto.SipKey.from_bytes([7; 16])
+        let wanted: Map<str, Vec<str>> = Map.new()
+        for row in std.sys.Fs.read_text("$FIXTURES/expected.tsv")?.lines() {
+            let f = row.split("\t")
+            if f.len() != 4 { continue }
+            let list = wanted.get_cloned(f[0]) ?? []
+            for _ in 0..std.num.parse_u64(f[3])? { list.push("${f[2]} ${f[1]}") }
+            wanted.insert(f[0].clone(), list)
+        }
+        assert wanted.len() > 5
+        let rules: Set<str> = Set.new()
+        for e in std.sys.Fs.list("$FIXTURES/src")? {
+            let path = "src/${e.name}"
+            let bytes = std.sys.Fs.read("$FIXTURES/$path")?
+            let lines = source.Lines.of(bytes)
+            let found = check(script.read(move bytes, !path.ends_with(".ts"))?, path, key)?
+            for f in found { rules.insert(f.rule.clone()) }
+            assert told(path, ["${lines.number(f.at)} ${f.rule}" for f in found]) == told(path, wanted.get_cloned(path) ?? wanted.get_cloned(e.name) ?? [])
+        }
+        assert rules.len() == 44
+    }
+}
+fn told(path: str, move findings: Vec<str>) -> str { findings.sort(); "$path: ${std.text.join(findings, ", ")}" }

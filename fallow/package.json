@@ -1,8 +1,0 @@
-{
-  "name": "estate-checks-fallow",
-  "private": true,
-  "description": "Automancer's shared warn-only fallow code-health step. Runtime: fallow, pinned here and locked by package-lock.json.",
-  "dependencies": {
-    "fallow": "3.59.1"
-  }
-}

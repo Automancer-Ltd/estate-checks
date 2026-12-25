@@ -1,0 +1,81 @@
+// Why a check could not run, word for word: each failure gives its own reason, and none gives another's.
+namespace checks
+
+fn why_engine<T>(r: Result<T, EngineFailed>) -> str { if r is .Err(e) { e.why.clone() } else { "it did not fail" } }
+fn why_git<T>(r: Result<T, GitFailed>) -> str { if r is .Err(e) { e.why.clone() } else { "it did not fail" } }
+
+fn sent(move b: Vec<u8>) -> Ran { Ran { end: .Code { code: 0 }, out: b } }
+/// The same engine, for this archive.
+fn Engine.of(e: Engine, archive: [u8]) -> Engine { Engine { size: archive.len(), archive: sum_of(archive), ..e.clone() } }
+
+test "each engine that cannot be had says why" {
+    provide { std.sys.Host } {
+        let folder = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/reasons-test"
+        let made: Vec<Vec<u8>> = []
+        for what in ["tar -czf - it", "printf words", "yes junk | head -c 2000 | gzip -c"] {
+            let script = "mkdir -p '$folder' && cd '$folder' && printf program > it && $what"
+            made.push(provide { Programs.Live([("PATH", "/usr/bin:/bin")], Door {}) } { Programs.run(Call { program: "sh", args: ["-c", script], folder: "/", seconds: 9 })?.out.clone() })
+        }
+        let (whole, no_gzip, no_tar) = (made[0].clone(), made[1].clone(), made[2].clone())
+        let e = Engine { name: "made-up", version: "1", url: "https://a.example", size: 0, archive: "", sum: sum_of(std.bytes.of_str("program")), member: "it" }
+        let rows: Vec<(Engine, Ran, str, str)> = [
+            (e.of(no_gzip), sent(no_gzip), folder.clone(), "the made-up archive cannot be unpacked"),
+            (e.of(no_tar), sent(no_tar), folder.clone(), "the made-up archive is damaged"),
+            (Engine { member: "other", ..e.of(whole) }, sent(whole.clone()), folder.clone(), "the made-up archive holds no program"),
+            (Engine { sum: "0".repeat(64), ..e.of(whole) }, sent(whole.clone()), folder.clone(), "the made-up program is not the one that was reviewed"),
+            (Engine { size: 1, ..e.of(whole) }, sent(whole.clone()), folder.clone(), "what was fetched for made-up is not the release that was reviewed, so it was not run"),
+            // A file stands where the folder should be.
+            (e.of(whole), sent(whole.clone()), "$folder/it", "made-up could not be saved on the disk of this runner"),
+            (e.clone(), Ran { end: .TimeOut, out: [] }, folder.clone(), "made-up 1 could not be fetched in 2 tries (no answer in 20 seconds)"),
+            (e, Ran { end: .Code { code: 6 }, out: [], err: "curl: (6) no such host\nmore" }, folder, "made-up 1 could not be fetched in 2 tries (curl: (6) no such host)"),
+        ]
+        for (engine, answer, cache, want) in move rows {
+            let got = provide { std.sys.Env.Test, Says([("curl", answer)]) } {
+                std.sys.Env.Test.set("RUNNER_TOOL_CACHE", cache)
+                why_engine(try ready(engine))
+            }
+            assert got == want
+        }
+        assert provide { std.sys.Env.Test, Says([]) } { why_engine(try ready(Engine { sum: "0".repeat(64), ..SOME.clone() })) } == "oxlint could not be fetched: curl could not be started"
+    }
+}
+
+test "each engine answer that cannot be used says why" {
+    let r = Run { root: "/r", event: "", base: "", home: "", owner: "", branch: "", repository: "" }
+    provide { std.sys.MemFs, Paper, std.sys.Env.Test, Says([]) } {
+        std.sys.Env.Test.set("RUNNER_ARCH", "RISCV64")
+        assert why_engine(try oxlint_findings(r, ["a.ts"])) == "there is no oxlint for this kind of processor"
+        assert why_engine(try fallow_report(r, "", "", false)) == "there is no fallow for this kind of processor"
+    }
+    let late = provide { Paper, Says([("oxlint", Ran { end: .TimeOut, out: [] })]) } { try ask(SOME, "/x/oxlint", "/", ["-c"]) }
+    assert why_engine(late) == "oxlint took over 60 seconds, so its findings are not shown"
+    assert why_engine(try oxlint_report("no")) == "oxlint gave an answer nobody can read"
+    assert why_engine(try oxlint_report("{\"diagnostics\":[],\"number_of_files\":1,\"number_of_rules\":3}")) == "oxlint ran 3 rules where $OXLINT_RULES were asked for, so its findings are not shown"
+    for (said, want) in [
+        ("{", "fallow gave an answer nobody can read"), ("[]", "fallow gave an answer nobody can read"),
+        ("{\"error\":true,\"message\":\"no room\"}", "fallow reported an error: no room"), ("{\"check\":{}}", "fallow's answer has no part called dupes"),
+    ] { assert why_engine(try report_in(std.bytes.of_str(said), false)) == want }
+}
+
+test "each git answer that cannot be used says why" {
+    assert provide { Says([("git ls-files", ran("words\0"))]) } { why_git(try tracked("/")) } == "git ls-files gave a line nobody can read"
+    for out in ["M\0", "R100\0old\0"] { assert provide { Says([("git diff", ran(out))]) } { why_git(try touched("/", "base")) } == "git diff stopped short" }
+    for (out, want) in [("words and words and more\n", "git cat-file gave an answer nobody can read"), ("aaaa blob many\n", "git cat-file gave no size"), ("aaaa blob 9\nabc\n", "git cat-file stopped short")] {
+        assert provide { Says([("git cat-file", ran(out))]) } { why_git(try at_base("/", "base", ["a"])) } == want
+    }
+    for (out, want) in [("+++ words\n", "git diff gave a name nobody can read"), ("+++ b/a\n@@ words\n", "git diff gave a mark nobody can read"), ("+++ b/a\n@@ -x +y @@\n", "git diff gave a mark nobody can read")] {
+        assert provide { Says([("git diff", ran(out))]) } { why_git(try gained("/", "base", [".ts"])) } == want
+    }
+}
+
+test "what the disk refuses is said, and not passed over" {
+    let said = provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.set("GITHUB_OUTPUT", "/no/such/folder/out")
+        output("a", "1")
+        std.sys.write_text("/file", "")?
+        std.sys.Env.Test.set("RUNNER_TEMP", "/file")
+        keep_report(std.json.Value.parse("{}")?)
+        std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes())
+    }
+    assert said.contains("::GITHUB_OUTPUT could not be written, so an output or the summary is missing") && said.contains("::the report could not be saved on the disk of this runner, so there is no artifact")
+}
