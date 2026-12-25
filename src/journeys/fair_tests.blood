@@ -121,7 +121,7 @@ test "fallow leaves no copy of the source and no note of its own in the home fol
         let _ = w.sh("mkdir other")?
         let o = w.run(Caller { action: "fallow", event: w.pull(), env: ["TMPDIR=${w.folder}/other"] })?
         assert o.output("findings-count") != "0"
-        assert w.sh("ls -A other; ls -A | grep '^\\.' || true")? == ""
+        assert w.sh("ls -A other; ls -A | grep '^\\.' | grep -vxF .gitconfig || true")? == ""
     }
 }
 

@@ -28,8 +28,12 @@ fn telling() -> Vec<(str, str)> {
 const EVERY_SETTING: str = """
 plain="$$(ask work | steady)"
 grep -q 'example.invalid/new\\|new.sh' <<< "$$plain" || { echo "the change says too little: $$plain"; exit 0; }
-git help --config | grep -E '^[^ _]+\\.[^ _]+$$' | sed -e 's/<[^>]*>/mine/g' -e 's/\\*$$/mine/' | grep -viE '^(core\\.(filemode|ignorecase|symlinks|autocrlf|eol|sparsecheckout|sparsecheckoutcone|precomposeunicode)|index\\.sparse|extensions\\..*|include.*)$$' | sort -u > keys
-[ "$$(wc -l < keys)" -gt 700 ] || echo "git named only $$(wc -l < keys) settings"
+git help --config | grep -E '^[^ _]+\\.[^ _]+$$' | sed -e 's/<[^>]*>/mine/g' -e 's/\\*$$/mine/' | grep -viE '^(core\\.(filemode|ignorecase|symlinks|autocrlf|eol|sparsecheckout|sparsecheckoutcone|precomposeunicode)|index\\.sparse|extensions\\..*|include.*)$$' | sort -u > named
+# A newer git also names what is no setting, such as a condition of `includeIf`. Only what git itself takes as a key is tried.
+touch keys nokeys
+while read -r key; do if git config -f taken "$$key" 7 2> /dev/null; then echo "$$key" >> keys; else echo "$$key" >> nokeys; fi; done < named
+[ "$$(wc -l < keys)" -gt 700 ] || echo "git took only $$(wc -l < keys) of the $$(wc -l < named) settings that it names"
+[ "$$(wc -l < nokeys)" -lt 4 ] || { echo "$$(wc -l < nokeys) names are no key to git:"; head nokeys; }
 for value in "$$T" true 7; do
   cp -a work odd; cp odd/.git/config was; refused=
   while read -r key; do cp odd/.git/config last; git config -f odd/.git/config "$$key" "$$value" || continue; done < keys
@@ -212,6 +216,8 @@ test "the git that has the token gets a home of this run, and nothing of the job
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let w = World.new("given", faulty(), PRIVATE_CHANGE.to_vec(), "")?
         w.clone_private("--depth 1")?
+        // Without the settings of these tests, which keep git from tidying up.
+        let _ = w.sh("mv .gitconfig set-aside")?
         let hub = GitHub { answers: [], repositories: "${w.folder}/remote" }
         let o = perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", GIVEN)], env: ["MINE=1", "SSH_AUTH_SOCK=/none", "GIT_EDITOR=none"] })?
         assert o.output("findings-count") == "1"

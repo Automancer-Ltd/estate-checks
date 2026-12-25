@@ -40,7 +40,27 @@ jobs:
           echo "$sum  a.tar.gz" | sha256sum --check --quiet
           tar -xzf a.tar.gz actionlint
           echo "$PWD" >> "$GITHUB_PATH"
-      - uses: anomalyco/blood/.github/actions/setup-blood@aca318dd3399d2e5fd63f1c4ac201eb34419c615 # v0.0.20
+      - if: runner.arch == 'X64'
+        uses: anomalyco/blood/.github/actions/setup-blood@aca318dd3399d2e5fd63f1c4ac201eb34419c615 # v0.0.20
+      # That action refuses Linux on Arm, though Blood is published for it. Another version needs its own sum here, from its SHA256SUMS.txt.
+      - if: runner.arch == 'ARM64'
+        name: Fetch Blood for Arm
+        timeout-minutes: 5
+        env:
+          VERSION: 0.0.20
+          SHA256: 0a743a752bc9577bb88f3b4a73ca159025f5397d893754c868adaec1799b280c
+        run: |
+          if ! grep -qxF "    toolchain: \"$VERSION\"" workspace.blood; then
+            echo "::error::workspace.blood names another Blood than $VERSION: change VERSION and SHA256 here as well"
+            exit 1
+          fi
+          archive="$RUNNER_TEMP/blood.tar.gz" folder="$HOME/.blood/toolchains/v$VERSION"
+          curl --fail --silent --show-error --location --max-time 90 --retry 2 --retry-all-errors -o "$archive" "https://github.com/anomalyco/blood/releases/download/v$VERSION/blood-$VERSION-linux-arm64.tar.gz"
+          echo "$SHA256  $archive" | sha256sum --check --quiet
+          mkdir -p "$folder"
+          tar -xzf "$archive" -C "$folder"
+          "$folder/blood" --version
+          echo "$folder" >> "$GITHUB_PATH"
       - name: Every proof
         run: blood pkg fetch && tools/check trial-release
       # The real runner, with the trial release that was just proved, on this repository.

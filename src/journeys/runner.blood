@@ -121,7 +121,12 @@ fn perform(release: str, folder: str, c: Caller) -> Outcome needs { std.sys.Fs, 
     ]
     // A machine behind a proxy still has to fetch oxlint and fallow.
     for k in ["https_proxy", "HTTPS_PROXY", "no_proxy", "NO_PROXY"] { if std.sys.Env.var(k) is .Some(v) { job.push("$k=$v") } }
-    for e in c.env { job.push(e.clone()) }
+    // Each name once: which of two would count is not the same on every machine.
+    for e in c.env {
+        let name = "${(cut(e, "=") ?? (e.clone(), "")).0}="
+        job = [j.clone() for j in job if !j.starts_with(name)]
+        job.push(e.clone())
+    }
 
     let out = Outcome { failed: false, ran: [], outputs: [], log: "", summary: "" }
     let .Some(runs) = f.find(root, "runs") else { fail NotKnown { what: "no runs" } }

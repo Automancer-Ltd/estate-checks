@@ -24,9 +24,9 @@ fn looked_at(name: str, by: str) -> World needs { std.sys.Fs, std.sys.Process, s
     ]
     let w = World.new(name, before, [("src/a.ts", "export const a = 2\n")], "")?
     w.spoil("true")?
-    // The two engines, as an earlier run left them.
+    // The two engines, as an earlier run left them. Only they are copied: another test may be fetching into the same folder at this moment.
     let kept = std.sys.Env.var("JOURNEYS_TOOLS") ?? "/tmp/journeys-tools"
-    let _ = w.sh("mkdir -p t bin tools gone; RUNNER_TEMP=\"$$PWD/t\" RUNNER_TOOL_CACHE='$kept' release/bin/Linux-* check work > /dev/null || true; cp -r '$kept/estate-checks' tools/")?
+    let _ = w.sh("mkdir -p t bin tools gone; RUNNER_TEMP=\"$$PWD/t\" RUNNER_TOOL_CACHE='$kept' release/bin/Linux-* check work > /dev/null || true; for f in '$kept'/estate-checks/*/oxlint '$kept'/estate-checks/*/fallow; do d=\"tools/estate-checks/$$(basename \"$$(dirname \"$$f\")\")\"; mkdir -p \"$$d\"; cp \"$$f\" \"$$d/\"; done")?
     let _ = w.sh(by)?
     w
 }

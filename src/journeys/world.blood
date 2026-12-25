@@ -18,7 +18,8 @@ fn World.new(name: str, before: Vec<(str, str)>, change: Vec<(str, str)>, moves:
     }
     let w = World { folder: folder.clone(), release, base: "" }
     std.sys.Fs.make_dir_all("$folder/work")?
-    let _ = w.sh("git init -q -b main work")?
+    // Git tidies up behind a command's back, and a file of that would come and go while a test looks.
+    let _ = w.sh("git config --global maintenance.auto false; git config --global gc.auto 0; git init -q -b main work")?
     w.write(before)?
     w.base = w.commit("base")?
     let _ = w.sh("cd work\n$moves")?
@@ -77,9 +78,9 @@ fn World.is_tidy(w: World) needs { std.sys.Process, std.sys.Env } fails { NotKno
 fn World.checkout(w: World) -> str needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
     w.sh("(cd work && find . -path ./.git -prune -o -printf '%y %m %s %T@ %p %l\\n' | sort || true; find . -path ./.git -prune -o -type f -readable -print0 | sort -z | xargs -0 -r sha256sum || true; find .git -printf '%y %m %p %l\\n' | sort || true; find .git -type f -print0 | sort -z | xargs -0 -r sha256sum || true) 2>/dev/null")?
 }
-/// A text without what is another every time: the runner's folder, and the number in the name of a folder that a run makes for itself.
+/// A text without what is another every time: the runner's folder, the kind of processor, by which signal half a program dies there, and the number in the name of a folder that a run makes for itself.
 fn World.steady(w: World, text: str) -> str {
-    let parts = text.replace(w.folder, "FOLDER").split(".blood-tmp-")
+    let parts = text.replace(w.folder, "FOLDER").replace("program for Linux on ARM64", "program for Linux on X64").replace("an answer (exit 135)", "an answer (exit 139)").split(".blood-tmp-")
     for i in 1..parts.len() {
         let n: u64 = 0
         while n < parts[i].len() && (source.is_digit(parts[i].byte(n)) || parts[i].byte(n) == '-') { n += 1 }
@@ -88,8 +89,8 @@ fn World.steady(w: World, text: str) -> str {
     std.text.join(parts, ".blood-tmp")
 }
 fn World.anywhere(w: World, move o: Outcome) -> Outcome {
-    // Bash names the number of a process that a signal ended.
-    o.log = std.text.join(["$l\n" for l in w.steady(o.log).lines() if !l.starts_with("FOLDER/release/run.sh: line ")], "")
+    // Bash names the number of a process that a signal ended, and `timeout` may say that it left a dump.
+    o.log = std.text.join(["$l\n" for l in w.steady(o.log).lines() if !l.starts_with("FOLDER/release/run.sh: line ") && !l.ends_with("the monitored command dumped core")], "")
     o.summary = w.steady(o.summary)
     o.outputs = [(k.clone(), w.steady(v)) for (k, v) in o.outputs]
     o.ran = [w.steady(r) for r in o.ran]
