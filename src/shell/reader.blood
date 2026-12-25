@@ -51,6 +51,9 @@ fn Shell.lost(mut r: Shell, at_: u64) { if r.open.is_none() && r.inside == 0 { r
 /// The command being read, the files and texts it is given, and where the variables set before it start.
 struct Reading { words: Vec<Word> = [], fed: Vec<Word> = [], texts: Vec<Word> = [], set_at: Option<u64> = .None }
 
+/// Whether what a workflow's `shell:` names reads scripts as this reader does: `bash`, `sh -e {0}`.
+pub fn is_shell(said: str) -> bool { ["bash", "sh", "dash", "zsh", "ksh"].any({ n => program_name(said.trim().split(" ")[0]) == n }) }
+
 /// How deep text inside text is followed: `ssh host "bash -c 'npm ci'"`.
 const INSIDE: u64 = 4
 

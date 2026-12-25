@@ -50,7 +50,8 @@ fn Workflow.installs_are_bounded(mut w: Workflow, path: str, repository: str, al
             let found = unbounded_installs(w.f.text(run.value)) catch { source.TooMuch { what, .. } => { w.out.push(unparsable(w.f.line(run.value), "This step's script needs $what, so its install steps are not proven bounded.")); continue } }
             let places = w.f.places_in(run.value)
             let told: Vec<(u64, str)> = []
-            for (at_, tool) in found {
+            if found.open is .Some(o) && w.runs_in_shell(j, s) { w.out.push(unparsable(w.f.line_at(places[o]), "Nothing closes the quote or bracket that opens here, so this step's install steps are not proven bounded.")) }
+            for (at_, tool) in found.found {
                 let line = w.f.line_at(places[at_])
                 // The same twice on a line is one thing to mend.
                 if told.any({ t => t.0 == line && t.1 == tool }) { continue }
@@ -77,11 +78,12 @@ const PIP_ORDERS: str = "download uninstall freeze inspect list show check confi
 const GO_ORDERS: str = "bug build clean doc env fix fmt generate get list mod run test tool version vet"
 const APT_ORDERS: str = "update upgrade full-upgrade dist-upgrade remove purge autoremove autoclean clean download source show search list policy check changelog"
 
-/// Each install in a script that nothing bounds: where it stands, and what it runs.
-fn unbounded_installs(script: str) -> Vec<(u64, str)> fails { source.TooMuch } {
+/// Each install in a script that nothing bounds: where it stands, and what it runs. `open` is where a quote or a bracket opens that nothing closes.
+struct Installs { found: Vec<(u64, str)>, open: Option<u64> }
+fn unbounded_installs(script: str) -> Installs fails { source.TooMuch } {
     let out: Vec<(u64, str)> = []
-    let bytes = std.bytes.of_str(script)
-    for c in shell.read(bytes, 0, bytes.len())? {
+    let whole = shell.read_script(std.bytes.of_str(script))?
+    for c in whole.commands {
         // Below the `<<` of a program that only keeps the text.
         if c.place == .HereText && !c.heard { continue }
         let .Some(u) = c.uses(["pip", "npm", "apt", "apt-get", "go"]) else { continue }
@@ -95,5 +97,19 @@ fn unbounded_installs(script: str) -> Vec<(u64, str)> fails { source.TooMuch } {
             _ => "apt-get install",
         }))
     }
-    out
+    Installs { found: out, open: whole.open }
+}
+
+/// Whether bash or its like runs a step. PowerShell, Python and `cmd` have other rules for quotes.
+fn Workflow.runs_in_shell(w: Workflow, j: Job, step: yaml.NodeId) -> bool {
+    let own = w.f.text_at(step, "shell")
+    if own != "" { return shell.is_shell(own) }
+    for n in [j.node, w.root] {
+        let .Some(all) = w.f.find(n, "defaults") else { continue }
+        let .Some(run) = w.f.find(all.value, "run") else { continue }
+        let said = w.f.text_at(run.value, "shell")
+        if said != "" { return shell.is_shell(said) }
+    }
+    let on = if w.f.find(j.node, "runs-on") is .Some(e) { source.lower(std.text.join(w.f.texts(e.value), " ")) } else { "" }
+    !on.contains("windows") && !on.contains("$")
 }

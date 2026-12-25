@@ -25,6 +25,22 @@ test "an install is bounded only when the limit is its own" {
     assert std.text.join(wrong, "\n") == ""
 }
 
+/// The rules told for a step whose script ends inside a quote. `top` stands before the jobs, `step` below the script.
+fn told_of_a_quote(top: str, on: str, step: str) -> str {
+    let text = "on: push\n${top}jobs:\n  a:\n    runs-on: $on\n    steps:\n      - run: |\n          echo it's here\n          npm test\n$step"
+    std.text.join([f.rule.clone() for f in installs(std.bytes.of_str(text), ".github/workflows/a.yml", Setting { owner: "", default_branch: "main", repository: "o/r" }, [])], " ")
+}
+
+test "a script that ends inside a quote has not passed, when a shell reads it" {
+    let bash = "        shell: bash -e {0}\n"
+    let pwsh = "        shell: pwsh\n"
+    let all: Vec<(str, str, str, str)> = [
+        ("", "ubuntu-24.04", "", "workflow-unparsable"), ("", "windows-2025", bash, "workflow-unparsable"), ("defaults:\n  run:\n    shell: bash\n", "windows-2025", "", "workflow-unparsable"),
+        ("", "windows-2025", "", ""), ("", "ubuntu-24.04", pwsh, ""), ("defaults:\n  run:\n    shell: pwsh\n", "ubuntu-24.04", "", ""), ("", "$${{ matrix.os }}", "", ""),
+    ]
+    for (top, on, step, want) in all { assert "$top$on$step: ${told_of_a_quote(top, on, step)}" == "$top$on$step: $want" }
+}
+
 test "only a number over zero, or what an expression gives, limits a step" {
     let all: Vec<(str, u64)> = [("20", 0), ("0.5", 0), ("'20'", 0), ("$${{ inputs.minutes }}", 0), ("$${{ fromJSON('20') }}", 0), ("~", 1), ("\"\"", 1), ("", 1), ("null", 1), ("0", 1), ("00", 1), ("-5", 1), ("none", 1), ("20 minutes", 1), ("$${{ }}", 1), ("[20]", 1), ("{ a: 20 }", 1), ("$$LIMIT", 1)]
     for (said, want) in all { assert "$said: ${ungated("npm ci", "        timeout-minutes: $said\n")}" == "$said: $want" }

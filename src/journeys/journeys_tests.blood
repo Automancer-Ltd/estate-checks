@@ -214,6 +214,17 @@ test "one command runs every check on a folder, and its exit code says whether a
     }
 }
 
+test "a check that is started below the top of a checkout answers for the whole change" {
+    provide { std.sys.Host } {
+        let before = spotless()
+        before.push(("web/deep/a.ts", "export const a = 1\n"))
+        let w = World.new("below", before, telling(), "")?
+        let whole = w.asks("ask work | steady")?
+        assert whole.contains("new.sh") && whole.contains("bad.yml") && whole.contains("code 1\n")
+        for below in ["work/web", "work/web/deep", "work/ops"] { assert "$below: ${w.asks("ask $below | steady")?}" == "$below: $whole" }
+    }
+}
+
 test "a pull request with no base is not a clean one" {
     provide { std.sys.Host } {
         let w = World.new("baseless", spotless(), [("a.sh", "curl https://example.invalid\n")], "")?

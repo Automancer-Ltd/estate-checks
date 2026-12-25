@@ -103,12 +103,15 @@ pub fn File.every_text(f: File, id: yaml.NodeId) -> Vec<str> {
     out
 }
 
-/// The text of each `run:` in the file.
-pub fn File.runs(f: File) -> Vec<yaml.NodeId> {
-    let out: Vec<yaml.NodeId> = []
+/// The text of a `run:`, and the `shell:` that stands beside it, empty with none.
+pub struct Run { pub text: yaml.NodeId, pub shell: str }
+
+/// Each `run:` in the file.
+pub fn File.runs(f: File) -> Vec<Run> {
+    let out: Vec<Run> = []
     for i in 0..f.doc.node_count() {
         let id = yaml.NodeId { idx: i.to_u32() }
-        if f.is_mapping(id) { if f.find(id, "run") is .Some(e) { if f.is_scalar(e.value) { out.push(e.value) } } }
+        if f.is_mapping(id) { if f.find(id, "run") is .Some(e) { if f.is_scalar(e.value) { out.push(Run { text: e.value, shell: f.text_at(id, "shell") }) } } }
     }
     out
 }
