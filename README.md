@@ -33,6 +33,10 @@ there says so and checks nothing.
 A check that could not run, or a file that could not be read, is always a warning that says "could not", and never looks like a clean result.
 The summary also says which checks did not run, and why. One check that fails does not stop the others.
 
+The checks run safely beside your tests: none writes, moves or removes a file of your checkout, not even for a moment. Only `.git` gains the base
+commit, as with any `git fetch`, when the checkout lacks it. Run `tier` before your tests, not beside them: without the full history it checks the
+commit out again.
+
 Each check's part of the summary begins with one of five words. **Passed** means that every file it is for was read. **Not all checked** means that
 nothing was found and some files were not read, such as those a sparse checkout leaves out. **Nothing to check** means that there was no such file,
 or that `exclude-paths` leaves out all of them. What the exclusions leave out is counted every time.

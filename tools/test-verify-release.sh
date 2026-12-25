@@ -13,17 +13,23 @@ cat > tools/build <<'BUILD'
 #!/usr/bin/env bash
 set -eu
 cd "$(dirname "$0")/.."
+[ -e packages ] || [ -n "${HERE:-}" ] || { echo "no packages were fetched" >&2; exit 1; }
 mkdir -p "$1/bin"
 echo program > "$1/bin/Linux-X64"; chmod +x "$1/bin/Linux-X64"
 cp README.md "$1/"
 echo "${SOURCE_COMMIT:-$(git rev-parse HEAD)}" > "$1/SOURCE"
 BUILD
 chmod +x tools/build
+# A compiler that only fetches: the rebuild has to do that itself, for a clean machine has no packages.
+mkdir "$tmp/bin"
+# shellcheck disable=SC2016 # the words are for the script it writes
+printf '#!/bin/sh\n[ "$1 $2" != "pkg fetch" ] || touch packages\n' > "$tmp/bin/blood"; chmod +x "$tmp/bin/blood"
+PATH="$tmp/bin:$PATH"
 echo hello > README.md
 git add . && git commit -qm source
 git update-ref refs/remotes/origin/main HEAD
 source="$(git rev-parse HEAD)"
-tools/release > /dev/null || exit 1
+HERE=1 tools/release > /dev/null || exit 1
 good="$(git rev-parse release)"
 
 changed() { # <parent> <command>: the good release with something changed, as a commit
@@ -52,9 +58,9 @@ expect "names no source commit" "a commit that is no release" "$source"
 expect "is not here" "a name nobody knows" v9.9.9
 expect "does not hold a commit" "a source that is no commit" "$(changed "$source" 'echo main > SOURCE')"
 # A build that makes nothing, and a release of it.
-sed -i 's/^echo program.*/true/' tools/build && git commit -qam "builds no program" && git update-ref refs/remotes/origin/main HEAD && tools/release > /dev/null
+sed -i 's/^echo program.*/true/' tools/build && git commit -qam "builds no program" && git update-ref refs/remotes/origin/main HEAD && HERE=1 tools/release > /dev/null
 expect "made no program" "a build that made nothing" release
 # Source that was never on main.
-echo evil > README.md && git commit -qam "not reviewed" && tools/release > /dev/null
+echo evil > README.md && git commit -qam "not reviewed" && HERE=1 tools/release > /dev/null
 expect "is not on origin/main" "source that is not on main" release
 exit $failed
