@@ -72,9 +72,9 @@ test "a bracket, a quote and a text are closed where the shell closes them" {
         "x=\"$$( (cd a; ls); npm ci )\"", "x=$$( (cd a; ls); npm ci )", "x=\"$$(f() { true; }; npm ci)\"", "x=\"$$( [[ a =~ (b) ]]; npm ci )\"", "[[ $$a =~ ^(a|b)$$ ]] && npm ci", "[[ $$a =~ ^[\\'\\\"]x ]]; npm ci",
         "x=$$(case $$y in a) true;; esac; npm ci)", "x=\"$$(case $$y in (a|b) true;; *) false;; esac; npm ci)\"", "case $$x in\n a|b) npm ci ;;\n *) true ;;\nesac", "case $$x in esac; npm ci", "case $$x in a) case $$y in b) true;; esac;; c) npm ci;; esac", "echo case in x; npm ci",
         "(# don't\nnpm ci)", "x=$$(\n# don't )\nnpm ci\n)", "x=\"$$(# don't\nnpm ci)\"", "x=`true # it's`\nnpm ci", "echo \"$${a:-it's}\"; npm ci", "echo $${#a} $${a#*\\'}; npm ci", "echo $$'it\\'s'; npm ci",
-        "cat <<\"END X\" > n\nit's\nEND X\nnpm ci", "cat <<\\E > n\n$$(npm i)\nE\nnpm ci", "cat <<-E > n\n\tx\n\tE\nnpm ci", "cat <<E > n\n E\nE\nnpm ci", "cat <<A; cat <<B\na\nA\nb\nB\nnpm ci", "cat <<E\r\nx\r\nE\r\nnpm ci",
+        "cat <<\"END X\" > n\nit's\nEND X\nnpm ci", "cat <<\\E > n\n$$(true\nE\nnpm ci", "cat <<-E > n\n\tx\n\tE\nnpm ci", "cat <<E > n\n E\nE\nnpm ci", "cat <<A; cat <<B\na\nA\nb\nB\nnpm ci", "cat <<E\r\nx\r\nE\r\nnpm ci",
         "(( a << 2 )); npm ci", "x=$$(( 1 << 3 ))\nnpm ci\n3", "let x=1<<3\nnpm ci", "x=$$(((1+2)*3)); npm ci", "echo a>b; npm ci", "echo a >| b; npm ci", "npm>log ci", ">log npm ci", "npm 2>&1 ci", "npm ci&>log",
-        "function f { npm ci; }", "f () { npm ci; }", "coproc npm ci", "while ! npm ci; do sleep 1; done", "x=<(npm ci)", "a=(b `npm ci`)", "local a=($$(npm ci))",
+        "for ((i = 0; i<<3; i++)); do npm ci; done", "function f { npm ci; }", "f () { npm ci; }", "coproc npm ci", "while ! npm ci; do sleep 1; done", "x=<(npm ci)", "a=(b `npm ci`)", "local a=($$(npm ci))",
     ] {
         let bytes = std.bytes.of_str(text)
         assert "$text => ${npm_in(text)?} ${read_script(bytes)?.open is .None}" == "$text => endless ci true"
@@ -84,11 +84,11 @@ test "a bracket, a quote and a text are closed where the shell closes them" {
 }
 
 test "text that a shell is given is read as its commands, and text that is kept is not" {
-    for text in ["bash <<< \"npm ci\"", "bash -s <<< 'npm ci'", "cat <<E | bash\nnpm ci\nE", "cat <<'E' | sudo bash -s -- a\nnpm ci\nE", "cat <<E |\nnpm ci\nE\nbash", "echo \"npm ci\" | sh", "echo npm ci | sh", "printf 'npm ci' | bash -", "git submodule foreach 'npm ci'", "git rebase --exec \"npm ci\" main", "yarn dlx npm ci", "npm exec -- npm ci", "npx npm ci", "env -S 'npm ci'", "sudo -iu deploy npm ci", "busybox npm ci"] {
+    for text in ["bash <<< \"npm ci\"", "bash -s <<< 'npm ci'", "cat <<E | bash\nnpm ci\nE", "cat <<'E' | sudo bash -s -- a\nnpm ci\nE", "cat <<E |\nnpm ci\nE\nbash", "echo \"npm ci\" | sh", "echo npm ci | sh", "printf 'npm ci' | bash -", "git submodule foreach 'npm ci'", "git rebase --exec \"npm ci\" main", "yarn dlx npm ci", "npm exec -- npm ci", "npx npm ci", "env -S 'npm ci'", "sudo -iu deploy npm ci", "busybox npm ci", "alias i='npm ci'", "npm.cmd ci", "CMD=\"npm ci\"\nsudo $$CMD", "c=(npm)\nc+=(ci)\n\"$${c[@]}\"", "N=npm\n$${N} ci"] {
         let heard = [c.clone() for c in all(text)? if c.place != .HereText || c.heard]
         assert "$text ${heard.any({ c => c.uses(["npm"]) is .Some(_) && c.words[c.words.len() - 1].text == "ci" })}" == "$text true"
     }
-    for text in ["cat <<E > n\nnpm ci\nE", "tee n <<E\nnpm ci\nE", "python3 - <<E\nnpm ci\nE", "bash build.sh <<E\nnpm ci\nE", "cat <<E | tee n\nnpm ci\nE", "echo \"npm ci\" | tee n", "cat <<< \"npm ci\"", "git commit -m 'npm ci'", "echo 'npm ci' > n; bash"] {
+    for text in ["cat <<E > n\nnpm ci\nE", "tee n <<E\nnpm ci\nE", "python3 - <<E\nnpm ci\nE", "bash build.sh <<E\nnpm ci\nE", "cat <<E | tee n\nnpm ci\nE", "echo \"npm ci\" | tee n", "cat <<< \"npm ci\"", "git commit -m 'npm ci'", "node -e 'a(1);\nnpm ci'", "make npm ci", "A=\"npm ci\"\necho $$A", "echo 'npm ci' > n; bash"] {
         let heard = [c.clone() for c in all(text)? if c.place != .HereText || c.heard]
         assert "$text ${heard.any({ c => c.uses(["npm"]) is .Some(_) })}" == "$text false"
     }
@@ -106,7 +106,7 @@ test "the first quote or bracket that nothing closes is told, and none that stan
 }
 
 test "what a list or a text in quotes holds is kept word by word" {
-    for (text, want) in [("a=(-H \"x (y)\" --max-time 30)", "a: -H|x (y)|--max-time|30"), ("a=(\n -s # it's (quiet\n -m 5\n)", "a: -s|-m|5"), ("a+=(b)", "a+: b"), ("a=\"-s -m 5\"", "a: -s|-m|5"), ("local a='-m 5'", "a: -m|5"), ("a=b", ""), ("a=()", "")] {
+    for (text, want) in [("a=(-H \"x (y)\" --max-time 30)", "a: -H|x (y)|--max-time|30"), ("a=(\n -s # it's (quiet\n -m 5\n)", "a: -s|-m|5"), ("a+=(b)", "a+: b"), ("a=\"-s -m 5\"", "a: -s|-m|5"), ("local a='-m 5'", "a: -m|5"), ("a=b", "a: b"), ("a=()", "a: "), ("a=", "")] {
         assert "$text => ${std.text.join(["${k.name}${if k.adds { "+" } else { "" }}: ${std.text.join([w.text.clone() for w in k.words], "|")}" for k in read_script(std.bytes.of_str(text))?.kept], "; ")}" == "$text => $want"
     }
 }

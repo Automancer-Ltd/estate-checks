@@ -15,7 +15,7 @@ enum Stands {
     Named
 }
 
-/// `text` has no quotes, no `./` or `$$ROOT/` before it and no `/` behind it. What is filled in when the program runs is `*`.
+/// `text` has no quotes, no `./` or `$ROOT/` before it and no `/` behind it. What is filled in when the program runs is `*`.
 struct Word { text: str, stands: Stands, slash: bool, behind: bool, open: bool }
 
 /// The words of one file. `reads` and `lists` say whether it opens files and whether it looks for them. For a file that is no program nobody
@@ -51,13 +51,13 @@ fn words_of(path: str, text: str) -> Words fails { source.TooMuch } {
     out
 }
 
-/// One word as a path from here or from somewhere above: `../docs/`, `$$ROOT/docs` and `docs` are the same. What goes to the web, or starts
+/// One word as a path from here or from somewhere above: `../docs/`, `$ROOT/docs` and `docs` are the same. What goes to the web, or starts
 /// at the root of a site, is no path.
 fn Words.put(mut r: Words, word: str, stands: Stands) { r.take(word, stands, false) }
 fn Words.take(mut r: Words, word: str, stands: Stands, open: bool) {
     if word.is_empty() || word.len() > 400 || word.starts_with("!") || word.starts_with(":") || word.starts_with("@media") { return }
     if word.contains("://") && !word.starts_with("file:") && !word.contains("raw.githubusercontent.com") { return }
-    // `$${F:-docs/x.md}`
+    // `${F:-docs/x.md}`
     let other = word.find(":-") ?? 0
     if word.starts_with("$${") && other > 0 { r.take(word[other + 2..word.find_from("}", other) ?? word.len()].clone(), stands, open); return }
     // `a.png?url`, `x.md#part`, and `{cat x.md}`
@@ -77,7 +77,7 @@ fn Words.take(mut r: Words, word: str, stands: Stands, open: bool) {
     r.all.push(Word { text: without_sets(any), stands, slash: bare.ends_with("/") || any.ends_with("/*") || any.ends_with("/**"), behind, open })
 }
 
-/// A path with `*` for each part that is filled in when the program runs: `$${slug}`, `$$name`, `{slug}`, `#{slug}`, `%s`.
+/// A path with `*` for each part that is filled in when the program runs: `${slug}`, `$name`, `{slug}`, `#{slug}`, `%s`.
 fn with_any(text: str) -> str {
     let s = std.bytes.of_str(text)
     let out = ""
@@ -105,7 +105,7 @@ fn with_any(text: str) -> str {
     }
     "$out${source.text(s, from, s.len())}"
 }
-/// A text without the spaces inside its brackets: `docs/$${ slug }.md`.
+/// A text without the spaces inside its brackets: `docs/${ slug }.md`.
 fn tight(text: str) -> str {
     if !text.contains("{") || !text.contains(" ") { return text.clone() }
     let s = std.bytes.of_str(text)
@@ -180,7 +180,7 @@ fn Words.included(mut r: Words, text: str) {
 }
 
 fn Words.shell(mut r: Words, text: str) fails { source.TooMuch } {
-    // `DOCS=$$ROOT/docs` alone is no command, and is how a script names what it will read.
+    // `DOCS=$ROOT/docs` alone is no command, and is how a script names what it will read.
     for line in text.lines() {
         let l = line.trim().clone()
         let equals = l.find("=") ?? 0
@@ -269,7 +269,7 @@ fn Words.code(mut r: Words, text: str, notes: Notes) {
             while i < s.len() && in_path(s[i]) { i += 1 }
             let word = source.text(s, from, i)
             if passes_over(word) && !word.contains("/") { i = past_value(s, i); continue }
-            // `/\.md$$/`, `url(img/a.png)`, `<a href=docs/x.md>`
+            // `/\.md$/`, `url(img/a.png)`, `<a href=docs/x.md>`
             let bare = word.replace("\\", "").clone()
             if bare.starts_with("/.") { bare = bare[1..bare.len()].clone() }
             if asked_bare(s, from, notes) || (bare.starts_with(".") && paths.ending(bare).is_empty()) {

@@ -24,6 +24,8 @@ pub struct Command {
     pub fed: Vec<Word> = []
     /// Not below the `<<` of a program that only keeps or prints the text: `cat <<END`.
     pub heard: bool = true
+    /// The command whose `<<` it stands below, by its place in the list while it is made.
+    below: Option<u64> = .None
     /// Whether what runs it is itself under a time limit: `timeout 60 bash -c "npm ci"`.
     limited: bool
 }
@@ -38,9 +40,29 @@ pub struct Use { pub word: u64, pub limited: bool, pub sure: bool }
 /// A program by its own name: `/usr/bin/pip3.12` is `pip`, and `npm@10` is `npm`.
 pub fn program_name(word: str) -> str {
     let name = paths.file_name(word)
+    for ending in [".exe", ".cmd"] { if name.ends_with(ending) { name = name[0..name.len() - ending.len()].clone() } }
     let end = name.find("@") ?? name.len()
     while end > 1 && (source.is_digit(name.byte(end - 1)) || name.byte(end - 1) == '.') { end -= 1 }
     name[0..end].clone()
+}
+
+/// Puts what a variable holds in the place of the program: `CMD="npm ci"`, then `$CMD` or `"${CMD[@]}"`.
+fn Command.fill_in(mut c: Command, kept: Vec<Kept>) {
+    let (first, _) = c.program()
+    if first >= c.words.len() || !c.words[first].text.starts_with("$") { return }
+    let w = c.words[first].clone()
+    let name = w.text.replace("[@]", "").replace("[*]", "").replace("$", "").replace("{", "").replace("}", "")
+    let held: Vec<Word> = []
+    for k in kept {
+        if k.name != name { continue }
+        if !k.adds { held = [] }
+        for x in k.words { held.push(Word { text: x.text.clone(), at: w.at, end: w.end }) }
+    }
+    if held.is_empty() { return }
+    let all = [x.clone() for x in c.words[0..first]]
+    all.append_move(held)
+    for i in first + 1..c.words.len() { all.push(c.words[i].clone()) }
+    c.words = all
 }
 
 /// The first of these programs that a command runs.
@@ -160,6 +182,9 @@ fn Command.is_said(c: Command, first: u64, at_: u64) -> bool {
     if at_ > 0 {
         let option = source.lower(c.words[at_ - 1].text)
         for word in ["title", "message", "msg", "body", "text", "subject", "description", "reason", "summary", "comment", "name", "label", "header", "note"] { if option == "--$word" || option == "-$word" { return true } }
+        // `node -e "text"` holds JavaScript.
+        let of_its_own = ["-e", "-c", "-p", "-r", "-E", "--eval", "--print"].to_vec().any({ o => o == option })
+        if of_its_own && first < c.words.len() && (match program_name(c.words[first].text) { "node" | "deno" | "bun" | "tsx" | "python" | "perl" | "ruby" | "php" | "psql" | "mysql" | "pwsh" | "powershell" => true, _ => false }) { return true }
         // `--title="npm ci failed"`
         if c.words[at_].text.starts_with("--") { return true }
     }
@@ -195,7 +220,7 @@ fn only_talks(name: str) -> bool {
 /// The same, and programs that install, look for or remove what they are given by name: `apt-get install curl` runs no `curl`.
 fn only_names(name: str) -> bool {
     only_talks(name) || (match name {
-        "apt" | "apt-get" | "apt-cache" | "apk" | "yum" | "dnf" | "brew" | "pacman" | "zypper" | "snap" | "choco" | "winget" | "nix-env" | "pip" | "npm" | "pnpm" | "yarn" | "go" | "cargo" | "command" | "which" | "type" | "hash" | "where" | "whereis" | "man" | "dpkg" | "rpm" | "install" | "cp" | "mv" | "rm" | "ln" | "ls" | "chmod" | "chown" | "mkdir" | "touch" | "file" | "stat" | "pkill" | "pgrep" | "killall" => true,
+        "apt" | "apt-get" | "apt-cache" | "apk" | "yum" | "dnf" | "brew" | "pacman" | "zypper" | "snap" | "choco" | "winget" | "nix-env" | "pip" | "npm" | "pnpm" | "yarn" | "go" | "cargo" | "command" | "which" | "type" | "hash" | "make" | "just" | "task" | "where" | "whereis" | "man" | "dpkg" | "rpm" | "install" | "cp" | "mv" | "rm" | "ln" | "ls" | "chmod" | "chown" | "mkdir" | "touch" | "file" | "stat" | "pkill" | "pgrep" | "killall" => true,
         _ => false,
     })
 }
@@ -264,7 +289,7 @@ pub fn Command.is_told(c: Command, from: u64, orders: Orders) -> bool {
     let (after_option, filled_in, value) = (false, false, false)
     for i in from..c.words.len() {
         let w = c.words[i].text
-        // What a variable or an expression gives may be options: `npm $$FLAGS ci`, `npm $${{ inputs.flags }} ci`.
+        // What a variable or an expression gives may be options: `npm $FLAGS ci`, `npm ${{ inputs.flags }} ci`.
         if filled_in { filled_in = !w.contains("}}"); continue }
         if value { value = false; after_option = false; continue }
         if w.starts_with("$") { filled_in = w.contains("{{") && !w.contains("}}"); after_option = true; continue }

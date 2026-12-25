@@ -30,12 +30,12 @@ fn endless(c: shell.Command, kept: Vec<shell.Kept>) -> Option<(str, u64)> {
     // A name among the words of another program is a call only with an address after it.
     if !u.sure && !after.any({ w => w.contains("://") || w.contains("$") }) { return .None }
     let tool = shell.program_name(c.words[u.word].text)
-    // `curl $$TIMEOUT`, but not `curl --connect-timeout "$$CONNECT_TIMEOUT"` or `curl "$$URL?t=$$TIMEOUT"`.
+    // `curl $TIMEOUT`, but not `curl --connect-timeout "$CONNECT_TIMEOUT"` or `curl "$URL?t=$TIMEOUT"`.
     for i in u.word + 1..c.words.len() { if names_limit(c.words[i].text) && !c.is_value(i, options_of(tool)) { return .None } }
     if sets_limit(c, u.word + 1, tool) { return .None }
     // Another program may hand on what stands after `--`: `vercel curl /api -- --max-time 5`. For `curl` itself no option comes after it.
     for i in u.word + 1..c.words.len() { if !u.sure && c.words[i].text == "--" && sets_limit(c, i + 1, tool) { return .None } }
-    // `args=(--max-time 5)`, then `curl "$${args[@]}"`
+    // `args=(--max-time 5)`, then `curl "${args[@]}"`
     for w in after {
         if !w.contains("$") { continue }
         for name in variables(w) { if holds_limit(name, kept, tool) { return .None } }
@@ -50,7 +50,7 @@ fn sets_limit(c: shell.Command, from: u64, tool: str) -> bool {
 /// Whether a variable is set, anywhere in the script, to options with a limit among them.
 fn holds_limit(name: str, kept: Vec<shell.Kept>, tool: str) -> bool { kept.any({ k => k.name == name && sets_limit(shell.Command.of(k.words), 0, tool) }) }
 
-/// The names in `$a`, `$${b}` and `$${c[@]}`.
+/// The names in `$a`, `${b}` and `${c[@]}`.
 fn variables(word: str) -> Vec<str> {
     let out: Vec<str> = []
     let parts = word.split("$")
@@ -64,7 +64,7 @@ fn variables(word: str) -> Vec<str> {
     out
 }
 
-/// Whether a word is a variable whose name says that it holds a limit: `$$TIMEOUT`, `"$${CURL_TIMEOUT[@]}"`, or has one for its default.
+/// Whether a word is a variable whose name says that it holds a limit: `$TIMEOUT`, `"${CURL_TIMEOUT[@]}"`, or has one for its default.
 fn names_limit(word: str) -> bool {
     if !word.starts_with("$") { return false }
     let end: u64 = 1

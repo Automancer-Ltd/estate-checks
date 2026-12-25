@@ -144,3 +144,22 @@ test "a list of what to pass over, a word that is no path, and what a workflow s
     let choices = "{a,b}".repeat(40)
     assert read_by("docs/x.md", "a.js", "glob('docs/$choices')") == "perhaps" && read_by("docs/x.md", "a.js", "/'x/.test(y)?docs/$choices;f='g'") == "no"
 }
+
+/// How the changelog is read, with one file beside another.
+fn who_reads(a: Kept, path: str, text: str) -> str {
+    let files: Vec<Kept> = []
+    files.push(a.clone())
+    files.push(Kept { path: path.clone(), text: .Some(text.clone()) })
+    let names = [f.path.clone() for f in files]
+    let found = provide { Holds(.Some(files)) } { try { document_readers(["CHANGELOG.md"], names, Set.new())?.found } catch { Lost { .. } => { return "lost" } } }
+    if found.is_empty() { "none" } else if found[0].named.len() > 0 { "Named" } else { "Perhaps" }
+}
+
+test "settings that belong to no program here only perhaps read what they name" {
+    let settings = Kept { path: ".release-notes.json", text: .Some("{\"changelog\": \"CHANGELOG.md\"}") }
+    for (path, text, want) in [("a.ts", "let x = 1", "Perhaps"), ("a.sh", "node release-notes.js", "Named"), ("scripts/release-notes.sh", "true", "Named")] {
+        assert "$path $text: ${who_reads(settings.clone(), path, text)}" == "$path $text: $want"
+    }
+    // One in a folder may be found by whatever lists that folder.
+    assert who_reads(Kept { path: "config/pages.json", text: .Some("[\"CHANGELOG.md\"]") }, "a.ts", "let x = 1") == "Named"
+}

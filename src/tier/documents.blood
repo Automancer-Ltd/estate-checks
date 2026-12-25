@@ -70,9 +70,36 @@ fn document_readers(documents: Vec<str>, tracked: Vec<str>, own: Set<str>) -> Re
             match words.read(path, known[i]) { .Some(.Named) => out[i].named.push(path.clone()), .Some(.Perhaps) => out[i].perhaps.push(path.clone()), .None => {} }
         }
     }
+    let left = settings_alone(out, tracked, own)?
+    for o in mut out {
+        for p in o.named { if left.contains(p) { o.perhaps.push(p.clone()) } }
+        o.named = [p.clone() for p in o.named if !left.contains(p)]
+    }
     let found = [o.clone() for o in out if o.named.len() + o.perhaps.len() > 0]
     found.sort_by({ a, b => a.document.cmp(b.document) })
     Readers { found, unsearched }
+}
+
+/// The settings among the readers that belong to no program here: `.release-notes.json` at the top, where no other file has the word
+/// `release-notes`. A program from outside may read them, and the documents they name, so that is a perhaps.
+fn settings_alone(all: Vec<Read>, tracked: Vec<str>, own: Set<str>) -> Vec<str> needs { Checkout } fails { Lost } {
+    let out: Vec<str> = []
+    for o in all { for p in o.named { if !p.contains("/") && p.ends_with(".json") && !out.contains(p) { out.push(p.clone()) } } }
+    for path in tracked {
+        if out.is_empty() { break }
+        if is_record(path) || is_data(path) || own.contains(path) { continue }
+        // One that cannot be opened is told by the search itself.
+        let text = match Checkout.read(path)? { .Ok(b) => std.text.from_utf8_lossy(b), .Err(_) => continue }
+        out = [p.clone() for p in out if p == path || !(path.contains(called_for(p)) || text.contains(called_for(p)))]
+    }
+    out
+}
+/// The program that settings are named after: `typedoc` for `typedoc.json`, `markdownlint` for `.markdownlintrc.json`.
+fn called_for(path: str) -> str {
+    let name = paths.without_ending(path).replace(".config", "")
+    if name.starts_with(".") { name = name[1..name.len()].clone() }
+    if name.ends_with("rc") { name = name[0..name.len() - 2].clone() }
+    name
 }
 
 /// Every path by which a document can be opened: its own, and those through links.
@@ -119,7 +146,7 @@ fn Word.means(w: Word, document: str, near: Vec<str>, r: Words) -> Option<Reads>
     let (name, ending) = (paths.file_name(document), paths.ending(document))
     let (last, whole) = (paths.file_name(w.text), w.text.contains("/"))
     if w.text.contains("*") || w.text.contains("?") || w.text.contains("{") {
-        // `docs/$${slug}` in a program that opens nothing is a page of a site. `*` alone says nothing of documents, and `**/*` is all there is.
+        // `docs/${slug}` in a program that opens nothing is a page of a site. `*` alone says nothing of documents, and `**/*` is all there is.
         if perhaps.is_none() || (!has_letter(w.text) && !(r.lists && w.text.contains("**/"))) { return .None }
         let g = paths.Glob.of(w.text) catch { paths.TooMany { .. } => { return perhaps } }
         let fits = (!whole && g.matches(name)) || near.any({ a => g.matches(a) }) || ((w.behind || w.text.starts_with("*")) && any_tail(g, document))
@@ -145,7 +172,7 @@ fn Word.means(w: Word, document: str, near: Vec<str>, r: Words) -> Option<Reads>
     if "/$document".contains("/${w.text}/") { return if whole { .Some(.Named) } else if w.behind || w.stands == .Joined { perhaps } else { .None } }
     .None
 }
-/// Whether a pattern fits the end of a path: `$$p/README.md` for `packages/a/README.md`.
+/// Whether a pattern fits the end of a path: `$p/README.md` for `packages/a/README.md`.
 fn any_tail(g: paths.Glob, path: str) -> bool {
     let parts = path.split("/")
     for i in 0..parts.len() { if g.matches(std.text.join([parts[k].clone() for k in i..parts.len()], "/")) { return true } }
