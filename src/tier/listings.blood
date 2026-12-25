@@ -9,6 +9,9 @@ const READS: [str; 38] = [
 /// What marks one that lists a folder, or searches a tree.
 const LISTS: [str; 34] = ["readdir", "readDir", "ReadDir", "opendir", "listdir", "list_dir", "iterdir", "scandir", "read_dir", "include_dir", "glob", "Glob", "globby", "fg", "walk", "Walk", "walkdir", "walker", "Walker", "ls-files", "Fs.list", "list_files", "listFiles", "Dir.children", "Dir.entries", "Dir.each", "DirectoryIterator", "DirectoryStream", "Files.list", "EnumerateFiles", "GetFiles", "require.context", "find", "fdir"]
 
+/// What marks one that goes through a whole tree.
+const DEEP: [str; 12] = ["ls-files", "walk", "Walk", "rglob", "recursive", "**/", "scandir", "fdir", "globby", "fast-glob", "ls-tree", "find "]
+
 /// Whether a word of a list is there as a word of a name: `globSync` and `rglob` hold `glob`, and `global` does not.
 fn calls_on(code: str, word: str) -> bool {
     let at: u64 = 0

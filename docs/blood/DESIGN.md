@@ -336,8 +336,8 @@ Nothing they write, and no name they read. [BESIDE-TODAY.md](BESIDE-TODAY.md) ha
   caller trusts, and tell one that nobody vouches for nothing at all.
 - **Programs set for git.** A journey sets a hook, a file watcher, a filter, a diff program and a text converter in the checkout, sees each of them
   start when git is asked plainly, and then runs every step: none starts. The token's own test tries addresses that only look like the server.
-- **Shell.** The reader was compared with a full shell parser on some 3,600 scripts that Ubuntu's packages bring along: where a command starts, and
-  whether the script ends inside a quote.
+- **Shell.** The reader was compared with a full shell parser on 3,588 scripts that Ubuntu's packages bring along. Both see some 237,000 commands start at the
+  same places. One command, in backticks inside backticks, is not followed, and that script is named as not read.
 - **Runs at once.** Every command is started twice at the same moment in one temporary folder, on the same repository and on two, and must
   say what it says alone. Two runs also fetch one base into one shallow checkout: git turns one away, which asks again.
 - **Whole answers.** `contract/journeys/` holds the log, summary, outputs, steps and result of all four actions on made-up repositories, word

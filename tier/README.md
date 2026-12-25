@@ -78,11 +78,15 @@ kinds apart:
 | Only a hint: an ending such as `*.md`, a name with a hole such as `${name}.md`, or the bare word `"docs"`, in a file that also reads or lists files | `core`, with the tests that hold the hint or name such a file |
 | Neither | Nothing. When this holds for every changed file, `none` |
 
-Names in prose and in comments do not count, and neither does a list of what to leave out. A common name such as `README.md` counts only at the
-top of the repository. Files that are not text are searched for the name and the path too. A file that cannot be opened means `standard`.
+Names in prose and in comments do not count, and neither does a list of what to leave out. A path that a program only compares, as in
+`path.startsWith("docs/")`, does not count either, unless that program goes through a whole tree. Settings at the top of the repository that no
+other file knows of, such as `.release-notes.json`, read nothing here: the answer names them.
 
-What it cannot see:
+A common name such as `README.md` counts only at the top of the repository. Files that are not text are searched for the name and the path too. A file that cannot be opened means `standard`.
 
+What it cannot see, so `none` does not speak for it:
+
+- Other markdown files, lock files, `.csv` and `.jsonl` that name the document. They are taken for text and records, not for readers.
 - A command that a program puts together from pieces, or that it reads from outside the repository.
 - A path that one file holds under a name of its own choice, and another file uses.
 - A tool that goes through every file by itself, such as `prettier --check .`.

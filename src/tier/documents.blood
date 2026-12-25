@@ -40,13 +40,15 @@ struct Readers {
     found: Vec<Read>
     /// The files that could not be opened, but those that only hold data. Any of them may read any document.
     unsearched: Vec<str>
+    /// Documents that settings name, each with those settings, where nothing here reads the settings.
+    idle: Vec<(str, str)>
 }
 
 /// `own` holds the tracked files that are documents themselves: what one of those says of another is for people.
 fn document_readers(documents: Vec<str>, tracked: Vec<str>, own: Set<str>) -> Readers needs { Checkout } fails { Lost } {
     let out = [Read { document: d.clone(), named: [], perhaps: [] } for d in documents]
     let unsearched: Vec<str> = []
-    if documents.is_empty() { return Readers { found: [], unsearched } }
+    if documents.is_empty() { return Readers { found: [], unsearched, idle: [] } }
     let links = Checkout.links()?
     // A link is another path of what it leads to.
     let known = [called(d, links) for d in documents]
@@ -71,20 +73,19 @@ fn document_readers(documents: Vec<str>, tracked: Vec<str>, own: Set<str>) -> Re
         }
     }
     let left = settings_alone(out, tracked, own)?
-    for o in mut out {
-        for p in o.named { if left.contains(p) { o.perhaps.push(p.clone()) } }
-        o.named = [p.clone() for p in o.named if !left.contains(p)]
-    }
+    let idle: Vec<(str, str)> = []
+    for o in out { for p in o.named { if left.contains(p) { idle.push((o.document.clone(), p.clone())) } } }
+    out = [Read { document: o.document.clone(), named: [p.clone() for p in o.named if !left.contains(p)], perhaps: o.perhaps.clone() } for o in out]
     let found = [o.clone() for o in out if o.named.len() + o.perhaps.len() > 0]
     found.sort_by({ a, b => a.document.cmp(b.document) })
-    Readers { found, unsearched }
+    Readers { found, unsearched, idle }
 }
 
 /// The settings among the readers that belong to no program here: `.release-notes.json` at the top, where no other file has the word
-/// `release-notes`. A program from outside may read them, and the documents they name, so that is a perhaps.
+/// `release-notes`. A program from outside may read them, and no test here is about that program.
 fn settings_alone(all: Vec<Read>, tracked: Vec<str>, own: Set<str>) -> Vec<str> needs { Checkout } fails { Lost } {
     let out: Vec<str> = []
-    for o in all { for p in o.named { if !p.contains("/") && p.ends_with(".json") && !out.contains(p) { out.push(p.clone()) } } }
+    for o in all { for p in o.named { if !p.contains("/") && p.ends_with(".json") && p != "package.json" && !out.contains(p) { out.push(p.clone()) } } }
     for path in tracked {
         if out.is_empty() { break }
         if is_record(path) || is_data(path) || own.contains(path) { continue }

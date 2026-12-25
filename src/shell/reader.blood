@@ -144,7 +144,10 @@ fn redirects(word: str) -> Option<bool> {
 /// Whether a word sets a variable: `NAME=value`, `LIST[0]+=value`.
 fn sets_variable(word: str) -> bool {
     let i: u64 = 0
-    while i < word.len() && (source.is_word(word.byte(i)) || word.byte(i) == '[' || word.byte(i) == ']' || word.byte(i) == '+') { i += 1 }
+    while i < word.len() && source.is_word(word.byte(i)) { i += 1 }
+    // `LIST["$name"]`
+    if i > 0 && i < word.len() && word.byte(i) == '[' { i = (word.find_from("]=", i) ?? word.find_from("]+=", i) ?? i - 1) + 1 }
+    if i < word.len() && word.byte(i) == '+' { i += 1 }
     i > 0 && i < word.len() && word.byte(i) == '='
 }
 
@@ -351,6 +354,7 @@ fn Shell.sum(mut r: Shell, s: [u8], from: u64) -> u64 fails { source.TooMuch } {
     while i < s.len() {
         r.may.step(i)?
         if s[i] == '$' && source.at(s, i + 1) == '(' && source.at(s, i + 2) != '(' { i = r.commands(s, i + 2, ')')?; continue }
+        if s[i] == '`' { i = r.commands(s, i + 1, '`')?; continue }
         if s[i] == '(' { depth += 1 }
         if s[i] == ')' { depth -= 1; if depth == 0 { r.may.shallower(); return i + 1 } }
         i += 1

@@ -19,8 +19,8 @@ enum Stands {
 struct Word { text: str, stands: Stands, slash: bool, behind: bool, open: bool }
 
 /// The words of one file. `reads` and `lists` say whether it opens files and whether it looks for them. For a file that is no program nobody
-/// can say, so there both are true.
-struct Words { all: Vec<Word> = [], reads: bool = true, lists: bool = true }
+/// can say, so there both are true. `deep` is for a program that goes through a whole tree: whatever it compares a path with, it may then read.
+struct Words { all: Vec<Word> = [], reads: bool = true, lists: bool = true, deep: bool = false }
 
 /// Everything in a file that may stand for a document.
 fn words_of(path: str, text: str) -> Words fails { source.TooMuch } {
@@ -29,12 +29,17 @@ fn words_of(path: str, text: str) -> Words fails { source.TooMuch } {
     if is_prose(name) { return out }
     if path.ends_with(".md") || path.ends_with(".rst") { out.included(text); return out }
     if program_kind(path, text) is .Some(notes) {
+        out.deep = DEEP.to_vec().any({ w => text.contains(w) })
         out.code(text, notes)
         out.lists = LISTS.to_vec().any({ w => calls_on(text, w) })
         out.reads = out.lists || opens_files(text) || READS.to_vec().any({ w => text.contains(w) })
         return out
     }
+    // The compiler reads no document, whatever its settings take in.
+    if (name.starts_with("tsconfig") || name.starts_with("jsconfig")) && name.ends_with(".json") { return out }
     match paths.ending(path) {
+        // `CREATE TABLE docs`
+        ".sql" => { for w in text.replace("'", " ").replace("\"", " ").replace(";", " ").replace("(", " ").replace(")", " ").replace("\n", " ").split(" ") { out.put(w, .Named) } },
         ".json" => {
             let root = std.json.Value.parse(text) catch { std.json.Bad { .. } => { out.code(text, .Slashes); return out } }
             if name == "package.json" { out.package(root)? } else { out.json(root, "") }
@@ -65,7 +70,8 @@ fn Words.take(mut r: Words, word: str, stands: Stands, open: bool) {
     for mark in ["?", "#"] { let k = bare.find(mark) ?? 0; if k > 1 && bare[0..k].contains(".") && !bare[0..k].contains("*") && !bare[k..bare.len()].starts_with("#{") { bare = bare[0..k].clone() } }
     let parts = bare.replace("%20", " ").split("/")
     let i: u64 = 0
-    while i < parts.len() && (parts[i] == "." || parts[i] == ".." || parts[i] == "@" || parts[i] == "~" || parts[i] == "<rootDir>" || parts[i].contains("$") || parts[i].ends_with("}") || parts[i].ends_with(")")) { i += 1 }
+    // `$dir/$slug.md` still says what it ends with.
+    while i < parts.len() && !(i + 1 == parts.len() && ends_plainly(parts[i])) && (parts[i] == "." || parts[i] == ".." || parts[i] == "@" || parts[i] == "~" || parts[i] == "<rootDir>" || parts[i].contains("$") || parts[i].ends_with("}") || parts[i].ends_with(")")) { i += 1 }
     let behind = i > 0 && parts[i - 1] != "." && parts[i - 1] != ".."
     // `/docs/x.md` with nothing before it is a page of a site, unless it names a file.
     if i == 0 && parts[0].is_empty() { if stands == .Alone && paths.ending(bare).is_empty() { return }; i = 1 }
@@ -75,6 +81,14 @@ fn Words.take(mut r: Words, word: str, stands: Stands, open: bool) {
     // Code between two quotes that do not belong together, as in a file squeezed into one line.
     if any.contains(";") || any.contains("=") || any.contains("<") || any.contains("\n") { return }
     r.all.push(Word { text: without_sets(any), stands, slash: bare.ends_with("/") || any.ends_with("/*") || any.ends_with("/**"), behind, open })
+}
+
+/// Whether a name that is filled in when the program runs has an ending that is written there: `${slug}.md`.
+fn ends_plainly(name: str) -> bool {
+    let ending = paths.ending(name)
+    if ending.len() < 2 { return false }
+    for i in 1..ending.len() { if !source.is_word(ending.byte(i)) { return false } }
+    true
 }
 
 /// A path with `*` for each part that is filled in when the program runs: `${slug}`, `$name`, `{slug}`, `#{slug}`, `%s`.
@@ -154,7 +168,8 @@ fn Words.settings(mut r: Words, text: str) {
         let l = line.trim()
         if l.starts_with("#") || l.starts_with(";") || l.starts_with("//") || l.starts_with("Documentation=") { continue }
         let equals = l.find("=") ?? 0
-        if equals > 0 { skipping = passes_over(l[0..equals]) } else if l.starts_with("[") && l.ends_with("]") { skipping = false }
+        let colon = l.find(":") ?? 0
+        if equals > 0 { skipping = passes_over(l[0..equals]) } else if colon > 0 && is_name(l[0..colon]) { skipping = passes_over(l[0..colon]) } else if l.starts_with("[") && l.ends_with("]") { skipping = false }
         if skipping { continue }
         let names = asks_for_name(l[0..equals])
         let inside = l[(if equals > 0 { equals + 1 } else { 0 })..l.len()].clone()
@@ -217,6 +232,8 @@ fn Words.shell(mut r: Words, text: str) fails { source.TooMuch } {
                 if passes_over(w[0..equals]) { continue }
                 w = w[equals + 1..w.len()].clone()
             } else if i == 0 || i == first { for part in w.split(":") { r.put(part, .Named) }; continue }
+            // `ok "a missing .md path ends with 2"`
+            if c.place == .Argument && w.starts_with(".") && !w.contains("/") && paths.ending(w).is_empty() { continue }
             let plain = !w.contains("/") && !w.contains("*") && !w.contains(".")
             if plain && is_task(c, first, i, program) { continue }
             // `sh -c "cat docs/x.md"` is read as a command of its own. Other words with a space in them are sentences, or programs for `node -e`.
@@ -239,6 +256,8 @@ fn Words.yaml(mut r: Words, f: flow.File, id: yaml.NodeId, key: str, given: bool
     let stands = if asks_for_path(key) || (given && !asks_for_name(key)) { Stands.Asked } else { Stands.Named }
     for w in text.replace("\n", " ").replace(",", " ").replace(":", " ").split(" ") { r.put(w, if w.contains("*") || w.starts_with("./") || w.starts_with("../") { .Asked } else { stands }) }
 }
+
+fn is_name(text: str) -> bool { for i in 0..text.len() { if !source.is_word(text.byte(i)) && text.byte(i) != '-' { return false } }; !text.is_empty() }
 
 fn is_quote(c: u8) -> bool { c == '"' || c == '\'' || c == '`' }
 /// What may stand in a path that has no quotes.
@@ -272,6 +291,8 @@ fn Words.code(mut r: Words, text: str, notes: Notes) {
             // `/\.md$/`, `url(img/a.png)`, `<a href=docs/x.md>`
             let bare = word.replace("\\", "").clone()
             if bare.starts_with("/.") { bare = bare[1..bare.len()].clone() }
+            // `a .md file` in a sentence, and `/^[^/]+\.md$/.test(path)`, which only looks at a name.
+            if bare.starts_with(".") && ((from > 0 && s[from - 1] == ' ' && source.at(s, i) == ' ') || (!r.deep && is_anchored(s, from))) { continue }
             if asked_bare(s, from, notes) || (bare.starts_with(".") && paths.ending(bare).is_empty()) {
                 if bare.ends_with("/") { bare = bare[0..bare.len() - 1].clone() }
                 r.put(bare, if bare.starts_with(".") { .Alone } else { .Asked })
@@ -295,6 +316,7 @@ fn Words.code(mut r: Words, text: str, notes: Notes) {
         i = std.num.min(to + 1, s.len())
         // A key in quotes: `"exclude": [..]`
         if passes_over(word) && !word.contains("/") && !word.contains("*") { i = past_value(s, i); continue }
+        if (!r.deep && !word.starts_with(".") && word != "md" && is_compared(s, open, i)) || is_no_document(s, word, open, i) { continue }
         let joined = is_joined(s, open, i) || is_listed(s, open)
         if word.contains(" ") || word.contains(",") && !word.contains("{") {
             let parts = word.replace(",", " ").split(" ")
@@ -308,6 +330,48 @@ fn Words.code(mut r: Words, text: str, notes: Notes) {
         r.take(value, if joined { .Joined } else if asks_for_path(name) && !name.contains("/") { .Asked } else { .Alone }, called)
     }
 }
+/// Whether a text in quotes is only compared with something: `path.startsWith("docs/")`, `path === "docs/x.md"`.
+fn is_compared(s: [u8], open: u64, end: u64) -> bool {
+    let i = open
+    while i > 0 && s[i - 1] == ' ' { i -= 1 }
+    if i > 1 && s[i - 1] == '=' && (s[i - 2] == '=' || s[i - 2] == '!') { return true }
+    let k = end
+    while source.at(s, k) == ' ' { k += 1 }
+    if source.at(s, k + 1) == '=' && (s[k] == '=' || s[k] == '!') { return true }
+    let before = source.text(s, open.saturating_sub(14), open)
+    ["startsWith(", "starts_with(", "startswith(", "HasPrefix(", "hasPrefix(", "start_with?("].to_vec().any({ w => before.ends_with(w) })
+}
+/// Whether a pattern without quotes begins where a name does: `/^[^/]+\.md$/`.
+fn is_anchored(s: [u8], from: u64) -> bool {
+    let i = from
+    while i > 1 && s[i - 1] != '\n' && s[i - 1] != ' ' && !is_quote(s[i - 1]) {
+        if s[i - 1] == '^' && s[i - 2] == '/' { return true }
+        i -= 1
+    }
+    false
+}
+/// Whether a text in quotes means something else, by what stands around it: a size among sizes, what a bundler makes of an ending, a file that
+/// is only written.
+fn is_no_document(s: [u8], word: str, open: u64, end: u64) -> bool {
+    if word == "md" {
+        let a = open
+        while a > 0 && s[a - 1] != '\n' { a -= 1 }
+        let line = source.text(s, a, source.line_end(s, end))
+        return ["sm", "lg", "xl"].to_vec().any({ w => line.contains("\"$w\"") || line.contains("'$w'") })
+    }
+    if word.starts_with(".") && !word.contains("/") {
+        let k = end
+        while source.at(s, k) == ' ' { k += 1 }
+        if source.at(s, k) != ':' { return false }
+        k += 1
+        while source.at(s, k) == ' ' { k += 1 }
+        if !is_quote(source.at(s, k)) { return false }
+        return match source.text(s, k + 1, closing(s, k)) { "text" | "binary" | "file" | "dataurl" | "base64" | "copy" | "empty" | "json" | "js" | "jsx" | "ts" | "tsx" | "css" => true, _ => false }
+    }
+    let before = source.text(s, open.saturating_sub(24), open)
+    ["writeFile(", "writeFileSync(", "writeTextFile(", "write_text(", "WriteFile(", "Bun.write(", "File.write(", "createWriteStream("].to_vec().any({ w => before.ends_with(w) })
+}
+
 /// Whether a path without quotes may stand here: `url(img/a.png)`, `<a href=docs/x.md>`.
 fn asked_bare(s: [u8], from: u64, notes: Notes) -> bool {
     from > 3 && ((notes == .Markup && s[from - 1] == '=') || source.same(s, from - 4, from, "url("))

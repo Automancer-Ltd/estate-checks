@@ -36,6 +36,7 @@ pub fn finish(r: Rules, p: Pending) -> Decision needs { Checkout } fails { Lost 
     let perhaps = [x.clone() for x in search.found if x.named.is_empty()]
     let said = if named.is_empty() { "" } else { "; ${if named.all({ x => r.is_document(x.document) }) { "docs" } else { "files" }} read by code: ${std.text.join(["${x.document} (${x.named[0]})" for x in named], ", ")}" }
     if perhaps.len() > 0 { said = "$said; perhaps read by code: ${std.text.join(["${x.document} (${x.perhaps[0]})" for x in perhaps], ", ")}" }
+    if search.idle.len() > 0 { said = "$said; ${std.text.join(["$d is named in $by, which nothing here reads" for (d, by) in search.idle], ", ")}" }
     match r.lead(p.files, p.labels, [x.document.clone() for x in named]) {
         .Full { why } => p.decided(.Standard, "$why$said"),
         .Documents { why } => if perhaps.is_empty() { p.decided(.None { why: NoneNeeded { because: .OnlyDocuments } }, "$why$said") } else { p.quick(r, "all ${p.files.len()} changed file(s) are documentation", said, search.found, tracked)? },

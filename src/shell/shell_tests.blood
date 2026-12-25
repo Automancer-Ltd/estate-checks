@@ -73,8 +73,8 @@ test "a bracket, a quote and a text are closed where the shell closes them" {
         "x=$$(case $$y in a) true;; esac; npm ci)", "x=\"$$(case $$y in (a|b) true;; *) false;; esac; npm ci)\"", "case $$x in\n a|b) npm ci ;;\n *) true ;;\nesac", "case $$x in esac; npm ci", "case $$x in a) case $$y in b) true;; esac;; c) npm ci;; esac", "echo case in x; npm ci",
         "(# don't\nnpm ci)", "x=$$(\n# don't )\nnpm ci\n)", "x=\"$$(# don't\nnpm ci)\"", "x=`true # it's`\nnpm ci", "echo \"$${a:-it's}\"; npm ci", "echo $${#a} $${a#*\\'}; npm ci", "echo $$'it\\'s'; npm ci",
         "cat <<\"END X\" > n\nit's\nEND X\nnpm ci", "cat <<\\E > n\n$$(true\nE\nnpm ci", "cat <<-E > n\n\tx\n\tE\nnpm ci", "cat <<E > n\n E\nE\nnpm ci", "cat <<A; cat <<B\na\nA\nb\nB\nnpm ci", "cat <<E\r\nx\r\nE\r\nnpm ci",
-        "(( a << 2 )); npm ci", "x=$$(( 1 << 3 ))\nnpm ci\n3", "let x=1<<3\nnpm ci", "x=$$(((1+2)*3)); npm ci", "echo a>b; npm ci", "echo a >| b; npm ci", "npm>log ci", ">log npm ci", "npm 2>&1 ci", "npm ci&>log",
-        "for ((i = 0; i<<3; i++)); do npm ci; done", "function f { npm ci; }", "f () { npm ci; }", "coproc npm ci", "while ! npm ci; do sleep 1; done", "x=<(npm ci)", "a=(b `npm ci`)", "local a=($$(npm ci))",
+        "(( a << 2 )); npm ci", "x=$$(( 1 << 3 ))\nnpm ci\n3", "let x=1<<3\nnpm ci", "x=$$(((1+2)*3)); npm ci", "echo a>b; npm ci", "echo a >| b; npm ci", "m[\"$$k\"]=1 npm ci", "m[$${2#/}]+=1; npm ci", "npm>log ci", ">log npm ci", "npm 2>&1 ci", "npm ci&>log",
+        "for ((i = 0; i<<3; i++)); do npm ci; done", "x=$$((`npm ci` - 1))", "function f { npm ci; }", "f () { npm ci; }", "coproc npm ci", "while ! npm ci; do sleep 1; done", "x=<(npm ci)", "a=(b `npm ci`)", "local a=($$(npm ci))",
     ] {
         let bytes = std.bytes.of_str(text)
         assert "$text => ${npm_in(text)?} ${read_script(bytes)?.open is .None}" == "$text => endless ci true"
