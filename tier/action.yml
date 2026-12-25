@@ -98,9 +98,9 @@ runs:
       if: steps.plan.outputs.needs-scan == 'true'
       shell: bash
       run: |
+        # These two questions start no program that the checkout's settings name, and fetch nothing.
         if [ "$(git rev-parse --is-shallow-repository 2>/dev/null || echo true)" = false ] \
-           && git cat-file -e "${GITHUB_SHA}^{commit}" 2>/dev/null \
-           && [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ]; then
+           && [ "$(git rev-parse HEAD 2>/dev/null)" = "$GITHUB_SHA" ]; then
           echo "reuse=true" >> "$GITHUB_OUTPUT"
           echo "The caller's checkout already holds $GITHUB_SHA with full history; keeping it."
         fi
