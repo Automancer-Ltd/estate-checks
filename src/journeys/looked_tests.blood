@@ -127,6 +127,9 @@ test "a file that is broken on purpose can be left out by its name, and every ru
         }
         // GitHub reads a workflow whatever anybody leaves out.
         let _ = w.sh("printf 'a: [\\n' > work/.github/workflows/ci.yml")?
+        // So it is not named as something to leave out, though another check could not read it either.
+        let named = w.looks("INPUT_EXCLUDE_PATHS='samples/**'", "")?
+        assert named.ends_with("\ncode 11\n") && named.contains("calls could not look at everything") && !named.contains("If that is meant")
         let gate = w.looks("INPUT_EXCLUDE_PATHS='**'", "")?
         assert gate.ends_with("\ncode 11\n") && gate.contains("::workflows, installs could not look at everything") && !gate.contains("If that is meant")
     }

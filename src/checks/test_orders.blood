@@ -68,7 +68,7 @@ fn Where.shell(mut w: Where, text: str, sure: bool) fails { source.TooMuch } {
         if !c.heard { continue }
         let (first, _) = c.program()
         let program = if first < c.words.len() { shell.program_name(c.words[first].text) } else { "" }
-        let is_test = if c.uses(["blood"]) is .Some(u) { (u.sure || !sure) && c.is_told(u.word + 1, ["test"]) } else { false }
+        let is_test = if c.uses(["blood"]) is .Some(u) { (u.sure || !sure) && c.is_told(u.word + 1, shell.Orders { wanted: "test" }) } else { false }
         if is_test { w.runs = true }
         if is_test || (match program { "cd" | "pushd" | "for" | "COPY" | "ADD" | "WORKDIR" => true, _ => false }) { for x in c.words { w.places.push(x.text.clone()) } }
     }

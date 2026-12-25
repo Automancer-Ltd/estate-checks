@@ -1,23 +1,27 @@
 // `curl` and `wget`, wherever a shell runs them.
 namespace calls
 
-/// The short options that take a value.
+/// The options that take a value, from the programs' own lists: curl 8.11 and wget 1.24. Not those that set the limit itself.
 const CURL_VALUES: str = "AbcCdDeEFHKmoPQrtTuUwxXyYz"
-const WGET_VALUES: str = "aABDeiIlnoOPQRtTUwX"
+const CURL_LONG: str = "abstract-unix-socket alt-svc aws-sigv4 cacert capath cert cert-type ciphers config connect-timeout connect-to continue-at cookie cookie-jar create-file-mode crlfile curves data data-ascii data-binary data-raw data-urlencode delegation dns-interface dns-ipv4-addr dns-ipv6-addr dns-servers dump-header ech egd-file engine etag-compare etag-save expect100-timeout form form-string ftp-account ftp-alternative-to-user ftp-method ftp-port ftp-ssl-ccc-mode happy-eyeballs-timeout-ms haproxy-clientip header hostpubmd5 hostpubsha256 hsts interface ip-tos ipfs-gateway json keepalive-cnt keepalive-time key key-type krb libcurl limit-rate local-port login-options mail-auth mail-from mail-rcpt max-filesize max-redirs netrc-file noproxy oauth2-bearer output output-dir parallel-max pass pinnedpubkey preproxy proto proto-default proto-redir proxy proxy-cacert proxy-capath proxy-cert proxy-cert-type proxy-ciphers proxy-crlfile proxy-header proxy-key proxy-key-type proxy-pass proxy-pinnedpubkey proxy-service-name proxy-tls13-ciphers proxy-tlsauthtype proxy-tlspassword proxy-tlsuser proxy-user proxy1.0 pubkey quote random-file range rate referer request request-target resolve retry retry-delay retry-max-time sasl-authzid service-name socks4 socks4a socks5 socks5-gssapi-service socks5-hostname speed-limit speed-time stderr telnet-option tftp-blksize time-cond tls-max tls13-ciphers tlsauthtype tlspassword tlsuser trace trace-ascii trace-config unix-socket upload-file url url-query user user-agent variable vlan-priority write-out"
+const WGET_VALUES: str = "aABDeiIloOPQRtTUwX"
+const WGET_LONG: str = "accept accept-regex append-output base bind-address body-data body-file ca-certificate ca-directory certificate certificate-type ciphers compression config connect-timeout crl-file cut-dirs default-page directory-prefix dns-timeout domains dot-style exclude-directories exclude-domains execute follow-tags header html-extension http-password http-user ignore-tags include-directories input-file level limit-rate load-cookies local-encoding max-redirect method output-document output-file password pinnedpubkey post-data post-file prefer-family private-key private-key-type progress proxy-password proxy-user quota read-timeout referer regex-type reject reject-regex rejected-log remote-encoding report-speed restrict-file-names retry-on-http-error save-cookies secure-protocol start-pos tries user user-agent wait waitretry"
+fn options_of(tool: str) -> shell.Options { if tool == "curl" { shell.Options { short: CURL_VALUES, long: CURL_LONG } } else { shell.Options { short: WGET_VALUES, long: WGET_LONG, pairs: "n" } } }
 
-fn in_shell(s: [u8]) -> Vec<Call> fails { source.TooMuch } {
+fn in_shell(s: [u8]) -> Vec<Call> fails { Unreadable, source.TooMuch } {
     let out: Vec<Call> = []
-    let kept = Kept {}
-    for c in shell.read(s, 0, s.len())? {
+    let whole = shell.read_script(s)?
+    if whole.open is .Some(at_) { fail Unreadable { at: at_, why: "nothing closes the quote or bracket that opens here" } }
+    for c in whole.commands {
         // What stands below a `<<` is text that this script hands on, but for a program that runs it: `bash <<END`.
         if c.place == .HereText && !c.heard { continue }
-        if endless(c, s, mut kept)? is .Some((tool, _)) { out.push(Call { rule: "shell-$tool-no-timeout", at: c.at, end: c.end }) }
+        if endless(c, whole.kept) is .Some((tool, _)) { out.push(Call { rule: "shell-$tool-no-timeout", at: c.at, end: c.end }) }
     }
     out
 }
 
 /// The program that waits without an end in a command, and which word names it.
-fn endless(c: shell.Command, script: [u8], mut kept: Kept) -> Option<(str, u64)> fails { source.TooMuch } {
+fn endless(c: shell.Command, kept: Vec<shell.Kept>) -> Option<(str, u64)> {
     let .Some(u) = c.uses(["curl", "wget"]) else { return .None }
     if u.limited { return .None }
     let after = [c.words[i].text.clone() for i in u.word + 1..c.words.len()]
@@ -25,48 +29,27 @@ fn endless(c: shell.Command, script: [u8], mut kept: Kept) -> Option<(str, u64)>
     if after.any({ w => w == "--version" || w == "-V" || w == "--help" }) { return .None }
     // A name among the words of another program is a call only with an address after it.
     if !u.sure && !after.any({ w => w.contains("://") || w.contains("$") }) { return .None }
-    if after.any({ w => names_limit(w) }) { return .None }
     let tool = shell.program_name(c.words[u.word].text)
+    // `curl $$TIMEOUT`, but not `curl --connect-timeout "$$CONNECT_TIMEOUT"` or `curl "$$URL?t=$$TIMEOUT"`.
+    for i in u.word + 1..c.words.len() { if names_limit(c.words[i].text) && !c.is_value(i, options_of(tool)) { return .None } }
     if sets_limit(c, u.word + 1, tool) { return .None }
     // Another program may hand on what stands after `--`: `vercel curl /api -- --max-time 5`. For `curl` itself no option comes after it.
     for i in u.word + 1..c.words.len() { if !u.sure && c.words[i].text == "--" && sets_limit(c, i + 1, tool) { return .None } }
     // `args=(--max-time 5)`, then `curl "$${args[@]}"`
     for w in after {
         if !w.contains("$") { continue }
-        if !kept.is_read { kept.read(script)? }
-        for name in variables(w) { if kept.limits.contains("$tool $name") { return .None } }
+        for name in variables(w) { if holds_limit(name, kept, tool) { return .None } }
     }
     .Some((tool, u.word))
 }
 fn sets_limit(c: shell.Command, from: u64, tool: str) -> bool {
-    let given = if tool == "curl" { c.option(from, 'm', "--max-time", CURL_VALUES) } else { c.option(from, 'T', "--timeout", WGET_VALUES) }
+    let given = if tool == "curl" { c.option(from, 'm', "--max-time", options_of(tool)) } else { c.option(from, 'T', "--timeout", options_of(tool)) }
     given is .Some(v) && (v.contains("$") || shell.is_time(v))
 }
 
-/// The variables of a script that hold a limit for one of the programs: `curl args`.
-struct Kept { is_read: bool = false, limits: Set<str> = Set.new() }
-/// Reads every `name=(..)`, `name+=(..)`, `name=".."` and `name='..'`.
-fn Kept.read(mut k: Kept, s: [u8]) fails { source.TooMuch } {
-    k.is_read = true
-    let i: u64 = 0
-    while i + 1 < s.len() {
-        let open = s[i + 1]
-        if s[i] != '=' || (open != '(' && open != '"' && open != '\'') { i += 1; continue }
-        let to = if i > 0 && s[i - 1] == '+' { i - 1 } else { i }
-        let from = to
-        while from > 0 && source.is_word(s[from - 1]) { from -= 1 }
-        let end = i + 2
-        while end < s.len() && s[end] != if open == '(' { ')' } else { open } { end += 1 }
-        if end >= s.len() { return }
-        if from < to {
-            for tool in ["curl", "wget"] {
-                let line = std.bytes.of_str("$tool ${source.text(s, i + 2, end).replace("\n", " ")}")
-                for c in shell.read(line, 0, line.len())? { if c.at == 0 && sets_limit(c, 1, tool) { let _ = k.limits.insert("$tool ${source.text(s, from, to)}") } }
-            }
-        }
-        i = end
-    }
-}
+/// Whether a variable is set, anywhere in the script, to options with a limit among them.
+fn holds_limit(name: str, kept: Vec<shell.Kept>, tool: str) -> bool { kept.any({ k => k.name == name && sets_limit(shell.Command.of(k.words), 0, tool) }) }
+
 /// The names in `$a`, `$${b}` and `$${c[@]}`.
 fn variables(word: str) -> Vec<str> {
     let out: Vec<str> = []
@@ -81,13 +64,10 @@ fn variables(word: str) -> Vec<str> {
     out
 }
 
-/// A variable whose name says it holds a limit: `$TIMEOUT`, `"${CURL_TIMEOUT[@]}"`.
+/// Whether a word is a variable whose name says that it holds a limit: `$$TIMEOUT`, `"$${CURL_TIMEOUT[@]}"`, or has one for its default.
 fn names_limit(word: str) -> bool {
-    let parts = source.lower(word).split("$")
-    for k in 1..parts.len() {
-        let end: u64 = 0
-        while end < parts[k].len() && (source.is_word(parts[k].byte(end)) || parts[k].byte(end) == '{') { end += 1 }
-        if parts[k][0..end].contains("timeout") { return true }
-    }
-    false
+    if !word.starts_with("$") { return false }
+    let end: u64 = 1
+    while end < word.len() && (source.is_word(word.byte(end)) || word.byte(end) == '{') { end += 1 }
+    source.lower(word[0..end]).contains("timeout") || word.contains("--max-time ") || word.contains("--timeout=")
 }

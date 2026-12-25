@@ -19,7 +19,7 @@ struct OxReport { diagnostics: Vec<OxFinding> = [], number_of_files: u64 = 0, nu
 
 const SCRIPTS: [str; 12] = [".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".mjsx", ".cjsx", ".mtsx", ".ctsx"]
 fn is_script(path: str) -> bool {
-    let e = paths.ending(path)
+    let e = source.lower(paths.ending(path))
     SCRIPTS.any({ s => s == e })
 }
 /// Whether the lint's exclusions hide a path: shell wildcards over the whole path, or a folder's name.

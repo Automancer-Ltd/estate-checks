@@ -69,9 +69,24 @@ the workflow passes it.
 Every `.md` and `.rst` file, except where such files are usually part of the product: `src/`, `content/`, `pages/`, `_posts/`, `public/`,
 `static/`, fixtures, tests, `skills/`, `prompts/`, `templates/`, `.agents/` and `.claude/`.
 
-A document that code reads counts as code: then the tests of what reads it have to run. The action looks for its path or name, used as a path, in every other file of the repository: in
-quotes, or as an argument in a script. Names in prose and comments do not count. A common name such as `README.md` counts only at the top of
-the repository. Logs and tables of data are not readers.
+A document that code reads counts as code. The action looks through every other file of the repository for whatever could read it, and tells two
+kinds apart:
+
+| What the other file holds | What the changed document gets |
+|---|---|
+| Its path or its name, or the path of a folder it is in, such as `docs/` | It counts as code: the tests of what reads it, or the whole suite |
+| Only a hint: an ending such as `*.md`, a name with a hole such as `${name}.md`, or the bare word `"docs"`, in a file that also reads or lists files | `core`, with the tests that hold the hint or name such a file |
+| Neither | Nothing. When this holds for every changed file, `none` |
+
+Names in prose and in comments do not count, and neither does a list of what to leave out. A common name such as `README.md` counts only at the
+top of the repository. Files that are not text are searched for the name and the path too. A file that cannot be opened means `standard`.
+
+What it cannot see:
+
+- A command that a program puts together from pieces, or that it reads from outside the repository.
+- A path that one file holds under a name of its own choice, and another file uses.
+- A tool that goes through every file by itself, such as `prettier --check .`.
+- An order to include a document that stands only in the prose of another document.
 
 ## How tests are found
 
@@ -82,6 +97,11 @@ beside it, and every changed test. It does not follow imports from file to file:
 
 A push to the default branch gives `none` when a pull request run of the same repository passed `standard` on exactly the same content. It
 looks at three pull requests and three runs of each at most. No proof means `standard`.
+
+## On your own machine
+
+A script that runs before a push can ask too. Without a pull request there is no list of changed files and no label to ask GitHub for, so the
+answer is then always `standard`. Leave the choice to the action.
 
 ## Inputs
 

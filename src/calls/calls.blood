@@ -20,16 +20,17 @@ pub fn language(path: str, runs: bool, first_line: str) -> Option<Language> {
     for e in [".ts", ".mts", ".cts"] { if file.ends_with(e) { return .Some(.Script { jsx: false }) } }
     for e in [".tsx", ".js", ".jsx", ".mjs", ".cjs"] { if file.ends_with(e) { return .Some(.Script { jsx: true }) } }
     if file.ends_with(".py") || file.ends_with(".pyi") { return .Some(.Python) }
-    if file.ends_with(".sh") || file.ends_with(".bash") || file.ends_with(".zsh") || file.ends_with(".ksh") { return .Some(.Shell) }
+    if file.ends_with(".sh") || file.ends_with(".bash") || file.ends_with(".zsh") || file.ends_with(".ksh") || file.ends_with(".bats") { return .Some(.Shell) }
     if file.ends_with(".yml") || file.ends_with(".yaml") { return .Some(.Yaml) }
     if !runs || !first_line.starts_with("#!") { return .None }
     // `#!/usr/bin/env -S node --flag`, `#!/bin/bash`
     let program = first_line.replace("/", " ").replace("#!", " ")
     for word in program.split(" ") {
-        match word.trim() {
-            "node" | "nodejs" | "js" | "ts-node" => return .Some(.Script { jsx: true }),
-            "python" | "python2" | "python3" => return .Some(.Python),
-            "bash" | "sh" | "zsh" | "ksh" | "dash" => return .Some(.Shell),
+        // `python3.12` is `python`.
+        match shell.program_name(word.trim()) {
+            "node" | "nodejs" | "js" | "ts-node" | "tsx" | "bun" | "deno" | "zx" => return .Some(.Script { jsx: true }),
+            "python" | "pypy" | "uv" => return .Some(.Python),
+            "bash" | "sh" | "zsh" | "ksh" | "dash" | "ash" | "bats" => return .Some(.Shell),
             _ => {},
         }
     }

@@ -61,16 +61,33 @@ fn Workflow.installs_are_bounded(mut w: Workflow, path: str, repository: str, al
     }
 }
 
+/// What each program can be told to do, and its options before that which take the next word.
+fn orders_of(tool: str) -> shell.Orders {
+    match tool {
+        "npm" => shell.Orders { wanted: NPM_INSTALLS, others: NPM_ORDERS, with_value: "--prefix -C -w --workspace --registry --cache --loglevel --userconfig --globalconfig --tag --omit --include --script-shell --otp --scope --fetch-timeout --fetch-retries --before --install-strategy --location" },
+        "pip" => shell.Orders { wanted: INSTALL, others: PIP_ORDERS, with_value: "--python --log --proxy --retries --timeout --exists-action --trusted-host --cert --client-cert --cache-dir --keyring-provider --use-feature --use-deprecated" },
+        "go" => shell.Orders { wanted: INSTALL, others: GO_ORDERS, with_value: "-C" },
+        _ => shell.Orders { wanted: INSTALL, others: APT_ORDERS, with_value: "-o -c -t --option --config-file --target-release" },
+    }
+}
+const INSTALL: str = "install"
+const NPM_INSTALLS: str = "ci install i add clean-install ic"
+const NPM_ORDERS: str = "run run-script test t start stop restart exec x publish pack view info show ls list config version audit outdated update uninstall rm prune cache init create whoami login help"
+const PIP_ORDERS: str = "download uninstall freeze inspect list show check config search cache index wheel hash completion debug help"
+const GO_ORDERS: str = "bug build clean doc env fix fmt generate get list mod run test tool version vet"
+const APT_ORDERS: str = "update upgrade full-upgrade dist-upgrade remove purge autoremove autoclean clean download source show search list policy check changelog"
+
 /// Each install in a script that nothing bounds: where it stands, and what it runs.
 fn unbounded_installs(script: str) -> Vec<(u64, str)> fails { source.TooMuch } {
     let out: Vec<(u64, str)> = []
     let bytes = std.bytes.of_str(script)
     for c in shell.read(bytes, 0, bytes.len())? {
+        // Below the `<<` of a program that only keeps the text.
+        if c.place == .HereText && !c.heard { continue }
         let .Some(u) = c.uses(["pip", "npm", "apt", "apt-get", "go"]) else { continue }
         if u.limited { continue }
         let tool = shell.program_name(c.words[u.word].text)
-        let orders: Vec<str> = if tool == "npm" { ["ci", "install", "i", "add", "clean-install", "ic"] } else { ["install"] }
-        if !c.is_told(u.word + 1, orders) { continue }
+        if !c.is_told(u.word + 1, orders_of(tool)) { continue }
         out.push((c.words[u.word].at, match tool {
             "pip" => if u.word > 0 && shell.program_name(c.words[u.word - 1].text) == "uv" { "uv pip install" } else { "pip install" },
             "npm" => "npm ci / npm install",

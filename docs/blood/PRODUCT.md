@@ -16,7 +16,7 @@ Each line has a number, so the rebuild can be checked against it.
 | P4 | On a pull request, only what the pull request adds is reported. Elsewhere, everything is |
 | P5 | The token used to fetch history never reaches the code that reads the repository, a command line or `.git/config` |
 | P6 | Nothing is installed or run unless its exact content is pinned here, and nothing about the repository is sent out |
-| P7 | The scanned repository's own code, scripts and lint settings are never run, and neither is a program that somebody set for git. fallow alone reads the repository's `.fallowrc.json` |
+| P7 | The scanned repository's own code, scripts and lint settings are never run, and neither is a program that somebody set for git. One exception: a missing base commit is first fetched the job's own way, without our token, and that may start what the job set to sign in. fallow alone reads the repository's `.fallowrc.json` |
 | P8 | A run leaves the checkout and git's settings as they were. Only `.git` gains the commits that a comparison needs |
 | P9 | A check says "passed" only when it read every file it is for. Files that the caller excludes are counted beside it. Its words, their level and the job's result always agree |
 | P10 | Runs at the same moment, on one machine or in one checkout, each answer as if alone |
@@ -150,3 +150,4 @@ Decided here with the more ambitious choice, and easy to change:
 | oxlint and fallow stay as outside programs. [DESIGN.md](DESIGN.md#oxlint-and-fallow-outside-programs) has both views | Rebuild their rules here one day |
 | Fetching a Blood compiler is not added to the install gate, since that would turn green jobs red | Add it |
 | Messages no longer name people or past incidents, since the repository is public | |
+| `tier` finds out by itself who reads a document, and nobody can tell it otherwise | Add an input by which a repository says "nothing reads these". It would skip more, and could be wrong without a word |

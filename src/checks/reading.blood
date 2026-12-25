@@ -178,7 +178,7 @@ fn look(place: Place, j: Job, key: std.crypto.SipKey) -> Vec<Found> needs { std.
         },
     }
 }
-fn is_plain_typescript(path: str) -> bool { path.ends_with(".ts") || path.ends_with(".mts") || path.ends_with(".cts") }
+fn is_plain_typescript(asked: str) -> bool { let path = source.lower(asked); path.ends_with(".ts") || path.ends_with(".mts") || path.ends_with(".cts") }
 
 /// The calls in a file that its text before the change did not have.
 fn new_calls(j: Job, move bytes: Vec<u8>, key: std.crypto.SipKey) -> Vec<Found> needs { std.sys.Fs } fails { Unread, source.TooMuch, std.sys.IoError } {

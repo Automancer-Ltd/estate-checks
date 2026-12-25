@@ -47,7 +47,7 @@ or that `exclude-paths` leaves out all of them. What the exclusions leave out is
 | `exclude-test-paths` | `*.test.*, *_test.py, tests/**, __tests__/**` | Test files to leave out of the calls check. Set it to nothing to read them too |
 | `baseline-commit` | the pull request's base | The commit to compare with |
 | `check-workflows`, `check-installs`, `check-lint`, `check-fallow`, `check-blood` | `true` | `false` switches that check off |
-| `token` | the job's own | Used once, by `git` and over HTTPS, to fetch the base commit when the checkout lacks it. It is never written down or shown to another program |
+| `token` | the job's own | Used once, by `git` and over HTTPS, to fetch the base commit when the checkout lacks it and the job's own way to the server did not bring it. It is never written down or shown to another program. [More](#how-git-is-asked) |
 | `semgrep-version` | | No longer used, and ignored |
 | `rules-path` | | No longer used. Setting it makes the calls check say that it could not run |
 
@@ -149,7 +149,7 @@ For a package that must stay as it came, the reason stands in `workspace.blood`:
 
 **This one fails the job**, whatever `fail-on-findings` says: a `run:` step that installs packages (`pip install`, `uv pip install`, `npm ci`,
 `npm install`, `apt-get install`, `go install`) while neither the step nor its job has `timeout-minutes`. So does a workflow nobody could read.
-`timeout 300 npm ci` is fine, and bounds that one command only. A `timeout-minutes` that is no number above 0 is no limit. An exception is a row, with its reason, in
+`timeout 300 npm ci` is fine, and bounds that one command only. Scripts are read by the shell's own grammar: `bash -c "npm ci"` and `echo "npm ci" | sh` are installs, and `echo "npm ci"`, `notify "npm ci failed"` and text that `cat <<END` puts in a file are not. A script that ends inside a quote or a bracket is named as one that could not be read. A `timeout-minutes` that is no number above 0 is no limit. An exception is a row, with its reason, in
 [`install-timeout-allowlist.tsv`](install-timeout-allowlist.tsv) here.
 
 ### Shared lint
@@ -167,6 +167,21 @@ when the repository has a `.fallowrc.json`, which is laid over [`fallow/base.jso
 whole report as the `fallow-report` artifact.
 
 A repository that uses `tier` and not the main action can call `Automancer-Ltd/estate-checks/fallow@v1` alone. It does its own checkout.
+
+## How git is asked
+
+Git runs programs that its settings name: hooks, watchers, filters, diff programs, helpers that sign in. An earlier step, or the pull request
+itself, could have set one. So nothing here asks git in your repository. Each run makes a git folder of its own, which borrows the commits of
+yours, is given the few settings that say how those are stored, and is gone when the run ends. Your `.git` gains the commits that a comparison
+needs and nothing else.
+
+A base commit that the checkout lacks is fetched in two tries:
+
+1. The job's own way to the server, with your repository's remote, and whatever signs your job in. Our token is not in reach of anything then.
+2. With `token`, from a folder that knows none of your settings but a proxy and its certificates. It goes to the server that the checkout came
+   from, over HTTPS, and to no other.
+
+A repository that is stored in a way this program does not know is not guessed at. The checks that need git say that they could not run.
 
 ## What it fetches
 

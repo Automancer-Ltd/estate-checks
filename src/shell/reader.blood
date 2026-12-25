@@ -4,14 +4,37 @@ namespace shell
 /// Steps for each byte. Text inside text is read once more for each level it is in.
 const SHELL_STEPS: u64 = 16
 
-/// `place` and `limited` are those of the text being read.
-struct Shell { out: Vec<Command> = [], waiting: Vec<HereText> = [], place: Place = .Script, limited: bool = false, heard: bool = true, inside: u64 = 0, may: source.Allowance }
-/// `<<WORD`: text that starts on the next line and ends at the word. Quoted, it holds no commands.
-/// `limited` is that of the command it belongs to, and `runs` whether that one runs text.
-struct HereText { word: str, quoted: bool, limited: Option<bool> = .None, runs: bool = false }
+/// A script, read.
+pub struct Script {
+    /// Every command, in order. Those in quotes, and below a `<<`, are among them, each with its place.
+    pub commands: Vec<Command>
+    /// Every variable that is set to a list or to a text in quotes, in order.
+    pub kept: Vec<Kept>
+    /// Where a quote or a bracket opens that nothing closes. What stands behind it may have been taken for something else.
+    pub open: Option<u64>
+}
+/// `args=(--max-time 5)` or `args="--max-time 5"`, with the words that it holds. `adds` is for `+=`.
+pub struct Kept { pub name: str, pub words: Vec<Word>, pub adds: bool }
 
-/// Every command in `s[from..to]`, in order. Those in quotes, and below a `<<`, are among them, each with its place.
-pub fn read(s: [u8], from: u64, to: u64) -> Vec<Command> fails { source.TooMuch } {
+/// `place` and `limited` are those of the text being read.
+struct Shell {
+    out: Vec<Command> = [], kept: Vec<Kept> = [], open: Option<u64> = .None, waiting: Vec<HereText> = [], place: Place = .Script, limited: bool = false, heard: bool = true, inside: u64 = 0
+    /// The command whose output the next one is given.
+    from: Option<u64> = .None
+    /// Inside `[[ .. ]]`, where no sign but a space ends a word, and inside `let`, where `<<` is a sum.
+    plain: bool = false, sums: bool = false
+    may: source.Allowance
+}
+/// `<<WORD`: text that starts on the next line and ends at the word. Quoted, it holds no commands. With `<<-` tabs may stand before the word.
+/// `limited` is that of the command it belongs to, `runs` whether that one runs text, and `owner` which one it is.
+struct HereText { word: str, quoted: bool, tabs: bool, limited: Option<bool> = .None, runs: bool = false, owner: u64 = 0 }
+
+/// Every command in `s[from..to]`, in order.
+pub fn read(s: [u8], from: u64, to: u64) -> Vec<Command> fails { source.TooMuch } { read_part(s, from, to)?.commands }
+/// All that a script says.
+pub fn read_script(s: [u8]) -> Script fails { source.TooMuch } { read_part(s, 0, s.len())? }
+
+fn read_part(s: [u8], from: u64, to: u64) -> Script fails { source.TooMuch } {
     let end = std.num.min(to, s.len())
     let r = Shell { may: source.Allowance.for_bytes(end.saturating_sub(from), SHELL_STEPS) }
     let _ = r.commands(s[0..end], std.num.min(from, end), 0)?
@@ -20,14 +43,16 @@ pub fn read(s: [u8], from: u64, to: u64) -> Vec<Command> fails { source.TooMuch 
     all.sort_by({ a, b => a.at.cmp(b.at) })
     let out: Vec<Command> = []
     for c in move all { if out.is_empty() || out[out.len() - 1].at != c.at { out.push(move c) } }
-    out
+    Script { commands: out, kept: std.mem.take(mut r.kept), open: r.open }
 }
+/// Notes the first thing that nothing closes. Text for another program need not be a script at all.
+fn Shell.lost(mut r: Shell, at_: u64) { if r.open.is_none() && r.inside == 0 { r.open = .Some(at_) } }
 
-/// The command being read, and where the variables set before it start.
-struct Reading { words: Vec<Word> = [], fed: Vec<Word> = [], set_at: Option<u64> = .None }
+/// The command being read, the files and texts it is given, and where the variables set before it start.
+struct Reading { words: Vec<Word> = [], fed: Vec<Word> = [], texts: Vec<Word> = [], set_at: Option<u64> = .None }
 
 /// How deep text inside text is followed: `ssh host "bash -c 'npm ci'"`.
-const INSIDE: u64 = 3
+const INSIDE: u64 = 4
 
 fn Shell.finish(mut r: Shell, s: [u8], move c: Reading, end: u64) fails { source.TooMuch } {
     if c.words.is_empty() { return }
@@ -37,19 +62,46 @@ fn Shell.finish(mut r: Shell, s: [u8], move c: Reading, end: u64) fails { source
     let made = Command { at: at_, end: last, words: c.words.clone(), fed: c.fed.clone(), place: r.place, limited: r.limited, heard: r.heard }
     let (first, limited) = made.program()
     let name = if first < made.words.len() { program_name(made.words[first].text) } else { "" }
-    for h in mut r.waiting { if h.limited.is_none() { h.limited = .Some(limited); h.runs = runs_text(name) } }
-    if !only_talks(name) && r.inside < INSIDE {
-        for i in 0..made.words.len() {
-            let .Some((a, b)) = made.words[i].inner else { continue }
-            if !made.words[i].text.contains(" ") && !made.words[i].text.contains("\n") { continue }
-            r.read_inside(s[0..b], a, if r.place == .HereText { .HereText } else if runs_text(name) { r.place } else { .Argument }, limited)?
+    let runs = made.runs_what_it_is_given(first)
+    let here = r.place
+    let from = std.mem.take(mut r.from)
+    for h in mut r.waiting {
+        if h.limited.is_none() { h.limited = .Some(limited); h.runs = runs; h.owner = r.out.len() }
+        // `cat <<END | bash`
+        if runs && from is .Some(f) && h.owner == f { h.limited = .Some(limited); h.runs = true }
+    }
+    if runs {
+        for t in c.texts { r.read_word(s, t, here, limited)? }
+        // `echo "npm ci" | bash`
+        if from is .Some(f) && f < r.out.len() {
+            let (said, _) = r.out[f].program()
+            if said < r.out[f].words.len() && (match program_name(r.out[f].words[said].text) { "echo" | "printf" => true, _ => false }) {
+                let words = [w.clone() for w in r.out[f].words]
+                let quoted = words.any({ w => w.inner.is_some() })
+                if quoted { for w in words { r.read_word(s, w, here, limited)? } } else if said + 1 < words.len() { r.read_inside(s[0..words[words.len() - 1].end], words[said + 1].at, here, limited)? }
+            }
         }
+    }
+    // What a program is told to run, and texts that it perhaps runs.
+    let orders = made.hands_on(first)
+    for i in 0..made.words.len() {
+        if !made.words[i].text.contains(" ") && !made.words[i].text.contains("\n") { continue }
+        if i < orders && (only_talks(name) || made.is_said(first, i)) { continue }
+        r.read_word(s, made.words[i], if here == .HereText { .HereText } else if runs_text(name) || i >= orders { here } else { .Argument }, limited)?
     }
     r.out.push(made)
 }
+/// Reads a word that is one text in quotes as a script of its own.
+fn Shell.read_word(mut r: Shell, s: [u8], w: Word, place: Place, limited: bool) fails { source.TooMuch } {
+    if w.inner is .Some((a, b)) { r.read_inside(s[0..b], a, place, limited)? }
+}
 /// Reads text that stands inside other text as a script of its own.
 fn Shell.read_inside(mut r: Shell, s: [u8], from: u64, place: Place, limited: bool) fails { source.TooMuch } {
-    let before = (r.place, r.limited, std.mem.take(mut r.waiting))
+    if r.inside >= INSIDE {
+        if place == .Script { fail source.TooMuch { at: from, what: "more than $INSIDE scripts inside one another" } }
+        return
+    }
+    let before = (r.place, r.limited, std.mem.take(mut r.waiting), r.from)
     r.place = place
     r.limited = limited
     r.inside += 1
@@ -58,17 +110,18 @@ fn Shell.read_inside(mut r: Shell, s: [u8], from: u64, place: Place, limited: bo
     r.place = before.0
     r.limited = before.1
     r.waiting = before.2.clone()
+    r.from = before.3
 }
 
 /// Words after which another command starts.
 fn leads_on(word: str) -> bool {
-    match word { "if" | "then" | "elif" | "else" | "do" | "while" | "until" | "!" | "{" | "}" | "time" | "fi" | "done" | "esac" => true, _ => false }
+    match word { "if" | "then" | "elif" | "else" | "do" | "while" | "until" | "!" | "{" | "}" | "time" | "fi" | "done" | "coproc" => true, _ => false }
 }
 /// Whether a word sends output or input somewhere, as `2>file` does, and whether the place is the next word.
 fn redirects(word: str) -> Option<bool> {
     let i: u64 = 0
     while i < word.len() && std.text.is_ascii_digit(word.byte(i)) { i += 1 }
-    if i == word.len() || (word.byte(i) != '<' && word.byte(i) != '>') { return .None }
+    if i == word.len() || (word.byte(i) != '<' && word.byte(i) != '>') || source.at(word, i + 1) == '(' { return .None }
     .Some(word.ends_with("<") || word.ends_with(">"))
 }
 /// Whether a word sets a variable: `NAME=value`, `LIST[0]+=value`.
@@ -81,55 +134,171 @@ fn sets_variable(word: str) -> bool {
 /// Reads commands until `stop` closes them, or to the end when it is 0. Answers where it stopped.
 fn Shell.commands(mut r: Shell, s: [u8], from: u64, stop: u8) -> u64 fails { source.TooMuch } {
     r.may.deeper(from)?
+    let before = (r.plain, r.sums, std.mem.take(mut r.from))
+    r.plain = false
+    r.sums = false
+    let end = r.each_command(s, from, stop)?
+    r.plain = before.0
+    r.sums = before.1
+    r.from = before.2
+    r.may.shallower()
+    end
+}
+
+/// A `case` whose `esac` has not come yet: how many brackets were open where it began, and whether a pattern is next.
+@derive(Copy)
+struct Case { depth: u64, pattern: bool }
+
+fn Shell.each_command(mut r: Shell, s: [u8], from: u64, stop: u8) -> u64 fails { source.TooMuch } {
     let c = Reading {}
-    let place_next = false             // after `>` or `<`, before the file
-    let feeds = false                  // whether that was `<`
-    let cases: u64 = 0
+    // After a mark such as `>` with nothing behind it: the word that comes is a file it writes, one it reads, or the text itself.
+    let next_is: Option<Goes> = .None
+    let depth: u64 = 0
+    let cases: Vec<Case> = []
     let i = from
     while i < s.len() {
         r.may.step(i)?
         let b = s[i]
-        // Inside `case`, `)` ends a pattern and not the brackets around it.
-        if stop != 0 && b == stop && !(stop == ')' && cases > 0) { r.finish(s, move c, i)?; r.may.shallower(); return i + 1 }
-        if b == '\\' && source.at(s, i + 1) == '\n' { i += 2; continue }
+        if b == '\\' && (source.at(s, i + 1) == '\n' || (source.at(s, i + 1) == '\r' && source.at(s, i + 2) == '\n')) { i += if s[i + 1] == '\n' { 2u64 } else { 3 }; continue }
         if b == ' ' || b == '\t' || b == '\r' { i += 1; continue }
-        if b == '#' && (i == from || source.is_space(s[i - 1]) || s[i - 1] == ';') { i = source.line_end(s, i); continue }
-        let before = if i > from { s[i - 1] } else { 0 }
+        // Here a new word starts, so this is a comment. One between backticks ends with them.
+        if b == '#' {
+            let end = source.line_end(s, i)
+            if stop == '`' { while i < end && s[i] != '`' { i += 1 } }
+            i = if stop == '`' { i } else { end }
+            continue
+        }
+        let in_pattern = cases.len() > 0 && cases[cases.len() - 1].pattern && cases[cases.len() - 1].depth == depth
+        if in_pattern {
+            if b == ')' { cases[cases.len() - 1].pattern = false; i += 1; continue }
+            if b == '(' || b == '|' || b == '\n' || b == ';' { i += 1; continue }
+            if b == stop && stop == '`' { return i + 1 }
+            let end = r.word(s, i, stop)?
+            if source.text(s, i, end) == "esac" { cases.truncate(cases.len() - 1) }
+            i = std.num.max(end, i + 1)
+            continue
+        }
+        // A bracket that opened a group of commands is not the one that closes them all.
+        if stop != 0 && b == stop && !(stop == ')' && depth > 0) { r.finish(s, move c, i)?; return i + 1 }
         // `2>&1`, `&>file` and `>|file` join nothing.
-        if (b == '&' && (source.at(s, i + 1) == '>' || before == '>' || before == '<')) || (b == '|' && before == '>') { i += 1; continue }
+        let behind = if i > from { s[i - 1] } else { 0 }
+        if (b == '&' && (source.at(s, i + 1) == '>' || behind == '>' || behind == '<')) || (b == '|' && behind == '>') { i += 1; continue }
+        if b == '\n' && c.words.len() == 2 && c.words[0].text == "case" { i += 1; continue }
         if b == '\n' || b == ';' || b == '|' || b == '&' || b == '(' || b == ')' {
             let started = !c.words.is_empty()
+            if b == '(' && started {
+                // `name()` opens a function, and any other bracket here is no shell.
+                let k = i + 1
+                while source.at(s, k) == ' ' { k += 1 }
+                if source.at(s, k) == ')' { c = Reading {}; i = k + 1; continue }
+            }
             r.finish(s, move c, i)?
             c = Reading {}
-            place_next = false
+            next_is = .None
+            r.sums = false
+            let twice = source.at(s, i + 1) == b
+            if b == '|' && !twice && started { r.from = .Some(r.out.len() - 1); i += if source.at(s, i + 1) == '&' { 2u64 } else { 1 }; continue }
+            if b != '\n' || started { r.from = .None }
             if b == '\n' && r.waiting.len() > 0 { i = r.here_texts(s, i + 1)?; continue }
-            i = if b == '(' && source.at(s, i + 1) == '(' && !started { r.sum(s, i)? } else { i + 1 }
+            if b == '(' && twice && !started { i = r.sum(s, i)?; continue }
+            if b == '(' { depth += 1 }
+            if b == ')' { depth = depth.saturating_sub(1) }
+            // `;;`, `;&` and `;;&` end one branch of a `case`.
+            if b == ';' && (twice || source.at(s, i + 1) == '&') {
+                i += 2
+                if source.at(s, i) == '&' { i += 1 }
+                if cases.len() > 0 && cases[cases.len() - 1].depth == depth { cases[cases.len() - 1].pattern = true }
+                continue
+            }
+            i += if twice && (b == '|' || b == '&') { 2u64 } else { 1 }
             continue
         }
         let start = i
+        let waiting = r.waiting.len()
         i = r.word(s, i, stop)?
         if i == start { i += 1; continue }
         let word = source.text(s, start, i)
-        if place_next { place_next = false; if feeds { c.fed.push(word_of(s, start, i)) }; continue }
+        if next_is is .Some(goes) {
+            next_is = .None
+            match goes { .In => c.fed.push(word_of(s, start, i)), .Text => c.texts.push(word_of(s, start, i)), .Out => {} }
+            continue
+        }
         if redirects(word) is .Some(next) {
-            place_next = next
-            feeds = next && !word.contains(">") && !word.contains("<<")
-            if !next && word.starts_with("<") && !word.starts_with("<<") && !word.starts_with("<(") && !word.starts_with("<&") { c.fed.push(word_of(s, start + 1, i)) }
+            let k = start
+            while source.is_digit(s[k]) { k += 1 }
+            let goes = if r.waiting.len() > waiting || s[k] == '>' || source.same(s, k, k + 2, "<>") || source.same(s, k, k + 2, "<&") { Goes.Out } else if source.same(s, k, k + 3, "<<<") { Goes.Text } else { Goes.In }
+            if next { next_is = .Some(goes); continue }
+            match goes { .In => c.fed.push(word_of(s, k + 1, i)), .Text => c.texts.push(word_of(s, k + 3, i)), .Out => {} }
             continue
         }
         if c.words.is_empty() {
-            if word == "case" { cases += 1 }
-            if word == "esac" && cases > 0 { cases -= 1 }
-            if sets_variable(word) { if c.set_at.is_none() { c.set_at = .Some(start) }; continue }
+            if word == "esac" && cases.len() > 0 { cases.truncate(cases.len() - 1); continue }
+            if sets_variable(word) { if c.set_at.is_none() { c.set_at = .Some(start) }; r.keep(s, start, i)?; continue }
             if leads_on(word) { continue }
+            // `function name {`
+            if word == "function" { while source.at(s, i) == ' ' { i += 1 }; i = r.word(s, i, stop)?; continue }
             // `curl() { .. }` makes a command of that name and runs none.
             if source.at(s, i) == '(' { continue }
+            if word == "[[" { c.words.push(word_of(s, start, i)); i = r.test(s, i, mut c)?; continue }
+            r.sums = word == "let"
         }
         c.words.push(word_of(s, start, i))
+        if c.words.len() == 3 && word == "in" && c.words[0].text == "case" { c.words.truncate(2); r.finish(s, move c, start)?; c = Reading {}; cases.push(Case { depth, pattern: true }) }
+        // `local args=(..)`
+        if sets_variable(word) && (match c.words[0].text { "local" | "declare" | "export" | "readonly" | "typeset" => true, _ => false }) { r.keep(s, start, i)? }
     }
     r.finish(s, move c, s.len())?
-    r.may.shallower()
+    if stop != 0 || depth > 0 || cases.len() > 0 { r.lost(from) }
     s.len()
+}
+/// Where the word after a mark such as `>` goes.
+@derive(Copy)
+enum Goes { Out, In, Text }
+
+/// Past `[[ .. ]]`, where brackets, `|` and `<` belong to the question.
+fn Shell.test(mut r: Shell, s: [u8], from: u64, mut c: Reading) -> u64 fails { source.TooMuch } {
+    r.plain = true
+    let i = from
+    while i < s.len() {
+        r.may.step(i)?
+        if source.is_space(s[i]) { i += 1; continue }
+        let end = std.num.max(r.word(s, i, 0)?, i + 1)
+        c.words.push(word_of(s, i, end))
+        let last = source.text(s, i, end) == "]]"
+        i = end
+        if last { r.plain = false; return i }
+    }
+    r.plain = false
+    r.lost(from)
+    s.len()
+}
+
+/// Keeps what a variable is set to, when that is a list or a text in quotes.
+fn Shell.keep(mut r: Shell, s: [u8], at_: u64, end: u64) fails { source.TooMuch } {
+    let equals = at_
+    while equals < end && s[equals] != '=' { equals += 1 }
+    if equals + 2 >= end { return }
+    let adds = s[equals - 1] == '+'
+    let name = source.text(s, at_, if adds { equals - 1 } else { equals })
+    let open = s[equals + 1]
+    if open == '(' {
+        // Its words were passed over by `list`, comments and all.
+        let words: Vec<Word> = []
+        let quiet = Shell { may: source.Allowance.for_bytes(end - at_, SHELL_STEPS) }
+        let i = equals + 2
+        while i + 1 < end {
+            if s[i] == '#' { i = source.line_end(s, i); continue }
+            let next = quiet.word(s[0..end], i, ')')?
+            if next > i { words.push(word_of(s, i, next)); i = next } else { i += 1 }
+        }
+        r.kept.push(Kept { name, words, adds })
+    } else if (open == '"' || open == '\'') && s[end - 1] == open && end > equals + 2 {
+        let quiet = Shell { may: source.Allowance.for_bytes(end - at_, SHELL_STEPS) }
+        let words: Vec<Word> = []
+        let i = equals + 2
+        while i + 1 < end { let next = quiet.word(s[0..end - 1], i, 0)?; if next > i { words.push(word_of(s, i, next)); i = next } else { i += 1 } }
+        r.kept.push(Kept { name, words, adds })
+    }
 }
 
 /// A word without its quotes and the backslashes that only protect a sign.
@@ -167,6 +336,7 @@ fn Shell.sum(mut r: Shell, s: [u8], from: u64) -> u64 fails { source.TooMuch } {
         if s[i] == ')' { depth -= 1; if depth == 0 { r.may.shallower(); return i + 1 } }
         i += 1
     }
+    r.lost(from)
     r.may.shallower()
     s.len()
 }
@@ -181,6 +351,7 @@ fn Shell.list(mut r: Shell, s: [u8], from: u64) -> u64 fails { source.TooMuch } 
         let next = r.word(s, i, ')')?
         i = if next == i { i + 1 } else { next }
     }
+    if i >= s.len() { r.lost(from) }
     r.may.shallower()
     std.num.min(i + 1, s.len())
 }
@@ -191,13 +362,16 @@ fn Shell.word(mut r: Shell, s: [u8], from: u64, stop: u8) -> u64 fails { source.
     while i < s.len() {
         r.may.step(i)?
         let (b, next) = (s[i], source.at(s, i + 1))
-        // `cat a>b` is two words and where the output goes. `2>b` and `<(..)` are one.
-        if (b == '<' || b == '>') && next != '(' && i > from && !is_number(s, from, i) && s[i - 1] != '<' && s[i - 1] != '>' { return i }
-        if source.is_space(b) || b == ';' || b == '|' || b == '&' || b == ')' || (b == '`' && stop == '`') { return i }
+        if source.is_space(b) || (b == '`' && stop == '`') { return i }
+        if !r.plain {
+            // `cat a>b` is two words and where the output goes. `2>b` and `<(..)` are one.
+            if (b == '<' || b == '>') && next != '(' && i > from && !is_number(s, from, i) && s[i - 1] != '<' && s[i - 1] != '>' { return i }
+            if b == ';' || b == '|' || b == '&' || b == ')' { return i }
+        }
         if b == '\\' {
-            i += 2
+            i += if next == '\r' && source.at(s, i + 2) == '\n' { 3u64 } else { 2 }
         } else if b == '\'' {
-            i = past(s, i + 1, '\'')
+            i = r.single(s, i)
         } else if b == '"' {
             i = r.quoted(s, i + 1)?
         } else if b == '`' {
@@ -206,9 +380,9 @@ fn Shell.word(mut r: Shell, s: [u8], from: u64, stop: u8) -> u64 fails { source.
             i += 2
             while i < s.len() && s[i] != '\'' { i += if s[i] == '\\' { 2u64 } else { 1 } }
             i += 1
-        } else if b == '$' && next == '(' && source.at(s, i + 2) == '(' { i = r.sum(s, i + 1)? } else if (b == '$' || b == '<' || b == '>') && next == '(' { i = r.commands(s, i + 2, ')')? } else if b == '$' && next == '{' { i = r.expansion(s, i + 2)? } else if b == '<' && next == '<' {
-            if source.at(s, i + 2) == '<' { i += 3 } else { i = r.here_word(s, i + 2) }
-        } else if b == '(' {
+        } else if b == '$' && next == '(' && source.at(s, i + 2) == '(' && r.is_sum(s, i + 1)? { i = r.sum(s, i + 1)? } else if (b == '$' || ((b == '<' || b == '>') && !r.plain)) && next == '(' { i = r.commands(s, i + 2, ')')? } else if b == '$' && next == '{' { i = r.expansion(s, i + 2, false)? } else if b == '<' && next == '<' && !r.plain {
+            if source.at(s, i + 2) == '<' { i += 3 } else if r.sums { i += 2 } else { i = r.here_word(s, i + 2) }
+        } else if b == '(' && !r.plain {
             // `list=( .. )` holds words, perhaps with commands in them; `name()` opens a function.
             if i == from || s[i - 1] != '=' { return i }
             i = r.list(s, i + 1)?
@@ -217,17 +391,42 @@ fn Shell.word(mut r: Shell, s: [u8], from: u64, stop: u8) -> u64 fails { source.
     s.len()
 }
 fn is_number(s: [u8], from: u64, to: u64) -> bool { for i in from..to { if !source.is_digit(s[i]) { return false } }; true }
-fn past(s: [u8], from: u64, close: u8) -> u64 { let i = from; while i < s.len() && s[i] != close { i += 1 }; std.num.min(i + 1, s.len()) }
+/// `$((` opens a sum when `))` closes it, and otherwise a group of commands inside `$(..)`.
+fn Shell.is_sum(mut r: Shell, s: [u8], open: u64) -> bool fails { source.TooMuch } {
+    let depth: u64 = 0
+    for i in open..s.len() {
+        r.may.step(i)?
+        if s[i] == '(' { depth += 1 }
+        if s[i] == ')' { depth -= 1; if depth == 1 { return source.at(s, i + 1) == ')' } }
+        if s[i] == '\n' && depth < 2 { return true }
+    }
+    true
+}
+/// Past `'text'`.
+fn Shell.single(mut r: Shell, s: [u8], from: u64) -> u64 {
+    let i = from + 1
+    while i < s.len() && s[i] != '\'' { i += 1 }
+    if i >= s.len() { r.lost(from) }
+    std.num.min(i + 1, s.len())
+}
 
 /// The word after `<<` or `<<-`.
 fn Shell.here_word(mut r: Shell, s: [u8], from: u64) -> u64 {
-    let i = if source.at(s, from) == '-' { from + 1 } else { from }
+    let tabs = source.at(s, from) == '-'
+    let i = if tabs { from + 1 } else { from }
     while source.at(s, i) == ' ' { i += 1 }
     let a = i
-    while i < s.len() && !source.is_space(s[i]) && s[i] != ';' && s[i] != ')' && s[i] != '|' && s[i] != '&' && s[i] != '>' { i += 1 }
-    let raw = source.text(s, a, i)
-    let word = raw.replace("'", "").replace("\"", "").replace("\\", "")
-    r.waiting.push(HereText { quoted: word != raw, word })
+    let quote: u8 = 0
+    while i < s.len() && s[i] != '\n' {
+        let b = s[i]
+        if quote != 0 { if b == quote { quote = 0 } } else if b == '"' || b == '\'' { quote = b } else if b == '\\' { i += 1 } else if source.is_space(b) || b == ';' || b == ')' || b == '(' || b == '|' || b == '&' || b == '>' || b == '<' { break }
+        i += 1
+    }
+    i = std.num.min(i, s.len())
+    if a < i {
+        let raw = source.text(s, a, i)
+        r.waiting.push(HereText { quoted: raw.contains("'") || raw.contains("\"") || raw.contains("\\"), word: word_of(s, a, i).text, tabs })
+    }
     i
 }
 
@@ -236,19 +435,22 @@ fn Shell.here_texts(mut r: Shell, s: [u8], from: u64) -> u64 fails { source.TooM
     let i = from
     for h in std.mem.take(mut r.waiting) {
         let start = i
-        while i < s.len() {
+        let done = false
+        while i < s.len() && !done {
             r.may.step(i)?
             let end = source.line_end(s, i)
-            let done = source.text(s, i, end).trim() == h.word
+            let a = i
+            while h.tabs && source.at(s, a) == '\t' { a += 1 }
+            let line = source.text(s, a, end)
+            done = line == h.word || line == "${h.word}\r"
             i = std.num.min(end + 1, s.len())
-            if done { break }
         }
+        if !done { r.lost(start) }
         if !h.quoted { let _ = r.inserted(s, start, i, 0)? }
-        if r.inside >= INSIDE { continue }
-        let before = r.heard
-        r.heard = before && h.runs
+        let heard = r.heard
+        r.heard = heard && h.runs
         r.read_inside(s[0..i], start, .HereText, h.limited ?? false)?
-        r.heard = before
+        r.heard = heard
     }
     i
 }
@@ -267,23 +469,29 @@ fn Shell.inserted(mut r: Shell, s: [u8], from: u64, to: u64, close: u8) -> u64 f
         if b == '\\' {
             i += 2
         } else if b == '$' && next == '(' {
-            i = r.commands(s, i + 2, ')')?
+            i = if source.at(s, i + 2) == '(' && r.is_sum(s, i + 1)? { r.sum(s, i + 1)? } else { r.commands(s, i + 2, ')')? }
         } else if b == '$' && next == '{' {
-            i = r.expansion(s, i + 2)?
+            i = r.expansion(s, i + 2, true)?
         } else if b == '`' {
             i = r.commands(s, i + 1, '`')?
         } else {
             i += 1
         }
     }
+    if close != 0 { r.lost(from) }
     r.may.shallower()
     std.num.min(i, s.len())
 }
 
-/// Past `${name:-default}`.
-fn Shell.expansion(mut r: Shell, s: [u8], from: u64) -> u64 fails { source.TooMuch } {
+/// Past `${name:-default}`. Inside quotes, a `'` in the default is one more letter.
+fn Shell.expansion(mut r: Shell, s: [u8], from: u64, in_quotes: bool) -> u64 fails { source.TooMuch } {
     r.may.deeper(from)?
     let i = from
+    while i < s.len() && (source.is_word(s[i]) || s[i] == '!' || s[i] == '@' || s[i] == '*' || (s[i] == '#' && i == from)) { i += 1 }
+    if source.at(s, i) == '[' { while i < s.len() && s[i] != ']' && s[i] != '}' { i += 1 }; if source.at(s, i) == ']' { i += 1 } }
+    let mark = source.at(s, i)
+    let letters = in_quotes && (mark == ':' || mark == '-' || mark == '=' || mark == '+' || mark == '?')
+    i = from
     while i < s.len() {
         r.may.step(i)?
         let (b, next) = (s[i], source.at(s, i + 1))
@@ -292,16 +500,19 @@ fn Shell.expansion(mut r: Shell, s: [u8], from: u64) -> u64 fails { source.TooMu
             i += 2
         } else if b == '"' {
             i = r.quoted(s, i + 1)?
-        } else if b == '\'' {
-            i = std.num.min(past(s, i + 1, '\''), source.line_end(s, i) + 1)
+        } else if b == '\'' && !letters {
+            i = r.single(s, i)
+        } else if b == '`' {
+            i = r.commands(s, i + 1, '`')?
         } else if b == '$' && next == '(' {
-            i = r.commands(s, i + 2, ')')?
+            i = if source.at(s, i + 2) == '(' && r.is_sum(s, i + 1)? { r.sum(s, i + 1)? } else { r.commands(s, i + 2, ')')? }
         } else if b == '$' && next == '{' {
-            i = r.expansion(s, i + 2)?
+            i = r.expansion(s, i + 2, in_quotes)?
         } else {
             i += 1
         }
     }
+    r.lost(from)
     r.may.shallower()
     s.len()
 }

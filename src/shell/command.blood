@@ -28,6 +28,9 @@ pub struct Command {
     limited: bool
 }
 
+/// A command that is only these words.
+pub fn Command.of(words: Vec<Word>) -> Command { Command { at: 0, end: 0, words: words.clone(), place: .Script, limited: false } }
+
 /// Where a command runs a program. Not `sure` is a name among the words for another program, as in `retry npm ci`.
 @derive(Copy)
 pub struct Use { pub word: u64, pub limited: bool, pub sure: bool }
@@ -55,8 +58,9 @@ pub fn Command.uses(c: Command, programs: [str]) -> Option<Use> {
 }
 
 /// The word that names the program, past `sudo`, `env X=1` and the like, and whether a time limit is among them.
-pub fn Command.program(c: Command) -> (u64, bool) {
-    let (i, limited) = (0u64, c.limited)
+pub fn Command.program(c: Command) -> (u64, bool) { c.program_from(0, c.limited) }
+fn Command.program_from(c: Command, from: u64, bounded: bool) -> (u64, bool) {
+    let (i, limited) = (from, bounded)
     while i < c.words.len() {
         let name = program_name(c.words[i].text)
         if name == "timeout" || name == "gtimeout" {
@@ -67,45 +71,106 @@ pub fn Command.program(c: Command) -> (u64, bool) {
         }
         let with_value = match name {
             "sudo" | "doas" => "-u -g -h -p -C -T -U -D -R -r -t --user --group --host --prompt --chdir",
-            "env" => "-u -C --unset --chdir",
+            "env" => "-u -C -S --unset --chdir --split-string",
             "nice" => "-n --adjustment",
             "ionice" => "-c -n -p --class --classdata",
             "xargs" => "-n -I -P -L -d -a -s -E --max-args --max-procs --max-lines --delimiter --arg-file --replace",
             "exec" => "-a",
             "time" => "-f -o --format --output",
             "stdbuf" => "-i -o -e",
-            "command" | "nohup" | "setsid" | "builtin" => "",
+            "npx" | "bunx" => "-p --package",
+            "command" | "nohup" | "setsid" | "builtin" | "busybox" => "",
+            // `yarn dlx npm ci`, `npm exec -- npm ci`: the program is what stands behind.
+            "npm" | "pnpm" | "yarn" | "bun" | "bundle" | "poetry" | "pipenv" => {
+                let n = c.past_options(i + 1, "")
+                let order = if n < c.words.len() { c.words[n].text.clone() } else { "" }
+                let hands_on = order == "exec" || order == "dlx" || order == "x" || (order == "run" && (name == "poetry" || name == "pipenv"))
+                if !hands_on || n + 1 >= c.words.len() { return (i, limited) }
+                i = c.past_options(n + 1, "-p --package --filter -F -w --workspace")
+                continue
+            },
             _ => { return (i, limited) },
         }
         // `command -v npm` only asks where it is.
         if name == "command" && i + 1 < c.words.len() && (c.words[i + 1].text == "-v" || c.words[i + 1].text == "-V") { return (i, limited) }
-        i = c.past_options(i + 1, with_value)
+        let next = c.past_options(i + 1, with_value)
+        // `npx` alone, and `xargs` with nothing behind it.
+        if next >= c.words.len() && (name == "npx" || name == "bunx" || name == "busybox") { return (i, limited) }
+        i = next
         while (name == "sudo" || name == "env" || name == "doas") && i < c.words.len() && sets_variable(c.words[i].text) { i += 1 }
     }
     (i, limited)
 }
-/// Past the options that start at `from`. `with_value` names those whose value is the next word.
+/// Past the options that start at `from`. `with_value` names those whose value is the next word. `-iu name` is `-i -u name`, and `-k5` has its
+/// value with it.
 fn Command.past_options(c: Command, from: u64, with_value: str) -> u64 {
     let named = with_value.split(" ")
     let i = from
     while i < c.words.len() && c.words[i].text.starts_with("-") {
-        if c.words[i].text == "--" { return i + 1 }
-        i += if named.any({ n => n == c.words[i].text }) { 2u64 } else { 1 }
+        let w = c.words[i].text.clone()
+        if w == "--" { return i + 1 }
+        let takes_next = named.any({ n => n == w })
+        if !takes_next && !w.starts_with("--") {
+            for k in 1..w.len() {
+                if !named.any({ n => n.len() == 2 && n.byte(1) == w.byte(k) }) { continue }
+                takes_next = k + 1 == w.len()
+                break
+            }
+        }
+        i += if takes_next { 2u64 } else { 1 }
     }
     std.num.min(i, c.words.len())
 }
-/// Whether `timeout 60` stands right before a word: `retry timeout 60 npm ci`.
+/// Whether a time limit stands before a word: `retry timeout 60 env A=1 npm ci`.
 fn Command.is_timed_at(c: Command, at_: u64) -> bool {
     for i in 0..at_ {
         if program_name(c.words[i].text) != "timeout" { continue }
-        let n = c.past_options(i + 1, "-k -s --kill-after --signal")
-        if n + 1 == at_ && is_duration(c.words[n].text) { return true }
+        let (there, limited) = c.program_from(i, false)
+        if there == at_ && limited { return true }
     }
     false
 }
+
+/// Whether a command runs the text it is given: `bash`, `sh -s`, `ssh host`, `docker exec -i c sh`. `bash build.sh` runs a file.
+fn Command.runs_what_it_is_given(c: Command, first: u64) -> bool {
+    if first >= c.words.len() { return false }
+    match program_name(c.words[first].text) {
+        "sh" | "bash" | "dash" | "zsh" | "ksh" | "ash" => {
+            for i in first + 1..c.words.len() {
+                let w = c.words[i].text
+                if w == "-s" || w == "-" || w == "/dev/stdin" { return true }
+                if !w.starts_with("-") || w == "-c" { return i > first + 1 && c.words[i - 1].text == "-o" }
+            }
+            true
+        },
+        "su" | "ssh" | "docker" | "podman" | "kubectl" | "source" | "." => true,
+        _ => false,
+    }
+}
+/// The word from which on a program is told what to run, for one that otherwise only talks: `git submodule foreach 'npm ci'`.
+fn Command.hands_on(c: Command, first: u64) -> u64 {
+    if first < c.words.len() && program_name(c.words[first].text) == "git" {
+        for i in first + 1..c.words.len() { match c.words[i].text { "foreach" | "--exec" | "-x" => return i + 1, "run" => { if c.words[i - 1].text == "bisect" { return i + 1 } }, _ => {} } }
+    }
+    c.words.len()
+}
+/// Whether a word is something to say to people, by the option before it or by what the program is called: `./post --title "npm ci failed"`,
+/// `notify "npm ci failed"`.
+fn Command.is_said(c: Command, first: u64, at_: u64) -> bool {
+    if at_ > 0 {
+        let option = source.lower(c.words[at_ - 1].text)
+        for word in ["title", "message", "msg", "body", "text", "subject", "description", "reason", "summary", "comment", "name", "label", "header", "note"] { if option == "--$word" || option == "-$word" { return true } }
+        // `--title="npm ci failed"`
+        if c.words[at_].text.starts_with("--") { return true }
+    }
+    if first >= c.words.len() { return false }
+    let name = source.lower(program_name(c.words[first].text))
+    ["notify", "post", "slack", "comment", "message", "report", "annotate", "say", "log", "print", "warn", "error", "fail", "title", "echo", "status", "summary", "banner", "heading", "alert", "abort", "die"].to_vec().any({ w => name.contains(w) })
+}
+
 /// `300`, `5m`, `1.5h`. None at all is no limit. What a variable holds nobody knows here; `timeout` itself refuses one that is no time.
 fn is_duration(word: str) -> bool {
-    if word.contains("$") { return true }
+    if word.contains("$") || word.starts_with("0x") { return true }
     let last = if word.is_empty() { 0 } else { word.byte(word.len() - 1) }
     let digits = if last == 's' || last == 'm' || last == 'h' || last == 'd' { word[0..word.len() - 1].clone() } else { word.clone() }
     is_time(digits)
@@ -139,9 +204,13 @@ fn runs_text(name: str) -> bool {
     match name { "sh" | "bash" | "dash" | "zsh" | "ksh" | "su" | "eval" | "ssh" | "docker" | "podman" | "kubectl" | "watch" | "parallel" | "script" | "flock" | "trap" => true, _ => false }
 }
 
-/// Whether an option was given, and its value: `-m 5`, `-m5`, `-sSm 5`, `--max-time 5`, `--max-time=5`. The last one counts. `with_value` are
-/// the short options that take one, so that the `m` in `-Hm` is a header and no limit.
-pub fn Command.option(c: Command, from: u64, short: u8, long: str, with_value: str) -> Option<str> {
+/// The options of a program that take a value: the short ones as letters, the long ones by name. `pairs` are letters that belong to the next one, as
+/// the `n` in `-nv` of `wget`.
+pub struct Options { pub short: str, pub long: str, pub pairs: str = "" }
+
+/// Whether an option was given, and its value: `-m 5`, `-m5`, `-sSm 5`, `--max-time 5`, `--max-time=5`. The last one counts. A word that is the
+/// value of another option is none: the `m` in `-Hm` is a header and no limit, and so is `-m5` in `--data -m5`.
+pub fn Command.option(c: Command, from: u64, short: u8, long: str, all: Options) -> Option<str> {
     let out: Option<str> = .None
     let i = from
     while i < c.words.len() {
@@ -150,13 +219,16 @@ pub fn Command.option(c: Command, from: u64, short: u8, long: str, with_value: s
         if w == "--" { break }
         if w.starts_with("--") {
             if w.starts_with("$long=") { out = .Some(w[long.len() + 1..w.len()].clone()) }
-            if w == long && i < c.words.len() { out = .Some(c.words[i].text.clone()); i += 1 }
+            if w == long && i < c.words.len() { out = .Some(c.words[i].text.clone()); i += 1; continue }
+            if holds(all.long, w[2..w.len()]) { i += 1 }
             continue
         }
         if !w.starts_with("-") { continue }
-        for k in 1..w.len() {
+        let k: u64 = 1
+        while k < w.len() {
             let b = w.byte(k)
-            if b != short && !with_value.contains(std.text.from_utf8_lossy([b])) { continue }
+            if all.pairs.contains(std.text.from_utf8_lossy([b])) { k += 2; continue }
+            if b != short && !all.short.contains(std.text.from_utf8_lossy([b])) { k += 1; continue }
             // Its value is the rest of the word, or the next one.
             let value = if k + 1 < w.len() { source.text(std.bytes.of_str(w), k + 1, w.len()) } else { i += 1; if i <= c.words.len() { c.words[i - 1].text.clone() } else { "" } }
             if b == short { out = .Some(value) }
@@ -165,19 +237,41 @@ pub fn Command.option(c: Command, from: u64, short: u8, long: str, with_value: s
     }
     out
 }
+/// Whether the word at `at_` is the value of the option before it.
+pub fn Command.is_value(c: Command, at_: u64, all: Options) -> bool {
+    if at_ == 0 { return false }
+    let w = c.words[at_ - 1].text
+    if w.starts_with("--") { return holds(all.long, w[2..w.len()]) }
+    if !w.starts_with("-") || w.len() < 2 { return false }
+    let k: u64 = 1
+    while k < w.len() {
+        let letter = std.text.from_utf8_lossy([w.byte(k)])
+        if all.pairs.contains(letter) { k += 2; continue }
+        if all.short.contains(letter) { return k + 1 == w.len() }
+        k += 1
+    }
+    false
+}
 
-/// The word after a program that says what to do: `install` in `pip3 --quiet install x`. An option may take the word after it, so the word after
-/// one is only perhaps the one, and the next is asked too.
-pub fn Command.is_told(c: Command, from: u64, orders: [str]) -> bool {
-    let (after_option, filled_in) = (false, false)
+/// What a program can be told to do. `with_value` are the options before the order that take the next word.
+pub struct Orders { pub wanted: str, pub others: str = "", pub with_value: str = "" }
+/// Whether a word is in a list that is split by spaces.
+fn holds(list: str, word: str) -> bool { !word.is_empty() && " $list ".contains(" $word ") }
+
+/// Whether a program is told to do one of the things that are wanted: `install` in `pip3 --quiet install x`. An option that nobody here knows
+/// may take the word after it, so the word after one is only perhaps the order, and the next is asked too.
+pub fn Command.is_told(c: Command, from: u64, orders: Orders) -> bool {
+    let (after_option, filled_in, value) = (false, false, false)
     for i in from..c.words.len() {
         let w = c.words[i].text
         // What a variable or an expression gives may be options: `npm $$FLAGS ci`, `npm $${{ inputs.flags }} ci`.
         if filled_in { filled_in = !w.contains("}}"); continue }
+        if value { value = false; after_option = false; continue }
         if w.starts_with("$") { filled_in = w.contains("{{") && !w.contains("}}"); after_option = true; continue }
-        if w.starts_with("-") { after_option = !w.contains("="); continue }
-        if orders.any({ o => o == w }) { return true }
-        if !after_option { return false }
+        if w.starts_with("-") { value = holds(orders.with_value, w); after_option = !w.contains("="); continue }
+        // `"npm ci failed"` in the words for another program is a sentence.
+        if holds(orders.wanted, w) { return !(c.place == .Argument && w == "ci" && i + 1 < c.words.len() && !c.words[i + 1].text.starts_with("-") && !c.words[i + 1].text.starts_with("$")) }
+        if !after_option || holds(orders.others, w) { return false }
         after_option = false
     }
     false

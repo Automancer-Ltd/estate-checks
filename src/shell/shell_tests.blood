@@ -21,7 +21,7 @@ test "a time limit bounds only the command it stands before" {
         ("timeout 5 true; npm ci", "endless ci"), ("timeout 5 true && npm ci", "endless ci"), ("timeout 5 curl x || npm ci", "endless ci"), ("timeout 5 cat x | npm ci", "endless ci"),
         ("npm ci # timeout 5", "endless ci"), ("npm ci --before timeout 5", "endless ci --before timeout 5"), ("timeout 5 true\nnpm ci", "endless ci"),
         ("timeout 60 bash -c \"npm ci\"", "limited ci"), ("bash -c 'timeout 60 npm ci; npm i'", "limited ci; endless i"), ("timeout 60 bash <<EOF\nnpm ci\nEOF", "limited ci"), ("bash <<'EOF'\nnpm ci\nEOF", "endless ci"),
-        ("retry timeout 5 npm ci", "limited? ci"), ("retry timeout 5 true npm ci", "endless? ci"),
+        ("retry timeout 5 npm ci", "limited? ci"), ("retry timeout 5 env A=1 npm ci", "limited? ci"), ("timeout -vk 5 60 npm ci", "limited ci"), ("timeout -k5 60 npm ci", "limited ci"), ("timeout infinity npm ci", "endless ci"), ("cat <<E | timeout 60 bash\nnpm ci\nE", "limited ci"), ("find . | xargs -I {} npm ci {}", "endless ci {}"), ("retry timeout 5 true npm ci", "endless? ci"),
         ("(cd web && npm ci)", "endless ci"), ("if ! npm ci; then exit 1; fi", "endless ci"), ("X=1 npm ci", "endless ci"), ("timeout 5 \\\n  npm ci", "limited ci"), ("f() { npm ci; }", "endless ci"),
     ] {
         assert "$text => ${npm_in(text)?}" == "$text => $want"
@@ -50,10 +50,10 @@ test "an option is one only where the program would take it for one" {
     let curl = "AbcCdDeEFHKmoPQrtTuUwxXyYz"
     for (text, want) in [
         ("curl -m 5 u", "5"), ("curl -m5 u", "5"), ("curl -sSfm 10 u", "10"), ("curl --max-time 5 u", "5"), ("curl --max-time=5 u", "5"), ("curl u -m 5", "5"), ("curl -m 5 -m 0 u", "0"),
-        ("curl https://a.example/my-module", "none"), ("curl --max-redirs 3 u", "none"), ("curl u -o out-main.zip", "none"), ("curl -Hm 5 u", "none"), ("curl -H -m u", "none"), ("curl -d '-m 5' u", "none"), ("curl -- -m 5", "none"), ("curl -m", ""),
+        ("curl https://a.example/my-module", "none"), ("curl --max-redirs 3 u", "none"), ("curl u -o out-main.zip", "none"), ("curl -Hm 5 u", "none"), ("curl -H -m u", "none"), ("curl -d '-m 5' u", "none"), ("curl -- -m 5", "none"), ("curl --data -m5 u", "none"), ("curl --user-agent --max-time=5 u", "none"), ("curl -sS -o -m 5 u", "none"), ("curl -m", ""),
     ] {
         let c = all(text)?
-        assert "$text => ${c[0].option(1, 'm', "--max-time", curl) ?? "none"}" == "$text => $want"
+        assert "$text => ${c[0].option(1, 'm', "--max-time", Options { short: curl.clone(), long: "data user-agent" }) ?? "none"}" == "$text => $want"
     }
 }
 
@@ -61,9 +61,53 @@ test "the word that says what to do is found behind options" {
     for (text, want) in [
         ("pip install x", true), ("pip --quiet install x", true), ("pip --proxy p install x", true), ("pip --proxy=p install x", true), ("pip -q -q install", true),
         ("pip $$FLAGS install x", true), ("pip $${{ inputs.flags }} install x", true), ("pip $${{ inputs.a }} $${{ inputs.b }} install x", true),
-        ("pip show $$X install", false), ("pip $${{ inputs.install }}", false), ("pip show install", false), ("pip download x install", false), ("pip", false), ("pip --proxy a b install", false),
+        ("pip show $$X install", false), ("pip $${{ inputs.install }}", false), ("pip show install", false), ("pip download x install", false), ("pip", false), ("pip --proxy a b install", false), ("pip -q download install", false), ("pip --python install install", true), ("pip --python install show", false),
     ] {
-        assert "$text ${all(text)?[0].is_told(1, ["install"])}" == "$text $want"
+        assert "$text ${all(text)?[0].is_told(1, Orders { wanted: "install", others: "download", with_value: "--python" })}" == "$text $want"
+    }
+}
+
+test "a bracket, a quote and a text are closed where the shell closes them" {
+    for text in [
+        "x=\"$$( (cd a; ls); npm ci )\"", "x=$$( (cd a; ls); npm ci )", "x=\"$$(f() { true; }; npm ci)\"", "x=\"$$( [[ a =~ (b) ]]; npm ci )\"", "[[ $$a =~ ^(a|b)$$ ]] && npm ci", "[[ $$a =~ ^[\\'\\\"]x ]]; npm ci",
+        "x=$$(case $$y in a) true;; esac; npm ci)", "x=\"$$(case $$y in (a|b) true;; *) false;; esac; npm ci)\"", "case $$x in\n a|b) npm ci ;;\n *) true ;;\nesac", "case $$x in esac; npm ci", "case $$x in a) case $$y in b) true;; esac;; c) npm ci;; esac", "echo case in x; npm ci",
+        "(# don't\nnpm ci)", "x=$$(\n# don't )\nnpm ci\n)", "x=\"$$(# don't\nnpm ci)\"", "x=`true # it's`\nnpm ci", "echo \"$${a:-it's}\"; npm ci", "echo $${#a} $${a#*\\'}; npm ci", "echo $$'it\\'s'; npm ci",
+        "cat <<\"END X\" > n\nit's\nEND X\nnpm ci", "cat <<\\E > n\n$$(npm i)\nE\nnpm ci", "cat <<-E > n\n\tx\n\tE\nnpm ci", "cat <<E > n\n E\nE\nnpm ci", "cat <<A; cat <<B\na\nA\nb\nB\nnpm ci", "cat <<E\r\nx\r\nE\r\nnpm ci",
+        "(( a << 2 )); npm ci", "x=$$(( 1 << 3 ))\nnpm ci\n3", "let x=1<<3\nnpm ci", "x=$$(((1+2)*3)); npm ci", "echo a>b; npm ci", "echo a >| b; npm ci", "npm>log ci", ">log npm ci", "npm 2>&1 ci", "npm ci&>log",
+        "function f { npm ci; }", "f () { npm ci; }", "coproc npm ci", "while ! npm ci; do sleep 1; done", "x=<(npm ci)", "a=(b `npm ci`)", "local a=($$(npm ci))",
+    ] {
+        let bytes = std.bytes.of_str(text)
+        assert "$text => ${npm_in(text)?} ${read_script(bytes)?.open is .None}" == "$text => endless ci true"
+    }
+    // A pattern of a `case` runs nothing.
+    assert npm_in("case $$x in npm) true;; (npm ci) true;; esac")? == ""
+}
+
+test "text that a shell is given is read as its commands, and text that is kept is not" {
+    for text in ["bash <<< \"npm ci\"", "bash -s <<< 'npm ci'", "cat <<E | bash\nnpm ci\nE", "cat <<'E' | sudo bash -s -- a\nnpm ci\nE", "cat <<E |\nnpm ci\nE\nbash", "echo \"npm ci\" | sh", "echo npm ci | sh", "printf 'npm ci' | bash -", "git submodule foreach 'npm ci'", "git rebase --exec \"npm ci\" main", "yarn dlx npm ci", "npm exec -- npm ci", "npx npm ci", "env -S 'npm ci'", "sudo -iu deploy npm ci", "busybox npm ci"] {
+        let heard = [c.clone() for c in all(text)? if c.place != .HereText || c.heard]
+        assert "$text ${heard.any({ c => c.uses(["npm"]) is .Some(_) && c.words[c.words.len() - 1].text == "ci" })}" == "$text true"
+    }
+    for text in ["cat <<E > n\nnpm ci\nE", "tee n <<E\nnpm ci\nE", "python3 - <<E\nnpm ci\nE", "bash build.sh <<E\nnpm ci\nE", "cat <<E | tee n\nnpm ci\nE", "echo \"npm ci\" | tee n", "cat <<< \"npm ci\"", "git commit -m 'npm ci'", "echo 'npm ci' > n; bash"] {
+        let heard = [c.clone() for c in all(text)? if c.place != .HereText || c.heard]
+        assert "$text ${heard.any({ c => c.uses(["npm"]) is .Some(_) })}" == "$text false"
+    }
+}
+
+test "what is said to people is no command, by its option or by its program" {
+    for text in ["notify \"npm ci failed\"", "./post --title \"npm ci\"", "./post --title=\"npm ci\"", "x -message 'npm ci'", "./slack-post.sh 'npm ci'"] { assert "$text => ${npm_in(text)?}" == "$text => " }
+    for text in ["retry \"npm ci\"", "./with-lock.sh 'npm ci'", "x --run 'npm ci'"] { assert "$text => ${npm_in(text)?}" == "$text => endless ci" }
+}
+
+test "the first quote or bracket that nothing closes is told, and none that stands in text for another program" {
+    for (text, want) in [("npm ci", "none"), ("npm 'ci", "4"), ("echo \"a", "6"), ("x=$$(npm ci", "4"), ("a; (b; c", "0"), ("case a in b) c", "0"), ("x=(a b", "3"), ("echo $${a", "7"), ("x=$$((1", "3"), ("[[ a", "2"), ("cat <<E\nx", "8"), ("x \"it's (\"", "none"), ("echo \"it's\"", "none"), ("echo it\\'s", "none")] {
+        assert "$text ${if read_script(std.bytes.of_str(text))?.open is .Some(o) { "$o" } else { "none" }}" == "$text $want"
+    }
+}
+
+test "what a list or a text in quotes holds is kept word by word" {
+    for (text, want) in [("a=(-H \"x (y)\" --max-time 30)", "a: -H|x (y)|--max-time|30"), ("a=(\n -s # it's (quiet\n -m 5\n)", "a: -s|-m|5"), ("a+=(b)", "a+: b"), ("a=\"-s -m 5\"", "a: -s|-m|5"), ("local a='-m 5'", "a: -m|5"), ("a=b", ""), ("a=()", "")] {
+        assert "$text => ${std.text.join(["${k.name}${if k.adds { "+" } else { "" }}: ${std.text.join([w.text.clone() for w in k.words], "|")}" for k in read_script(std.bytes.of_str(text))?.kept], "; ")}" == "$text => $want"
     }
 }
 
@@ -74,7 +118,7 @@ test "numbers over zero are limits, and nothing else is" {
 
 test "a script with a cut or a stray mark is read or refused, and every command and word is inside it" {
     let whole = "if true; then timeout 5 bash -c \"npm ci $$(curl 'x')\" | tee x; fi\ncase $$a in b) npm i;; esac\ncat <<EOF > f\nnpm ci $${A:-\"b\"}\nEOF\nlist=(a \"b c\")\n(( a + 1 ))\n"
-    let marks: [str; 14] = ["'", "\"", "`", "$$(", "$${", ")", "(", "}", "\\", "\n", "#", "<<EOF\n", "<<'", "é"]
+    let marks: [str; 16] = ["[[ ", "<<< ", "'", "\"", "`", "$$(", "$${", ")", "(", "}", "\\", "\n", "#", "<<EOF\n", "<<'", "é"]
     verify.property(seed: 41, trials: 4_000) { mut t =>
         let a = whole.floor_char_boundary(t.pick(whole.len()))
         let b = whole.floor_char_boundary(a + t.pick(whole.len() - a))

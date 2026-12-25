@@ -35,8 +35,9 @@ Each is a package under `src/`, and only the last two touch the world.
 | `journeys` | Tests only: a small stand-in for GitHub's runner that reads the real manifests and runs all four actions |
 
 - **Every other program starts in one place**, the service `Programs`. A test can make any of them fail, stop half way, or never end.
-- **There is one door to git**, `start_git`. It switches off hooks, watchers, filters, outside diff programs and text converters, whoever set them, and
-  gives the token only for the server that the checkout came from. A test fails when any other code starts git.
+- **There is one door to git**, and it starts from nothing. Each run makes a git folder of its own, which borrows the checkout's commits and is given
+  only the settings that say how those are stored. Whatever else the checkout, the account or the machine set is not there to be obeyed. A setting
+  that nobody has thought of yet is therefore left out, not let in. A test fails when any other code starts git.
 - **Wrong states are hard to write.** Each step fills in one `Cover`: files read, absent and unreadable, and what else is unknown. One function
   makes a `Verdict` of that and the findings, and the log, the summary, their level and the exit code all come from it. Only a whole cover gives
   "passed", and what the caller excluded is counted in it.
@@ -159,9 +160,11 @@ versions of Ubuntu, gave the same X64 program, and two gave the same Arm one.
 - `tier` is the only command that reads the API token. It reads the API and the event file, and runs `git ls-files`.
 - oxlint and fallow start with a clean environment: a path, a home, a temporary folder and nothing else. Today they inherit the
   job's.
-- Git runs with no hook, watcher, filter, external diff, text conversion or prompt, so neither a repository's settings nor those of an earlier step
-  can start a program. Even `git-lfs` is not started: large files count as they are stored.
-- The token goes only to the server that the caller named, and only when the checkout came from there.
+- Git is asked in our own folder, so neither a repository's settings nor those of an earlier step can start a program. Even `git-lfs` is not
+  started: large files count as they are stored.
+- One call is the exception. A missing base commit is first fetched the job's own way, with the job's remote and whatever signs it in. That is the
+  job's own trust, and no token of ours is in reach of it.
+- Our token is used in the second try only, in our folder. It goes to the server that the caller named, and only when the checkout came from there.
 - **Every call to the network goes through the runner's `curl`**, and a token is given to it on standard input. Blood's own
   encryption has had no outside review, so no token goes through it. Downloads would be safe there, since the checksum decides, but one way out is
   clearer than two. `curl` also reads the usual proxy variables, as npm and pip did.
@@ -333,6 +336,8 @@ Nothing they write, and no name they read. [BESIDE-TODAY.md](BESIDE-TODAY.md) ha
   caller trusts, and tell one that nobody vouches for nothing at all.
 - **Programs set for git.** A journey sets a hook, a file watcher, a filter, a diff program and a text converter in the checkout, sees each of them
   start when git is asked plainly, and then runs every step: none starts. The token's own test tries addresses that only look like the server.
+- **Shell.** The reader was compared with a full shell parser on some 3,600 scripts that Ubuntu's packages bring along: where a command starts, and
+  whether the script ends inside a quote.
 - **Runs at once.** Every command is started twice at the same moment in one temporary folder, on the same repository and on two, and must
   say what it says alone. Two runs also fetch one base into one shallow checkout: git turns one away, which asks again.
 - **Whole answers.** `contract/journeys/` holds the log, summary, outputs, steps and result of all four actions on made-up repositories, word

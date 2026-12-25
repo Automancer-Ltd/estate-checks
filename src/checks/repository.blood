@@ -151,7 +151,7 @@ fn Gained.has(g: Gained, line: u64) -> bool { g.lines.any({ s => line >= s.0 && 
 fn gained(folder: str, from: str, endings: [str]) -> Vec<Gained> needs { Programs } fails { GitFailed } {
     let out: Vec<Gained> = []
     let asked: Vec<str> = ["diff", "--no-color", "--text", "-U0", "--src-prefix=a/", "--dst-prefix=b/", "--diff-filter=ACMR", from.clone(), "HEAD", "--"]
-    for e in endings { asked.push("*$e") }
+    for e in endings { asked.push(":(icase)*$e") }
     let diff = git(folder, asked, "")?
     let left: u64 = 0  // lines of the change still to pass over
     for row in source.text(diff, 0, diff.len()).lines() {

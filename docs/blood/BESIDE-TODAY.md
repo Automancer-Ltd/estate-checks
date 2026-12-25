@@ -1,6 +1,6 @@
 # Today's version beside ours
 
-Every input, output, message, rule, comment and exit code of the version before, built from its source, and what ours does with it.
+Every input, output, message, rule, comment and exit code of today's version, `bb2bae2`, built from its source, and what ours does with it.
 
 **Seen in** names where a run of the action itself, with the built program, shows it. `push` stands for `contract/journeys/push.txt`: all that such a
 run printed, kept word for word. A name ending in `.blood` is a file of tests. A test fails if a line here names something that is not there, or if
@@ -16,7 +16,7 @@ any line says that something is missing or poorer.
 | Root `exclude-paths`, `exclude-test-paths` | the same | no | What they leave out is counted every time | `exclude`, `fair_tests.blood` |
 | Root `check-workflows`, `check-installs`, `check-lint`, `check-fallow` | the same | no | The summary says that a check was switched off | `off` |
 | None | Root `check-blood` | no | New: checks Blood code | `off`, `blood` |
-| Root `token`: fetches the base | the same | no | Reaches Git alone, and is masked in the log. A server with an unknown certificate never gets it | `private`, `private-refused`, `private-unknown` |
+| Root `token`: fetches the base | the same | no | Reaches git alone, in a folder that has none of the checkout's settings, and is masked in the log. A server with an unknown certificate never gets it | `private`, `private-refused`, `private-unknown`, `src/journeys/git_tests.blood` |
 | tier `docs-paths`, `docs-exclude`, `docs-include`, `full-paths`, `test-globs`, `small-max-files`, `small-max-lines`, `core-max-tests`, `ci-full` | the same | no | A limit that is not a number is named | `tier_tests.blood`, `tier-doubts` |
 | tier `sparse-checkout`, `sparse-checkout-cone-mode` | the same | no | A reader that the checkout left out means the full suite | `tier_tests.blood`, `tier-reasons` |
 | tier `token` | the same | no | Never follows a redirect, and never goes to a server with an unknown certificate | `tier-doubts`, `tier-unknown` |
@@ -32,7 +32,7 @@ any line says that something is missing or poorer.
 | Today | Ours | Missing or poorer | Better | Seen in |
 |---|---|---|---|---|
 | Hanging calls with `fail-on-findings: true`, or that check not running | the same | no | And a file that could not be read | `strict`, `unread-strict` |
-| An install with no time limit, a workflow that cannot be parsed, a damaged or missing allowlist | the same | no | A `timeout` counts only for the command it stands before, and `timeout-minutes` only when it is a number over 0. `apt-get -y install` is seen too | `install`, `unread`, `install-damaged`, `src/workflows/installs_tests.blood` |
+| An install with no time limit, a workflow that cannot be parsed, a damaged or missing allowlist | the same | no | `timeout-minutes: 0` is no limit either. Also seen: an install in `bash -c`, below `bash <<END`, in `echo .. \| sh`, in `$(..)` and behind `yarn dlx`. Not taken for one: `npm --silent run ci`, text that is kept in a file, and a message that only says `npm ci` | `install`, `unread`, `install-damaged`, `src/workflows/installs_tests.blood` |
 | `disk-ready` when the disk does not arrive in time: exit code 1 | the same | no | Says when the program that looks could not run | `disk-never` |
 | Semgrep that cannot be installed | Cannot happen | no | Broke the promise that findings only warn | `no-program` |
 | A step that fails ends the action: the checks after it do not run | Every check runs, and the job still fails | no | One failure no longer hides the others | `strict` |
@@ -130,9 +130,9 @@ Each of our 44 rules is counted through the action against `contract/lint/expect
 | fallow keeps its cache outside the checkout | the same | no | In a folder of the run's own, so two runs never share one | `fallow-push`, `fallow-pull`, `cover_tests.blood` |
 | Shared lint: a `.gitattributes`, an `.eslintignore`, a zero byte, an odd file name, a `++` line or a lone carriage return hides nothing | the same | no |  | `journeys_tests.blood`, `cover_tests.blood`, `checks_tests.blood` |
 | `Shared lint could not check a file` for a script that is not UTF-8 | A warning that names the file, and the summary says it too | no | The summary no longer passes what oxlint could not read | `cover_tests.blood` |
-| A pull request that touches a workflow gets every warning of that file, old ones too | Only the warnings it adds. A push gets them all | no | Nobody is asked to mend what they did not touch | `cover_tests.blood` |
+| A pull request gets every warning of the workflows that it changes, old ones too | Only the warnings it adds. A push gets them all | no | Nobody is asked to mend what they did not touch | `cover_tests.blood` |
 | The summary says `Passed` when files were left out of the checkout or could not be read | `Not all checked`, with how many | no | Nothing unread looks clean | `cover_tests.blood` |
-| With `fail-on-findings: true`, the calls check fails the job, and its summary says `Not blocking` | `Failed`, and `This fails the job.` | no | The words and the result agree | `strict` |
+| With `fail-on-findings: true`, the summary says that the findings fail the job | the same | no | So does the log | `strict` |
 | Two runs at once on one machine share a folder for the lint and one for fallow | Each has a folder of its own, and removes it | no | Neither can read or spoil the other's answer | `cover_tests.blood` |
 | Time the root action takes in a job, on a pull request: 6.5 s on a repository of 117 files, 6.1 s on one of 1,483. With its tools kept from a run before: 4.1 and 3.6 s | 1.0 and 1.0 s. With its tools kept: 0.4 and 0.7 s | no | About a fifth of the time, or less. Both versions by turns on one machine, the middle of three runs. Nothing but oxlint and fallow is fetched. The action itself is about 3 MB to fetch and not 0.7 | `pull` |
 | The same on a push, which checks every file: 8.2 and 29.8 s. With its tools kept: 5.2 and 19.5 s | 1.1 and 1.6 s. With its tools kept: 0.4 and 1.1 s | no | As above | `push` |
@@ -145,7 +145,7 @@ Each of our 44 rules is counted through the action against `contract/lint/expect
 | `X skipped (check-x: false).` in the log only | the same, and `X did not run` in the summary | no | A check that was off cannot be taken for one that passed | `off` |
 | `X could not run`: a warning and a line in the summary | the same | no | It names what went wrong | `fetch-fails`, `fetch-other`, `dead-program`, `git-list` |
 | A folder nobody may look into: not said | Named | no | New | `locked-folder` |
-| A program that somebody set for git, such as a hook, a file watcher, a filter or a diff program, is started by some checks | None is started | no | Neither the repository nor an earlier step can have its own program run here, or show it the token | `journeys_tests.blood`, `git_tests.blood` |
+| Hooks, watchers, helpers that sign in, askpass, git's own proxies and filters are switched off by name, for every call of git | Git is asked in a new folder that knows none of the checkout's settings, so there is nothing to switch off. Only the first fetch, without our token, goes the job's own way | no | Holds for every setting that names a program, also `core.sshCommand`, `ext::` addresses, `includeIf`, `GIT_*` variables, and those that git has yet to invent. Nor can a setting such as `diff.renames` change what counts as new | `src/journeys/git_tests.blood`, `journeys_tests.blood` |
 | fallow leaves copies of the base's source in the temporary folder, and notes in the home folder | Nothing stays | no |  | `fair_tests.blood` |
 | Files that a sparse checkout left out: not said | Counted | no | New | `sparse`, `partial` |
 | A summary over 1 MB: GitHub drops all of it | Ends with the number of rows left out | no | The first rows are still shown | `checks_tests.blood` |
@@ -163,10 +163,10 @@ Full, core and none are the tiers `standard`, `core` and `none`.
 | Full: `F always needs the full suite` | the same | no | Blood code is on the list | `tier-reasons`, `tier-setup` |
 | Full: a database test; a deleted or renamed code file | the same | no |  | `tier-reasons`, `tier-doubts` |
 | Full: `N files, N lines changed`; more tests name the code than the limit | the same | no |  | `tier-reasons` |
-| Full: test setup; a helper of several tests or of none; no test names the file; a test that could not be read | the same | no |  | `tier-reasons` |
+| Full: test setup; a helper of several tests or of none; a source file that no test names, by 58 endings or a `#!` line; a test that could not be read | the same, for a file of any kind | no | A setting or data that no test names means the full suite too | `tier-reasons`, `src/tier/properties_tests.blood` |
 | Core: `small change`, with the number of tests that name it | the same | no |  | `tier-reasons`, `tier-small` |
 | Core: `docs read by code: F (READER)` | the same | no | A reader that is not in the checkout means the full suite | `tier-reasons` |
-| None: only documents that no code reads | the same | no | A program that lists a folder, uses a pattern or fills a name into a path reads every document it could match. A list of what to leave out reads none | `tier-reasons`, `tier-docs`, `src/tier/listings_tests.blood` |
+| None: only documents that no code reads | the same | no | A program that lists a folder, uses a pattern or fills a name into a path may read every document it could match, and gives the quick job. Today's version says `none` there. A list of what to leave out reads none | `tier-reasons`, `tier-docs`, `src/tier/listings_tests.blood` |
 | None: a push whose tree passed as a pull request | the same | no |  | `tier-merged` |
 | Full: a push with no such pass, a tag, a dispatch, any other event | the same | no |  | `tier-push`, `tier-tag`, `tier-dispatch`, `tier-reasons` |
 | Full: `could not classify (PythonError: ...)` | `could not classify`, with the reason in words | no | Also when GitHub leaves out a page of files | `tier-doubts` |
