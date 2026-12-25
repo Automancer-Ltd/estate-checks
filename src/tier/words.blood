@@ -20,18 +20,19 @@ struct Word { text: str, stands: Stands, slash: bool, behind: bool, open: bool }
 
 /// The words of one file. `reads` and `lists` say whether it opens files and whether it looks for them. For a file that is no program nobody
 /// can say, so there both are true. `deep` is for a program that goes through a whole tree: whatever it compares a path with, it may then read.
-struct Words { all: Vec<Word> = [], reads: bool = true, lists: bool = true, deep: bool = false }
+/// `starts` holds the names of what it may start, and `folder` is where it lies.
+struct Words { all: Vec<Word> = [], reads: bool = true, lists: bool = true, deep: bool = false, starts: Vec<str> = [], folder: str = "" }
 
 /// Everything in a file that may stand for a document.
 fn words_of(path: str, text: str) -> Words fails { source.TooMuch } {
-    let out = Words {}
+    let out = Words { folder: paths.folder(path) }
     let name = paths.file_name(path)
     if is_prose(name) { return out }
     if path.ends_with(".md") || path.ends_with(".rst") { out.included(text); return out }
     if program_kind(path, text) is .Some(notes) {
         out.deep = DEEP.to_vec().any({ w => text.contains(w) })
-        out.code(text, notes)
         out.lists = LISTS.to_vec().any({ w => calls_on(text, w) })
+        out.code(text, notes)
         out.reads = out.lists || opens_files(text) || READS.to_vec().any({ w => text.contains(w) })
         return out
     }
@@ -176,7 +177,7 @@ fn Words.settings(mut r: Words, text: str) {
         let i: u64 = 0
         for w in inside.replace("\"", " ").replace("'", " ").replace(",", " ").replace("=", " ").replace("[", " ").replace("]", " ").replace("(", " ").replace(")", " ").replace(";", " ").split(" ") {
             // `Exec=cat docs/x.md is good` is a command; one bare word where a name is asked for is a name.
-            if !w.is_empty() { r.put(w.trim(), if names { .Named } else { .Asked }); i += 1 }
+            if !w.is_empty() { r.starts.push(shell.program_name(w.trim())); r.put(w.trim(), if names { .Named } else { .Asked }); i += 1 }
         }
     }
 }
@@ -217,6 +218,8 @@ fn Words.shell(mut r: Words, text: str) fails { source.TooMuch } {
         let after = c.end
         while source.at(bytes, after) == ' ' { after += 1 }
         let handed_on = source.at(bytes, after) == '|' && source.at(bytes, after + 1) != '|'
+        r.starts.push(program.clone())
+        if hands_over(program) { for i in first + 1..std.num.min(first + 4, c.words.len()) { r.starts.push(shell.program_name(c.words[i].text)) } }
         if only_says(program) && !handed_on { continue }
         for w in c.fed { r.put(w.text, .Asked) }
         for i in 0..c.words.len() {
@@ -252,6 +255,7 @@ fn Words.yaml(mut r: Words, f: flow.File, id: yaml.NodeId, key: str, given: bool
     if f.is_list(id) { for n in f.items(id) { r.yaml(f, n, key, given, depth + 1)? }; return }
     let text = f.text(id)
     if key == "run" || key == "script" || key == "command" || key == "before_script" || key == "entrypoint" || key == "entry" { r.shell(text)?; return }
+    if key == "uses" { r.starts.push(paths.file_name(text.split("@")[0])) }
     if key == "name" || key == "description" { return }
     let stands = if asks_for_path(key) || (given && !asks_for_name(key)) { Stands.Asked } else { Stands.Named }
     for w in text.replace("\n", " ").replace(",", " ").replace(":", " ").split(" ") { r.put(w, if w.contains("*") || w.starts_with("./") || w.starts_with("../") { .Asked } else { stands }) }
@@ -314,9 +318,12 @@ fn Words.code(mut r: Words, text: str, notes: Notes) {
         // A text over several lines may hold code of its own, and a backtick in a pattern may only look like one.
         if word.contains("\n") { i += 1; continue }
         i = std.num.min(to + 1, s.len())
+        // `execFile("typedoc")`, `exec("npx typedoc --json x")`
+        let first = word.split(" ")
+        for n in 0..std.num.min(first.len(), if hands_over(shell.program_name(first[0])) { 4u64 } else { 1 }) { r.starts.push(shell.program_name(first[n])) }
         // A key in quotes: `"exclude": [..]`
         if passes_over(word) && !word.contains("/") && !word.contains("*") { i = past_value(s, i); continue }
-        if (!r.deep && !word.starts_with(".") && word != "md" && is_compared(s, open, i)) || is_no_document(s, word, open, i) { continue }
+        if (!r.deep && !word.starts_with(".") && word != "md" && is_compared(s, open, i)) || is_no_document(s, word, open, i) || (!r.lists && is_kind_among_others(s, word, open, i)) { continue }
         let joined = is_joined(s, open, i) || is_listed(s, open)
         if word.contains(" ") || word.contains(",") && !word.contains("{") {
             let parts = word.replace(",", " ").split(" ")
@@ -327,6 +334,7 @@ fn Words.code(mut r: Words, text: str, notes: Notes) {
         // `--doctest-glob=*.md`
         let value = if word.starts_with("--") { let k = word.find("=") ?? 0; if k == 0 || passes_over(word[0..k]) { continue }; word[k + 1..word.len()].clone().replace("'", "") } else { word.clone() }
         let called = open > 0 && (s[open - 1] == '(' || (s[open - 1] == ' ' && open > 1 && s[open - 2] == ',') || s[open - 1] == ',')
+        if folder_before(s, value, open, i, r.folder) is .Some(folder) { r.take("$$x/$folder/**/${if value.starts_with("./") { value[2..value.len()].clone() } else { value.clone() }}", .Joined, called); continue }
         r.take(value, if joined { .Joined } else if asks_for_path(name) && !name.contains("/") { .Asked } else { .Alone }, called)
     }
 }
@@ -341,6 +349,35 @@ fn is_compared(s: [u8], open: u64, end: u64) -> bool {
     let before = source.text(s, open.saturating_sub(14), open)
     ["startsWith(", "starts_with(", "startswith(", "HasPrefix(", "hasPrefix(", "start_with?("].to_vec().any({ w => before.ends_with(w) })
 }
+/// Where `"${name}.md"`, a name with nothing written before it, is looked for, if that is written there: `join(x, "notes", `${name}.md`)`, and
+/// beside the program itself for `join(__dirname, ..)` and `new URL("./${name}.md", import.meta.url)`. The name may have folders of its own.
+fn folder_before(s: [u8], word: str, open: u64, end: u64, own: str) -> Option<str> {
+    let name = if word.starts_with("./") { word[2..word.len()].clone() } else { word.clone() }
+    if !(name.starts_with("$$") || name.starts_with("{")) || name.contains("/") || !ends_plainly(name) { return .None }
+    let after = source.text(s, end, source.line_end(s, end)).trim().clone()
+    let i = open
+    while i > 0 && (source.is_space(s[i - 1]) || s[i - 1] == ',' || s[i - 1] == 'f') { i -= 1 }
+    let before = source.text(s, i.saturating_sub(120), i)
+    if (word.starts_with("./") && after.starts_with(",") && after[1..after.len()].trim().starts_with("import.meta.url")) || before.ends_with("(__dirname") || before.ends_with("(import.meta.dirname") { return if own.is_empty() { .None } else { .Some(own.clone()) } }
+    if i == 0 || i == open || !is_quote(s[i - 1]) || !is_joined(s, open, end) { return .None }
+    let folder = before[0..before.len() - 1].clone()
+    folder = folder[(folder.rfind(source.text(s, i - 1, i)) ?? 0) + 1..folder.len()].clone()
+    for part in folder.split("/") { if part.is_empty() || part == "." || part == ".." || !is_name(part) { return .None } }
+    .Some(folder)
+}
+/// Whether an ending stands in a list of others: `[".ts", ".md"]`. A program that looks for files may go by that list, any other only checks a name.
+fn is_kind_among_others(s: [u8], word: str, open: u64, end: u64) -> bool {
+    if !word.starts_with(".") || !is_name(word[1..word.len()]) { return false }
+    let k = end
+    while k < s.len() && (source.is_space(s[k]) || s[k] == ',') { k += 1 }
+    if k > end && is_quote(source.at(s, k)) && source.at(s, k + 1) == '.' { return true }
+    let i = open
+    while i > 0 && (source.is_space(s[i - 1]) || s[i - 1] == ',') { i -= 1 }
+    if i == open || i == 0 || !is_quote(s[i - 1]) { return false }
+    let other = source.text(s, i.saturating_sub(12), i - 1)
+    let from = other.rfind(source.text(s, i - 1, i)) ?? other.len()
+    from + 1 < other.len() && other.byte(from + 1) == '.'
+}
 /// Whether a pattern without quotes begins where a name does: `/^[^/]+\.md$/`.
 fn is_anchored(s: [u8], from: u64) -> bool {
     let i = from
@@ -350,8 +387,8 @@ fn is_anchored(s: [u8], from: u64) -> bool {
     }
     false
 }
-/// Whether a text in quotes means something else, by what stands around it: a size among sizes, what a bundler makes of an ending, a file that
-/// is only written.
+/// Whether a text in quotes means something else, by what stands around it: a size among sizes, what a bundler makes of an ending, addresses that
+/// a browser asks for, an ending that is kept out, a file that is only written.
 fn is_no_document(s: [u8], word: str, open: u64, end: u64) -> bool {
     if word == "md" {
         let a = open
@@ -359,7 +396,14 @@ fn is_no_document(s: [u8], word: str, open: u64, end: u64) -> bool {
         let line = source.text(s, a, source.line_end(s, end))
         return ["sm", "lg", "xl"].to_vec().any({ w => line.contains("\"$w\"") || line.contains("'$w'") })
     }
+    let ahead = source.text(s, open.saturating_sub(24), open)
+    if word.starts_with("*") && ["route(", "routeFromHAR(", "intercept(", "waitForURL(", "waitForRequest(", "waitForResponse("].to_vec().any({ w => ahead.ends_with(".$w") || ahead.ends_with(".un$w") }) { return true }
     if word.starts_with(".") && !word.contains("/") {
+        // `filter: x => !x.endsWith(".md")`, and `loader: Object.fromEntries([".md", ..`
+        if ahead.ends_with(".endsWith(") && ahead.contains("=> !") { return true }
+        let a = open
+        while a > 0 && s[a - 1] != '\n' { a -= 1 }
+        if source.lower(source.text(s, a, open)).contains("loader:") { return true }
         let k = end
         while source.at(s, k) == ' ' { k += 1 }
         if source.at(s, k) != ':' { return false }
@@ -368,8 +412,7 @@ fn is_no_document(s: [u8], word: str, open: u64, end: u64) -> bool {
         if !is_quote(source.at(s, k)) { return false }
         return match source.text(s, k + 1, closing(s, k)) { "text" | "binary" | "file" | "dataurl" | "base64" | "copy" | "empty" | "json" | "js" | "jsx" | "ts" | "tsx" | "css" => true, _ => false }
     }
-    let before = source.text(s, open.saturating_sub(24), open)
-    ["writeFile(", "writeFileSync(", "writeTextFile(", "write_text(", "WriteFile(", "Bun.write(", "File.write(", "createWriteStream("].to_vec().any({ w => before.ends_with(w) })
+    ["writeFile(", "writeFileSync(", "writeTextFile(", "write_text(", "WriteFile(", "Bun.write(", "File.write(", "createWriteStream("].to_vec().any({ w => ahead.ends_with(w) })
 }
 
 /// Whether a path without quotes may stand here: `url(img/a.png)`, `<a href=docs/x.md>`.

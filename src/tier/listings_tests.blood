@@ -158,7 +158,13 @@ fn who_reads(a: Kept, path: str, text: str) -> str {
 test "settings that belong to no program here read nothing, and those that another file knows do" {
     let settings = Kept { path: ".release-notes.json", text: .Some("{\"changelog\": \"CHANGELOG.md\"}") }
     for (path, text, want) in [
-        ("a.ts", "let x = 1", "none"), ("a.sh", "node release-notes.js", "Named"), ("scripts/release-notes.sh", "true", "Named"),
+        ("a.ts", "let x = 1", "none"), ("a.sh", "node release-notes.js", "Named"), ("a.sh", "npx --yes release-notes@1.2.0 build", "Named"), ("a.mjs", "execFileSync(\"release-notes\", [\"build\"])", "Named"),
+        ("a.mjs", "execSync('npx release-notes build')", "Named"), ("package.json", "{\"scripts\":{\"a\":\"release-notes build\"}}", "Named"), ("a.service", "ExecStart=/usr/bin/release-notes build", "Named"),
+        (".github/workflows/a.yml", "jobs:\n  a:\n    steps:\n      - uses: a/release-notes@v1\n", "Named"), (".github/workflows/a.yml", "jobs:\n  a:\n    steps:\n      - run: release-notes build\n", "Named"),
+        ("a.ts", "// what .release-notes.json says", "Named"), ("a.toml", "read = [\".release-notes.json\"]", "Named"), (".oxfmtrc.json", "{\"files\":[\".release-notes.json\"]}", "Named"),
+        // The word alone, in a longer name, in a sentence or in a list of what to pass over.
+        ("a.ts", "// the release-notes job", "none"), ("a.mjs", "const HOOK = \"/srv/made-up/release-notes-later.sh\"", "none"), ("a.sh", "NOTES=\"$${NOTES:-/srv/made-up/release-notes-later.sh}\"", "none"),
+        ("a.sh", "grep -q 'release-notes publish' log", "none"), (".oxfmtrc.json", "{\"ignorePatterns\":[\".release-notes.json\"]}", "none"), ("scripts/release-notes.sh", "true", "none"),
         // Who reads the changelog itself still does.
         ("web/notes.test.ts", "const live = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8')", "Named"),
         ("scripts/notes.sh", "git -C \"$$repo\" show \"$$release:CHANGELOG.md\" | grep -q x", "Named"),
@@ -195,6 +201,25 @@ test "a path that is only compared, and an ending that means no document, read n
         ("a.ts", "readFileSync(`$${dir}/$${slug}.md`)", "perhaps", "and read"),
         ("a.dang", "exclude: [\"**/*.md\", \"dist/**\"],", "no", "a list of what to leave out"),
         ("a.dang", "include: [\"**/*.md\", \"dist/**\"],", "perhaps", "and of what to take in"),
+        ("a.ts", "await page.route(\"**/*\", go)\nwalk(tree)", "no", "addresses"),
+        ("a.ts", "await page.route(\"**/*\", go)\nglob(\"**/*\")", "perhaps", "and files"),
+        ("a.ts", "const KINDS = ['.ts', '.md', '.yml']\nif (KINDS.includes(kind)) readFileSync(p)", "no", "kinds of file that are allowed"),
+        ("a.ts", "const KINDS = ['.ts', '.md', '.yml']\nfor (const f of readdirSync(dir)) if (KINDS.includes(extname(f))) check(f)", "perhaps", "and looked for"),
+        ("a.ts", "const KIND = '.md'\nif (KIND === kind) readFileSync(p)", "perhaps", "and one alone"),
+        ("a.mjs", "build({ loader: Object.fromEntries(['.md', '.png'].map(e => [e, 'copy'])) })\nwalk(tree)", "no", "a loader's list"),
+        ("a.mjs", "const all = Object.fromEntries(['.md', '.png'].map(e => [e, find(e)]))\nwalk(tree)", "perhaps", "and another"),
+        ("a.ts", "await cpSync('assets', out, { recursive: true, filter: f => !f.endsWith('.md') })", "no", "an ending kept out"),
+        ("a.ts", "await cpSync('.', out, { recursive: true, filter: f => f.endsWith('.md') })", "perhaps", "and kept"),
+        ("a.ts", "for (const f of walk('.')) { if (!f.endsWith('.md')) continue; check(f) }", "perhaps", "and all others passed over"),
+        ("qa/a.ts", "readFile(new URL(`./$${id}.md`, import.meta.url))", "no", "a file beside the program"),
+        ("docs/a.ts", "readFile(new URL(`./$${id}.md`, import.meta.url))", "perhaps", "which is beside this document"),
+        ("a.ts", "readFile(new URL(`./$${id}.md`, import.meta.url))", "perhaps", "or above it"),
+        ("qa/a.ts", "readFile(new URL(`./$${id}.md`, base))", "perhaps", "or nobody knows where"),
+        ("qa/a.js", "readFileSync(path.join(__dirname, `$${id}.md`))", "no", "beside the program, by its folder"),
+        ("a.mjs", "readFile(join(directory, 'overrides', `$${target}.md`))", "no", "another folder"),
+        ("a.mjs", "readFile(join(directory, 'docs', `$${target}.md`))", "yes", "and this one"),
+        ("a.mjs", "readFile(join('overrides', directory, `$${target}.md`))", "perhaps", "and one that is not written there"),
+        ("a.mjs", "readFile(join(directory, '..', `$${target}.md`))", "perhaps", "nor there"),
         ("a.sh", "ok \"$$rc\" 2 \"a missing .md path ends with 2\"", "no", "a sentence"),
         ("a.sh", "run \"cat docs/*.md\"", "perhaps", "and a command"),
     ]

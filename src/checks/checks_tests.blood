@@ -559,3 +559,7 @@ test "names are asked for in groups, and none falls between two of them" {
         assert provide { InTurn(answers) } { at_base("/", "base", ["f$i" for i in 0..n])? }.len() == n
     }
 }
+
+test "a pack that is fetched arrives before its index" {
+    assert in_order(["pack-1.idx", "pack-1.pack", "pack-2.idx", "pack-1.rev", "pack-2.pack"]) == ["pack-1.pack", "pack-1.rev", "pack-2.pack", "pack-1.idx", "pack-2.idx"].to_vec()
+}

@@ -85,6 +85,10 @@ fn only_says(program: str) -> bool {
 fn reads_nothing(program: str) -> bool {
     match program { "mkdir" | "rm" | "rmdir" | "touch" | "chmod" | "chown" | "case" | "[" | "[[" | "test" => true, _ => false }
 }
+/// Programs that start another one, which their first words name: `node x.js`, `npm run x`.
+fn hands_over(program: str) -> bool {
+    match program { "node" | "deno" | "bun" | "tsx" | "sh" | "bash" | "zsh" | "source" | "." | "python" | "python3" | "ruby" | "perl" | "npx" | "bunx" | "npm" | "pnpm" | "yarn" | "make" | "just" | "task" | "exec" => true, _ => false }
+}
 /// Whether a word of a command is the name of a task, a package or a branch: `npm run docs`, `make docs`, `git push origin docs`.
 fn is_task(c: shell.Command, first: u64, at_: u64, program: str) -> bool {
     let order = if first + 1 < c.words.len() { c.words[first + 1].text.clone() } else { "" }

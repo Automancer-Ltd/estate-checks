@@ -79,18 +79,26 @@ kinds apart:
 | Neither | Nothing. When this holds for every changed file, `none` |
 
 Names in prose and in comments do not count, and neither does a list of what to leave out. A path that a program only compares, as in
-`path.startsWith("docs/")`, does not count either, unless that program goes through a whole tree. Settings at the top of the repository that no
-other file knows of, such as `.release-notes.json`, read nothing here: the answer names them. The menu of a documentation site, `docs.json` or `mint.json`, does count.
+`path.startsWith("docs/")`, does not count either, unless that program goes through a whole tree. Nor does what looks like a hint and cannot mean the
+document: a name with a hole in another folder, as in `join("notes", `${name}.md`)`, the addresses `**/*` in a browser test, a list of kinds such as
+`[".ts", ".md"]` in a program that looks for no files, or a bundler's table.
+
+Settings in a `.json` at the top of the repository, such as `.release-notes.json`, read nothing here when no other file names them or starts a program
+called `release-notes`: the answer names them. The menu of a documentation site, `docs.json` or `mint.json`, does count.
 
 A common name such as `README.md` counts only at the top of the repository. Files that are not text are searched for the name and the path too. A file that cannot be opened means `standard`.
 
 What it cannot see, so `none` does not speak for it:
 
+- A program from outside the repository that reads such settings, and through them the document.
 - Other markdown files, lock files, `.csv` and `.jsonl` that name the document. They are taken for text and records, not for readers.
 - A command that a program puts together from pieces, or that it reads from outside the repository.
 - A path that one file holds under a name of its own choice, and another file uses.
 - A tool that goes through every file by itself, such as `prettier --check .`.
 - An order to include a document that stands only in the prose of another document.
+
+It also runs `core` for some documents that nothing reads: a script that sorts changed files by `.endsWith(".md")`, a file name made up inside a test, or
+a name with a hole whose folder is not written beside it.
 
 ## How tests are found
 

@@ -81,8 +81,8 @@ fn document_readers(documents: Vec<str>, tracked: Vec<str>, own: Set<str>) -> Re
     Readers { found, unsearched, idle }
 }
 
-/// The settings among the readers that belong to no program here: `.release-notes.json` at the top, where no other file has the word
-/// `release-notes`. A program from outside may read them, and no test here is about that program.
+/// The settings among the readers that belong to no program here: `.release-notes.json` at the top, where no other file names it,
+/// but to pass over it, or starts a program `release-notes`. A program from outside may read them, and no test here is about that program.
 fn settings_alone(all: Vec<Read>, tracked: Vec<str>, own: Set<str>) -> Vec<str> needs { Checkout } fails { Lost } {
     let out: Vec<str> = []
     for o in all { for p in o.named { if !p.contains("/") && p.ends_with(".json") && p != "package.json" && !is_menu(p) && !out.contains(p) { out.push(p.clone()) } } }
@@ -91,9 +91,19 @@ fn settings_alone(all: Vec<Read>, tracked: Vec<str>, own: Set<str>) -> Vec<str> 
         if is_record(path) || is_data(path) || own.contains(path) { continue }
         // One that cannot be opened is told by the search itself.
         let text = match Checkout.read(path)? { .Ok(b) => std.text.from_utf8_lossy(b), .Err(_) => continue }
-        out = [p.clone() for p in out if p == path || !(path.contains(called_for(p)) || text.contains(called_for(p)))]
+        out = [p.clone() for p in out if p == path || !knows(path, text, p)]
     }
     out
+}
+/// Whether a file names these settings, or starts the program that they are named after.
+fn knows(path: str, text: str, settings: str) -> bool {
+    let program = called_for(settings)
+    if !text.contains(program) { return false }
+    let words = words_of(path, text) catch { source.TooMuch { .. } => { return true } }
+    // Of settings, only what they do not pass over. In a program, a name may stand in any text.
+    let lists = match paths.ending(path) { ".json" | ".jsonc" | ".json5" | ".toml" => true, _ => false }
+    if text.contains(settings) && (!lists || words.all.any({ w => w.text.contains(settings) })) { return true }
+    words.starts.any({ s => s == program || paths.without_ending(s) == program || s.starts_with("$program-cli") })
 }
 /// The menu of a site that a service builds from the documents in it. A page that is gone or broken breaks that site.
 fn is_menu(path: str) -> bool { match path { "docs.json" | "mint.json" => true, _ => false } }

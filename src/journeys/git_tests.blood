@@ -95,7 +95,11 @@ git init -q above; (cd above; git -c protocol.file.allow=always submodule --quie
 git clone -q --shared work borrowed; same "borrowed objects" borrowed
 git clone -q --reference work "$$from" reference; same "a reference" reference
 git clone -q work twice; git clone -q --shared twice thrice; same "borrowed from one that has its own" thrice
-git clone -q --ref-format=reftable work tables 2> /dev/null && same "names in a table" tables
+if git clone -q --ref-format=reftable work tables 2> why; then same "names in a table" tables; else grep -q "unknown option" why || cat why; fi
+# A file outside the chosen folders that is there all the same, and was changed, counts as in a whole checkout.
+git clone -q work whole; git clone -q work chosen; git -C chosen sparse-checkout set --cone src app .github; [ ! -e chosen/ops ] || echo "nothing was left out"
+mkdir chosen/ops; for d in whole chosen; do git -C work show HEAD:ops/call.sh > $$d/ops/call.sh; echo 'curl https://example.invalid/more' >> $$d/ops/call.sh; done
+for d in whole chosen; do ask $$d | grep -o 'ops/call.sh[:0-9]*' | sort -u > $$d.said; done; [ -s whole.said ] || echo "the changed file is not told"; cmp whole.said chosen.said || cat chosen.said
 git clone -q work replaced; (cd replaced; git replace HEAD "$$BASE"; echo "$$(git rev-parse HEAD)" > .git/info/grafts 2> /dev/null); same "a replaced commit and a graft" replaced
 mkdir -p "odd \\"name\\" é"; git clone -q work "odd \\"name\\" é/in it"; (cd "odd \\"name\\" é/in it"; BASE="$$BASE" "$$BIN" check . "$$BASE" > ../../odd.log 2>&1; [ $$? = 0 ] || cat ../../odd.log)
 left="$$(ls -A temp)"; [ -z "$$left" ] || echo "left: $$left"
@@ -119,6 +123,11 @@ git -C work show "$$BASE:src/a.ts" > /dev/null; (cd work; echo '// more' >> src/
 git clone -q --filter=blob:none "file://$$PWD/work" partial; git -C partial config remote.origin.uploadpack "$$T"; state partial/.git > before
 ask partial | grep -oE "the base's [^ ]+ is not in this checkout|code [0-9]+" | sort -u
 state partial/.git > after; cmp before after; [ ! -e ran ] || echo "it asked the remote"
+# A git from before 2.45 does not know that it may fetch nothing. And whoever is handed the folder for questions reaches nothing with it.
+mkdir old; real="$$(command -v git)"
+printf '#!/bin/bash\\nif [ -n "$$GIT_WORK_TREE" ]; then echo asked >> "%s/old/asked"; "%s" ls-remote "file://%s/work" > /dev/null 2>&1 && echo "$$*" >> "%s/old/reached"; fi\\nunset GIT_NO_LAZY_FETCH\\nexec "%s" "$$@"\\n' "$$PWD" "$$real" "$$PWD" "$$PWD" "$$real" > old/git; chmod +x old/git
+ask partial "PATH=$$PWD/old:$$PATH" | grep -oE 'code [0-9]+'; [ -s old/asked ] || echo "no git of ours was seen"; [ ! -e old/reached ] || head -3 old/reached
+state partial/.git > after; cmp before after; [ ! -e ran ] || echo "an old git asked the remote"
 git -C partial config --unset remote.origin.uploadpack
 (cd partial; EVENT_NAME=pull_request PR_BASE="$$BASE" RUNNER_TEMP="$$OLDPWD/temp" "$$BIN" base); ask partial | grep -E 'not in this checkout|^code'
 git -C partial fsck --connectivity-only 2>&1 | grep -v '^dangling' || true
@@ -159,7 +168,14 @@ test "every kind of checkout gives the same answers, and stays as it was" {
 test "an old file that a partial clone left out is named, and only the step for it fetches it" {
     provide { std.sys.Host } { 
         let w = World.new("left-out", faulty(), telling(), "")?
-        assert w.asks(LEFT_OUT)? == "code 11\nthe base's ops/new.sh is not in this checkout\nFetched the old files that this partial clone left out.\ncode 0\n"
+        assert w.asks(LEFT_OUT)? == "code 11\nthe base's ops/new.sh is not in this checkout\ncode 11\nFetched the old files that this partial clone left out.\ncode 0\n"
+    }
+}
+test "a repository that is stored in a way nobody here knows is not guessed at" {
+    provide { std.sys.Host } {
+        let w = World.new("stored", faulty(), telling(), "")?
+        let said = w.asks("git -C work config extensions.mine 1; ask work | grep -oE 'code [0-9]+|this repository is stored in a way that is not known here .extensions.mine.' | sort -u")?
+        assert said == "code 11\nthis repository is stored in a way that is not known here (extensions.mine)\n"
     }
 }
 test "a run that is stopped at any moment leaves nothing half done in the checkout" {
@@ -170,7 +186,7 @@ test "a run that is stopped at any moment leaves nothing half done in the checko
 const SIGNING_IN: str = """
 printf '#!/bin/bash\\n{ echo "$$*"; env; timeout 1 cat; } >> "%s/told"\\necho "$$1" >> "%s/ran"\\nexit 0\\n' "$$PWD" "$$PWD" > trap; chmod +x trap; cd work
 for k in core.askPass core.sshCommand core.gitProxy core.fsmonitor core.alternateRefsCommand diff.external; do git config $$k "$$PWD/../trap"; done; git config credential.helper "$$PWD/../trap helper"; git config trace2.normalTarget "$$PWD/../trace2"
-for h in reference-transaction post-checkout pre-auto-gc; do cp ../trap .git/hooks/$$h; done; git config http.proxyAuthMethod basic
+for h in reference-transaction post-checkout pre-auto-gc; do cp ../trap .git/hooks/$$h; done; git config --global core.hooksPath "$$PWD/.git/hooks"; git config http.proxyAuthMethod basic
 """
 test "a program that the job signs in with never sees the token, and nothing writes it down" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
@@ -184,5 +200,24 @@ test "a program that the job signs in with never sees the token, and nothing wri
         // The job's own programs were asked first, for the job's own way. They knew no token, so the base came with ours.
         assert "${o.output("findings-count")} ${w.sh("git -C work cat-file -t ${w.base}; test -s told; cut -d' ' -f1 ran | sort -u; ls trace* 2> /dev/null || true")?}" == "1 commit\nPassword\nUsername\nhelper\n"
         assert w.sh("grep -rlE '$TOKEN|${std.enc.base64_str(std.bytes.of_str("x-access-token:$TOKEN"), .Standard)}' . || true")? == ""
+    }
+}
+
+/// A git that writes down what it is given together with the token, and which programs it starts.
+const GIVEN: str = """
+d="$$(cd "$$(dirname "$$0")/.." && pwd)"; if env | grep -q AUTHORIZATION; then env | grep -vE '^(PWD|OLDPWD|SHLVL|_|TMPDIR|LANG)=' >> "$$d/given"; fi
+GIT_TRACE="$$d/started" exec git "$$@"
+"""
+test "the git that has the token gets a home of this run, and nothing of the job but the way out" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let w = World.new("given", faulty(), PRIVATE_CHANGE.to_vec(), "")?
+        w.clone_private("--depth 1")?
+        let hub = GitHub { answers: [], repositories: "${w.folder}/remote" }
+        let o = perform_with(hub, w.release, w.folder, Caller { event: w.pull(), fakes: [("git", GIVEN)], env: ["MINE=1", "SSH_AUTH_SOCK=/none", "GIT_EDITOR=none"] })?
+        assert o.output("findings-count") == "1"
+        assert w.sh("cut -d= -f1 given | sort -u | paste -sd' '")? == "GIT_ALLOW_PROTOCOL GIT_ATTR_NOSYSTEM GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_KEY_0 GIT_CONFIG_NOSYSTEM GIT_CONFIG_VALUE_0 GIT_DIR GIT_NO_LAZY_FETCH GIT_NO_REPLACE_OBJECTS GIT_OPTIONAL_LOCKS GIT_TERMINAL_PROMPT GIT_WORK_TREE HOME LC_ALL PATH XDG_CONFIG_HOME\n"
+        assert w.sh("grep -E '^(HOME|XDG_CONFIG_HOME|GIT_DIR)=' given | grep -v '/fetch-with-token$$' || true")? == ""
+        // It cleans nothing up, in the checkout or behind the run's back.
+        assert w.sh("grep -q 'remote-http' started || echo 'no fetch was seen'; grep -E 'run_command:.* (gc|maintenance|repack|prune)' started || true")? == ""
     }
 }

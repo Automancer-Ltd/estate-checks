@@ -217,6 +217,7 @@ fn Shell.each_command(mut r: Shell, s: [u8], from: u64, stop: u8) -> u64 fails {
         }
         let in_pattern = cases.len() > 0 && cases[cases.len() - 1].pattern && cases[cases.len() - 1].depth == depth
         if in_pattern {
+            if b == '!' && source.at(s, i + 1) == '(' { i = r.closed(s, i + 2, '(', ')')?; continue }
             if b == ')' { cases[cases.len() - 1].pattern = false; i += 1; continue }
             if b == '(' || b == '|' || b == '\n' || b == ';' { i += 1; continue }
             if b == stop && stop == '`' { return i + 1 }
@@ -235,6 +236,8 @@ fn Shell.each_command(mut r: Shell, s: [u8], from: u64, stop: u8) -> u64 fails {
             // `for ((i = 0; i < 3; i++))`
             if b == '(' && source.at(s, i + 1) == '(' && c.words.len() == 1 && c.words[0].text == "for" { c = Reading {}; i = r.sum(s, i)?; continue }
             let started = !c.words.is_empty()
+            // `ls !(*.md)`
+            if b == '(' && started && behind == '!' { i = r.closed(s, i + 1, '(', ')')?; continue }
             if b == '(' && started {
                 // `name()` opens a function, and any other bracket here is no shell.
                 let k = i + 1
@@ -406,6 +409,26 @@ fn Shell.list(mut r: Shell, s: [u8], from: u64) -> u64 fails { source.TooMuch } 
     std.num.min(i + 1, s.len())
 }
 
+fn is_choice(b: u8) -> bool { b == '?' || b == '*' || b == '+' || b == '@' }
+/// Past the bracket that closes the one before `from`, and past all brackets, texts and commands in between.
+fn Shell.closed(mut r: Shell, s: [u8], from: u64, open: u8, close: u8) -> u64 fails { source.TooMuch } {
+    r.may.deeper(from)?
+    let depth: u64 = 1
+    let i = from
+    while i < s.len() && depth > 0 {
+        r.may.step(i)?
+        let b = s[i]
+        if b == '\\' { i += 2 } else if b == '\'' { i = r.single(s, i) } else if b == '"' { i = r.quoted(s, i + 1)? } else if b == '`' { i = r.commands(s, i + 1, '`')? } else if b == '$' && source.at(s, i + 1) == '(' { i = r.commands(s, i + 2, ')')? } else {
+            if b == open { depth += 1 }
+            if b == close { depth -= 1 }
+            i += 1
+        }
+    }
+    r.may.shallower()
+    if depth > 0 { r.lost(from - 1) }
+    std.num.min(i, s.len())
+}
+
 /// Past one word, reading any commands put inside it.
 fn Shell.word(mut r: Shell, s: [u8], from: u64, stop: u8) -> u64 fails { source.TooMuch } {
     let i = from
@@ -434,7 +457,12 @@ fn Shell.word(mut r: Shell, s: [u8], from: u64, stop: u8) -> u64 fails { source.
             i += 1
         } else if b == '$' && next == '(' && source.at(s, i + 2) == '(' && r.is_sum(s, i + 1)? { i = r.sum(s, i + 1)? } else if (b == '$' || ((b == '<' || b == '>') && !r.plain)) && next == '(' { i = r.commands(s, i + 2, ')')? } else if b == '$' && next == '{' { i = r.expansion(s, i + 2, false)? } else if b == '<' && next == '<' && !r.plain {
             if source.at(s, i + 2) == '<' { i += 3 } else if r.sums { i += 2 } else { i = r.here_word(s, i + 2) }
+        } else if b == '$' && next == '[' && !r.plain && source.text(s, i, source.line_end(s, i)).contains("]") {
+            // `$[1 + 2]`, the old way to write a sum.
+            i = r.closed(s, i + 2, '[', ']')?
         } else if b == '(' && !r.plain {
+            // `?(a|b)`, `@(..)`: a pattern. `!(a)`, where a command may start, is one in brackets.
+            if i > from && is_choice(s[i - 1]) && (i < from + 2 || s[i - 2] != '$') { i = r.closed(s, i + 1, '(', ')')?; continue }
             // `list=( .. )` holds words, perhaps with commands in them; `name()` opens a function.
             if i == from || s[i - 1] != '=' { return i }
             i = r.list(s, i + 1)?

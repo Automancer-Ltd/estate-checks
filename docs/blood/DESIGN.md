@@ -236,9 +236,10 @@ Properties, over made-up repositories, changes and API answers:
 1. Adding a file to a change never makes the tier cheaper.
 2. Any one failure, at any call, gives `standard`. So does a file that is there and cannot be read, and a program, setting, list or test that
    the search needed and the checkout does not hold. Data that is left out is passed over. So is a list over 2 MB, as before.
-3. `core` lists every test that names a changed file, or that names a program which reads a changed document. Every changed file must have one.
-4. `none` for documents means no other tracked file uses their paths. A program that lists a folder or uses a pattern reads every document that
-   could match, and a list of what to leave out, such as `"ignorePatterns": ["docs/**"]`, reads none.
+3. `core` lists every test that names a changed file, or that names a program which reads a changed document. Every changed file must have one,
+   but for a document that a file only might read. That gives `core` too, and the answer says when no test names such a file.
+4. `none` for documents means that no other file holds their path, their name or their folder's path, and that no file which reads or lists
+   others holds a pattern, an ending or a folder's name that could mean them. [What it cannot see](../../tier/README.md#what-counts-as-a-document) is written down.
 5. A pass is reused only for the same tree, repository, workflow file and conclusion, all read fresh from GitHub. The run's notice says which
    tier it was. Any step can print a notice, so where two with that title differ, neither counts.
 6. The commit that is searched is the commit under test. A checkout that failed can leave another one behind.
@@ -337,7 +338,8 @@ Nothing they write, and no name they read. [BESIDE-TODAY.md](BESIDE-TODAY.md) ha
 - **Programs set for git.** A journey sets a hook, a file watcher, a filter, a diff program and a text converter in the checkout, sees each of them
   start when git is asked plainly, and then runs every step: none starts. The token's own test tries addresses that only look like the server.
 - **Shell.** The reader was compared with a full shell parser on 3,588 scripts that Ubuntu's packages bring along. Both see some 237,000 commands start at the
-  same places. One command, in backticks inside backticks, is not followed, and that script is named as not read.
+  same places. One command, in backticks inside backticks, is not followed, and that script is named as not read. The reader sees 464 more, and none
+  is a mistake: they stand in text that the shell runs later, as in `trap 'rm -f x' EXIT` and `eval "$cmd"`, which a parser leaves as text.
 - **Runs at once.** Every command is started twice at the same moment in one temporary folder, on the same repository and on two, and must
   say what it says alone. Two runs also fetch one base into one shallow checkout: git turns one away, which asks again.
 - **Whole answers.** `contract/journeys/` holds the log, summary, outputs, steps and result of all four actions on made-up repositories, word

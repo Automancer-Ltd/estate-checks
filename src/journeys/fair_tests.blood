@@ -20,6 +20,13 @@ test "a pull request is not blamed for calls that the base got rid of since it s
             assert "$name ${o.output("findings-count")} ${o.failed}\n${o.log}" == "$name $want ${want != "0"}\n${o.log}"
             assert !o.summary.contains("does not reach the point")
         }
+        // One that ends right there still knows it.
+        let j = World.new("parted-just", old, [("doc.txt", "words\n")], "")?
+        j.base = j.sh("cd work; git checkout -q -b on; sed -i 's/curl/curl -m 5/' a.sh; git commit -qam on; git rev-parse HEAD; git checkout -q main; echo more >> doc.txt; git commit -qam more")?.trim().clone()
+        let cut = j.sh("mv work whole; git clone -q --depth 2 --no-single-branch file://$$PWD/whole work; cd work; git merge-base HEAD origin/on > parted && ! git cat-file -e \"$$(cat parted)^\" 2> why && echo cut; mv parted why ..")?
+        assert cut == "cut\n"
+        let k = j.calls([])?
+        assert "${k.output("findings-count")} ${k.summary.contains("does not reach the point")}" == "0 false"
         // A clone that ends before that point can only compare with the base, and says what that means.
         let w = World.new("parted-shallow", old, [("doc.txt", "words\n")], "")?
         w.base = w.sh(on)?.trim().clone()
