@@ -147,6 +147,7 @@ Decided here with the more ambitious choice, and easy to change:
 | The command `estate-checks check` fails when a check could not look at everything. The action only warns, as before | `COULD_NOT_RUN=warn`: only warn there too |
 | Hanging calls are looked for in tracked files only | Also in what an earlier step of the job made, as Semgrep did |
 | `execSync` and `execFileSync` with no time limit are not found, as before | Add them, which would warn in many repositories at once |
+| Decided on 25 December 2026: our 44 lint rules stay as they are, warnings for JavaScript and TypeScript only, and go when the last large TypeScript products that use them have moved to Blood. A repository of Blood that carries some JavaScript can set `check-lint: false` | Drop them now, about 2,200 lines |
 | oxlint and fallow stay as outside programs. [DESIGN.md](DESIGN.md#oxlint-and-fallow-outside-programs) has both views | Rebuild their rules here one day |
 | Fetching a Blood compiler is not added to the install gate, since that would turn green jobs red | Add it |
 | Messages no longer name people or past incidents, since the repository is public | |
