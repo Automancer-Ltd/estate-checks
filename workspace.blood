@@ -1,4 +1,0 @@
-Workspace {
-    members: ["src/*"]
-    toolchain: "0.0.20"
-}
