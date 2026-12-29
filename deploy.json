@@ -3,5 +3,6 @@
   "url": "https://api.github.com/repos/Automancer-Ltd/estate-checks/commits/v1",
   "json_path": ".sha",
   "owner": "estate-ops",
+  "served": { "ignore": ["deploy.json"] },
   "grace_hours": 72
 }
