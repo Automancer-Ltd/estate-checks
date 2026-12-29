@@ -178,7 +178,7 @@ Workflow files and source come from the pull request.
 | Use up time | Each reader has an allowance of steps, set by the file's size. Each worker has 120 s, and the whole step four minutes |
 | Use up memory or the stack | Files of any size are read. Each worker has 2 GB, and one that needs more loses only its own file, by name. Nesting stops at 600. YAML has limits on depth, nodes and aliases |
 | Crash the reader | Reading happens in a worker process. If it dies, that file is reported as unread and a new worker takes the rest |
-| Write its own log commands | One function writes annotations. It escapes `%`, line ends, `:` and `,` in every part: path, title and message |
+| Write its own log commands | One function writes annotations. It escapes `%`, line ends, `:` and `,` in every part: path, title and message. A plain line that may hold a stranger's words goes through `relay`, which leaves neither `::` nor the older `##[`, which the runner obeys anywhere in a line |
 | Break the summary | One function writes table cells. It escapes pipes, line ends and markup, and stops at 1 MB, GitHub's limit |
 | Look harmless to `tier` | Every changed source, and every document that code reads, needs a test or a reason of its own. A kind of file nobody knows is `standard` |
 | Bring settings or results along that hide what it adds | oxlint gets our settings only, and no `.eslintignore`. git shows changed lines whatever `.gitattributes` says. fallow's cache is kept in our own folder. fallow does obey `.fallowrc.json` and `.gitignore`, and only ever warns |

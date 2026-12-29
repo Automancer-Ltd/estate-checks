@@ -404,7 +404,7 @@ test "Blood code that cannot be looked at" {
 // Strangers
 
 /// What the runner would obey in a log.
-fn commands(log: str) -> Vec<str> { [l.clone() for l in log.lines() if l.trim_start().starts_with("::")] }
+fn commands(log: str) -> Vec<str> { [l.clone() for l in log.lines() if l.trim_start().starts_with("::") || l.contains("##[")] }
 
 test "no name or text in a repository can give the runner an order" {
     provide { std.sys.Host } {
@@ -417,6 +417,11 @@ test "no name or text in a repository can give the runner an order" {
         assert is_kept("hostile", o)?
         for c in commands(o.log) { assert c.starts_with("::warning ") || c.starts_with("::error file=.github/workflows/a%0A") || c.starts_with("::error title=Install timeouts::") || c.starts_with("::add-mask::") }
         for l in o.summary.lines() { assert !l.starts_with("::") }
+        // Names that stand in a plain line, and not in an annotation: a script that oxlint cannot read.
+        let p = World.new("orders", [("a.ts", "\n")], [], "for n in '::stop-commands::x.ts' 'y##[add-mask]z.ts'; do printf '// \\351\\n' > \"$$n\"; done")?
+        let q = p.run(Caller { event: p.pull() })?
+        assert q.log.contains("%3A%3Astop-commands%3A%3Ax.ts is not UTF-8") && q.log.contains("y##%5Badd-mask]z.ts is not UTF-8")
+        for c in commands(q.log) { assert c.starts_with("::warning ") || c.starts_with("::add-mask::") }
     }
 }
 
