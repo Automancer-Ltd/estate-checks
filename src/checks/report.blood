@@ -9,12 +9,17 @@ const SHOWN: u64 = 10
 /// GitHub refuses a summary over 1 MiB for a step. What is left is for the lines after a table.
 const SUMMARY_BYTES: u64 = 1_000_000
 
+/// A line of our own words. Text from anywhere else goes through `relay` or `annotate`.
 /// With nowhere to write there is nobody to tell either: only a gate's exit code is left, and it does not depend on this.
 fn say(line: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out(std.bytes.of_str("$line\n")) }
 
 /// Text that stays one line and cannot start a command of its own.
 fn escaped(text: str) -> str { text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A") }
-/// The same for a setting of an annotation, which `:` and `,` would end.
+/// The same with nothing left that the runner obeys. It takes `::name::` at the start of a line for a command, and `##[name]` anywhere in one.
+fn orderless(text: str) -> str { escaped(text).replace("::", "%3A%3A").replace("##[", "##%5B") }
+/// A line that may hold a stranger's words, such as a file's name.
+fn relay(line: str) needs { std.sys.Stdio } { say(orderless(line)) }
+/// The same as `escaped` for a setting of an annotation, which `:` and `,` would end.
 fn escaped_setting(text: str) -> str { escaped(text).replace(":", "%3A").replace(",", "%2C") }
 
 /// One annotation. With no file, it is on the run and not on a line.

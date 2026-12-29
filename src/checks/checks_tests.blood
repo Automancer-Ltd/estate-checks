@@ -207,11 +207,12 @@ fn ends_nothing(shown: str) -> bool {
     true
 }
 test "no text can leave its place in the log, an output or a table" {
-    let bits: [str; 14] = ["\n", "\r", "::error::", "%0A", "%", ",", ":", "|", "`", "<img>", "\\", "=", "a", "&lt;"]
+    let bits: [str; 17] = ["\n", "\r", "::error::", "##[error]", "#", "[", "%0A", "%", ",", ":", "|", "`", "<img>", "\\", "=", "a", "&lt;"]
     verify.property(seed: 41, trials: 3_000) { mut t =>
         let s = std.text.join([bits[t.pick(bits.len())].clone() for _ in 0..t.pick(12)], "")
         let (a, b, c, d) = (escaped(s), escaped_setting(s), cell(s), code_cell(s))
-        let flat = !"$a$b$c$d".contains("\n") && !"$a$b$c$d".contains("\r")
+        let line = orderless(s)
+        let flat = !"$a$b$c$d$line".contains("\n") && !"$a$b$c$d$line".contains("\r") && !line.contains("::") && !line.contains("##[")
         // The runner's own way back gives the same text.
         let back = b.replace("%2C", ",").replace("%3A", ":").replace("%0A", "\n").replace("%0D", "\r").replace("%25", "%")
         flat && !b.contains(",") && !b.contains(":") && back == s && !d[1..d.len() - 1].contains("`") && ends_nothing(c) && ends_nothing(d)

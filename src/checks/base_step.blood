@@ -15,11 +15,11 @@ fn base_step(r: Run, token: str) -> u8 needs { Programs, Desk, std.sys.Env, std.
         if lacks_base { fetch_base(r, h, ways)? }
         if is_partial(r.root) && has_commit(r.root, r.base) { fetch_old_files(r, h, ways)? }
     }
-    if fetched is .Err(e) { say("The base could not be fetched: ${escaped(e.why)}") }
+    if fetched is .Err(e) { relay("The base could not be fetched: ${e.why}") }
     0
 }
 fn fetch_base(r: Run, h: Home, ways: Vec<Way>) needs { Programs, Desk, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { GitFailed } {
-    say("Fetching baseline commit ${escaped(r.base)}...")
+    relay("Fetching baseline commit ${r.base}...")
     // Only a shallow clone is given one commit alone. A whole one would be made shallow by it, and lose the point where the branches parted.
     let shallow = !is_gone("${h.shared}/shallow")
     let all: Vec<Vec<str>> = if shallow { [["--no-tags", "--depth=1", "origin", r.base.clone()], ["--no-tags", "--unshallow", "origin", "+refs/heads/*:refs/remotes/origin/*"]] } else { [["--no-tags", "origin", r.base.clone()]] }
@@ -31,7 +31,7 @@ fn fetch_base(r: Run, h: Home, ways: Vec<Way>) needs { Programs, Desk, std.sys.F
     }
 }
 fn fetch_old_files(r: Run, h: Home, ways: Vec<Way>) needs { Programs, Desk, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { GitFailed } {
-    let missing = missing_files(r) catch { GitFailed { why } => { say("Could not see which old files this partial clone left out: ${escaped(why)}"); return } }
+    let missing = missing_files(r) catch { GitFailed { why } => { relay("Could not see which old files this partial clone left out: $why"); return } }
     if missing.is_empty() { return }
     for way in ways {
         // One request for all of them. Left to itself, git would ask for each on its own.

@@ -69,6 +69,6 @@ fn Page.cover(mut p: Page, c: Cover) {
 fn Cover.tell(c: Cover, title: str, loud: bool) -> u64 needs { std.sys.Stdio } {
     tell_unread(title, c.unread)
     if c.left_out > 0 { say(c.exclusions()) }
-    for gap in c.gaps() { if loud { warn(title, gap) } else { say(escaped(gap)) } }
+    for gap in c.gaps() { if loud { warn(title, gap) } else { relay(gap) } }
     one_if(!c.unread.is_empty()) + if loud { c.gaps().len() } else { 0 }
 }

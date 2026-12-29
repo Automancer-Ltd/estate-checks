@@ -56,7 +56,7 @@ const COULD_NOT_RUN: str = "COULD_NOT_RUN"
 /// main one do so only when `REPO_OWNER`, `GITHUB_REPOSITORY` and `DEFAULT_BRANCH` say it.
 fn check_folder(told: Run, base: Option<str>) -> u8 needs { Programs, Desk, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
     let setting = variable(COULD_NOT_RUN)
-    if !["", "fail", "warn"].any({ s => s == setting }) { say("$COULD_NOT_RUN is `${escaped(setting)}`. It can be `fail` or `warn`, so nothing was checked."); return 2 }
+    if !["", "fail", "warn"].any({ s => s == setting }) { relay("$COULD_NOT_RUN is `$setting`. It can be `fail` or `warn`, so nothing was checked."); return 2 }
     let refuses = setting != "warn"
     // A script whose git gave no answer hands over an empty text. That is no wish to look at the whole folder.
     if base is .Some(b) && b.is_empty() { say("::error title=Not everything was checked::the base commit is empty, so nobody knows what to compare with, and nothing was checked."); return NOT_LOOKED }

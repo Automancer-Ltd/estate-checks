@@ -15,7 +15,7 @@ fn disk_step(lazy: str, path: str, waited: str) -> u8 needs { std.sys.Fs, std.sy
     let mounts = std.sys.Fs.read_text("/proc/self/mountinfo") catch { std.sys.IoError { .. } | std.Malformed { .. } => { return NOT_YET } }
     let kind = file_system(mounts, s.dev)
     if kind.starts_with("fuse") { return NOT_YET }
-    say("disk-ready: real disk after ${waited}s (fs ${if kind.is_empty() { "unknown" } else { kind }}, inode of $path ${s.inode})")
+    relay("disk-ready: real disk after ${waited}s (fs ${if kind.is_empty() { "unknown" } else { kind }}, inode of $path ${s.inode})")
     0
 }
 
