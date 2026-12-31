@@ -78,12 +78,12 @@ fn World.is_tidy(w: World) needs { std.sys.Process, std.sys.Env } fails { NotKno
 fn World.checkout(w: World) -> str needs { std.sys.Process, std.sys.Env } fails { NotKnown, std.sys.IoError } {
     w.sh("(cd work && find . -path ./.git -prune -o -printf '%y %m %s %T@ %p %l\\n' | sort || true; find . -path ./.git -prune -o -type f -readable -print0 | sort -z | xargs -0 -r sha256sum || true; find .git -printf '%y %m %p %l\\n' | sort || true; find .git -type f -print0 | sort -z | xargs -0 -r sha256sum || true) 2>/dev/null")?
 }
-/// A text without what is another every time: the runner's folder, the kind of processor, by which signal half a program dies there, and the number in the name of a folder that a run makes for itself.
+/// A text without what is another every time: the runner's folder, the kind of processor, by which signal half a program dies there, and what makes the name of a folder that a run makes for itself its own: two numbers, written with digits and small letters.
 fn World.steady(w: World, text: str) -> str {
     let parts = text.replace(w.folder, "FOLDER").replace("program for Linux on ARM64", "program for Linux on X64").replace("an answer (exit 135)", "an answer (exit 139)").split(".blood-tmp-")
     for i in 1..parts.len() {
         let n: u64 = 0
-        while n < parts[i].len() && (source.is_digit(parts[i].byte(n)) || parts[i].byte(n) == '-') { n += 1 }
+        while n < parts[i].len() && (source.is_digit(parts[i].byte(n)) || (parts[i].byte(n) >= 'a' && parts[i].byte(n) <= 'z') || parts[i].byte(n) == '-') { n += 1 }
         parts[i] = parts[i][n..parts[i].len()].clone()
     }
     std.text.join(parts, ".blood-tmp")

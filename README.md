@@ -224,7 +224,7 @@ It waits until the disk is there, for `timeout` seconds at most (180), and then 
 
 ## Work on it
 
-You need Blood 0.0.20, a C compiler (`clang`), `shellcheck` and `actionlint`. One command proves everything before a push:
+You need Blood 0.0.28, a C compiler (`clang`), `shellcheck` and `actionlint`. One command proves everything before a push:
 
 ```sh
 tools/check
