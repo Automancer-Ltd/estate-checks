@@ -261,7 +261,7 @@ programs which may read a changed document. For documents see [BESIDE-TODAY.md](
   nobody listed. The others read what code seems to do, so they warn.
 - **Tried on real code:** Blood projects in progress. Every finding of the two rules that fail a job was read. Of the others a part was, and
   [RULES.md](RULES.md#blood-code) says what that showed. No name is here.
-- **`blood-closure-keeps-its-layer` is about a fault in Blood 0.0.20** and goes when Blood mends it.
+- **`blood-closure-keeps-its-layer` is about a fault in Blood, still there in 0.0.28,** and goes when Blood mends it.
 - **Test files** are only read for the two rules about packages, and for closures: `blood test` ends a test that hangs.
 
 **Tier.** Today's lists do not know Blood. The new ones do:

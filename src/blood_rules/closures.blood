@@ -1,4 +1,4 @@
-// `provide` round a closure that came in as an argument. In Blood 0.0.20 a closure keeps the services of the place where it was written, so
+// `provide` round a closure that came in as an argument. In Blood 0.0.28, as before, a closure keeps the services of the place where it was written, so
 // the ones given here never reach it: a transaction does not hold its writes, and a fake clock does not stop it. Nothing says so.
 // When Blood changes that, this check goes.
 namespace blood_rules
