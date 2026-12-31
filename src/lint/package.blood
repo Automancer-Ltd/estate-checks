@@ -1,2 +1,0 @@
-/// Our own rules for JavaScript and TypeScript. oxlint's rules are oxlint's.
-Package { name: "lint", deps: [Dep { name: "source" }, Dep { name: "script" }], caps: [], test_caps: [.Fs], test_deps: [Dep { name: "verify", source: .Blood }] }
