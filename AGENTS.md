@@ -1,5 +1,7 @@
 # Estate Checks
 
+**Mandatory, before you read, write or review any `.blood` file, subagents included:** read [.agents/skills/blood/SKILL.md](.agents/skills/blood/SKILL.md) in full, then the page in its `references/` for what you touch. It is the official Blood skill for the version pinned here; never edit it. Tell every subagent you start to read it too. When the pin moves, replace it in the same commit with `scripts/blood-skill.sh` from `Automancer-Ltd/automancer-ops`.
+
 Four actions that other repositories run in their CI, as one Blood program. This repository is public: no names of people, clients, private
 repositories or machines in it.
 
