@@ -1,2 +1,0 @@
-/// What every reader stands on: safe looks at bytes, and an allowance no hostile file can pass.
-Package { name: "source", caps: [] }
