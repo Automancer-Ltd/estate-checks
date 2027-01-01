@@ -15,7 +15,7 @@ fn places(doc: yaml.Doc, s: [u8]) -> Vec<u64> fails { Broken } {
             .Alias => { i = past_marks(s, i, false); out.push(i); while i < s.len() && !ends_word(s[i]) { i += 1 }; continue },
             .Scalar => {},
         }
-        let text = doc.as_bytes(id)
+        let .Some(text) = doc.as_bytes(id) else { out.push(i); continue }
         let style = doc.scalar_style(id)
         // A value left out has no text and no place of its own.
         if style == .Plain && text.is_empty() { out.push(i); continue }
